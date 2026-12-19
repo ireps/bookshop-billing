@@ -1,6 +1,6 @@
 # OnlyCartoons Bookshop Billing
 
-Local-first, offline-capable bookshop billing for OnlyCartoons. Business data remains in browser IndexedDB and is encrypted with AES-256-GCM.
+Local-first, offline-capable bookshop billing for OnlyCartoons. Business data remains in browser IndexedDB and is visible to anyone with access to the browser profile.
 
 ## Development
 

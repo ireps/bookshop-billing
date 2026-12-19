@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
 import { EncryptedRepository } from '../db/encryptedRepository'
 import { InventoryService, SalesService } from '../services/transactions'
-import { useAppStore } from '../stores/appStore'
 import type { EntityEnvelope } from '../types/domain'
 
 interface DraftLine { supply: Extract<EntityEnvelope, { type: 'BookSupply' }>; quantity: number }
 
 export default function Sales() {
-  const dek = useAppStore((state) => state.dek)
-  const repository = dek ? new EncryptedRepository(dek) : null
+  const repository = new EncryptedRepository()
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [billBook, setBillBook] = useState('A')
@@ -40,7 +38,7 @@ export default function Sales() {
     setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill').sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)))
     setStock(await new InventoryService(repository).availableStock(fairId || undefined))
   }
-  useEffect(() => { refresh() }, [dek, fairId])
+  useEffect(() => { void refresh() }, [fairId])
 
   const gross = lines.reduce((sum, line) => sum + line.quantity * line.supply.mrpPaise, 0)
   const net = combo ? Math.round(Number(combo) * 100) : Math.floor(gross - gross * 1000 / 10_000)

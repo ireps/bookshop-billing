@@ -1,36 +1,27 @@
 import Dexie, { type Table } from 'dexie'
 
-export interface VaultMetadata {
-  vaultId: string
-  formatVersion: number
-  kdfAlgorithm: 'argon2id'
-  kdfParameters: { memoryMiB: number; passes: number; parallelism: number; saltBytes: number }
-  randomSalt: string
-  recoverySalt: string
-  wrappedDekByPassphrase: string
-  wrappedDekByRecoveryPhrase: string
-  keyVersion: number
-  createdAt: string
-}
+import type { EntityEnvelope } from '../types/domain'
 
-export interface EncryptedRecord {
+export interface LocalRecord {
   id: string
-  cryptoVersion: number
-  keyVersion: number
-  iv96: string
-  ciphertextAndAuthTag: string
+  type: EntityEnvelope['type']
   updatedAt: string
+  payload: EntityEnvelope
 }
 
 export class AppDatabase extends Dexie {
-  vaultMetadata!: Table<VaultMetadata, string>
-  encryptedRecords!: Table<EncryptedRecord, string>
+  records!: Table<LocalRecord, string>
 
   constructor() {
     super('OnlyCartoonsBookshop')
     this.version(1).stores({
       vaultMetadata: 'vaultId',
       encryptedRecords: 'id, keyVersion, updatedAt',
+    })
+    this.version(2).stores({
+      vaultMetadata: null,
+      encryptedRecords: null,
+      records: 'id, type, updatedAt',
     })
   }
 }

@@ -1,63 +1,43 @@
-import { db, type EncryptedRecord } from './database'
-import { decryptRecord, encryptRecord, randomId } from '../security/crypto'
+import { db, type LocalRecord } from './database'
 import type { EntityEnvelope } from '../types/domain'
 
 export class EncryptedRepository {
-  private dek: CryptoKey
-  constructor(dek: CryptoKey) { this.dek = dek }
-
-  async put(payload: EntityEnvelope, id = randomId()) {
-    const encrypted = await encryptRecord(this.dek, id, 'encryptedRecords', payload)
-    const record: EncryptedRecord = {
+  async put(payload: EntityEnvelope, id: string = crypto.randomUUID()) {
+    const record: LocalRecord = {
       id,
-      cryptoVersion: 1,
-      keyVersion: 1,
-      iv96: encrypted.iv96,
-      ciphertextAndAuthTag: encrypted.ciphertextAndAuthTag,
+      type: payload.type,
       updatedAt: new Date().toISOString(),
+      payload,
     }
-    await db.encryptedRecords.put(record)
+    await db.records.put(record)
     return id
   }
 
   async putMany(payloads: Array<{ payload: EntityEnvelope; id?: string }>): Promise<string[]> {
-    const records: EncryptedRecord[] = []
+    const records: LocalRecord[] = []
     const ids: string[] = []
     for (const item of payloads) {
-      const id = item.id ?? randomId()
-      const encrypted = await encryptRecord(this.dek, id, 'encryptedRecords', item.payload)
+      const id = item.id ?? crypto.randomUUID()
       records.push({
         id,
-        cryptoVersion: 1,
-        keyVersion: 1,
-        iv96: encrypted.iv96,
-        ciphertextAndAuthTag: encrypted.ciphertextAndAuthTag,
+        type: item.payload.type,
         updatedAt: new Date().toISOString(),
+        payload: item.payload,
       })
       ids.push(id)
     }
-    await db.transaction('rw', db.encryptedRecords, async () => {
-      await db.encryptedRecords.bulkPut(records)
+    await db.transaction('rw', db.records, async () => {
+      await db.records.bulkPut(records)
     })
     return ids
   }
 
   async getAll(type?: EntityEnvelope['type']): Promise<EntityEnvelope[]> {
-    const records = await db.encryptedRecords.toArray()
-    const entities: EntityEnvelope[] = []
-    for (const record of records) {
-      if (record.id === 'finance-pin-verifier') continue
-      try {
-        const payload = await decryptRecord(this.dek, record) as EntityEnvelope
-        if (!type || payload.type === type) entities.push(payload)
-      } catch {
-        throw new Error(`Encrypted record ${record.id} failed authentication`)
-      }
-    }
-    return entities
+    const records = type ? await db.records.where('type').equals(type).toArray() : await db.records.toArray()
+    return records.map((record) => record.payload)
   }
 
   async delete(id: string) {
-    await db.encryptedRecords.delete(id)
+    await db.records.delete(id)
   }
 }

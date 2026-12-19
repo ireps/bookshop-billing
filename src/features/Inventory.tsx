@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import { EncryptedRepository } from '../db/encryptedRepository'
 import { InventoryService } from '../services/transactions'
-import { useAppStore } from '../stores/appStore'
 import type { EntityEnvelope } from '../types/domain'
 
 export default function Inventory() {
-  const dek = useAppStore((state) => state.dek)
-  const repository = dek ? new EncryptedRepository(dek) : null
+  const repository = new EncryptedRepository()
   const [tab, setTab] = useState<'receive' | 'count'>('receive')
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
@@ -35,7 +33,7 @@ export default function Inventory() {
     setStock(await service.availableStock(fairId || undefined))
   }
 
-  useEffect(() => { refresh() }, [dek])
+  useEffect(() => { void refresh() }, [])
 
   async function receive() {
     setError(''); setMessage('')

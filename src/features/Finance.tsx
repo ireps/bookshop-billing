@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react'
 import { EncryptedRepository } from '../db/encryptedRepository'
 import { FinancialService, ExpenseService, SettlementService, ReconciliationService, FairCloseService, ReportingService } from '../services/finance'
 import { BackupService } from '../services/backup'
-import { useAppStore } from '../stores/appStore'
 import type { EntityEnvelope } from '../types/domain'
 
-export default function Finance({ onLock }: { onLock: () => void }) {
-  const dek = useAppStore((state) => state.dek)
-  const repository = dek ? new EncryptedRepository(dek) : null
+export default function Finance(_props: { onLock: () => void }) {
+  const repository = new EncryptedRepository()
   const [tab, setTab] = useState<'summary' | 'partners' | 'expenses' | 'settlements' | 'reports' | 'close' | 'backup'>('summary')
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
@@ -57,7 +55,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     setBalances(await financial.partnerBalances(fairId || undefined))
     setSummary(await financial.salesSummary(fairId || undefined))
   }
-  useEffect(() => { refresh() }, [dek, fairId])
+  useEffect(() => { void refresh() }, [fairId])
 
   async function saveExpense() {
     setError(''); setMessage('')
@@ -117,16 +115,16 @@ export default function Finance({ onLock }: { onLock: () => void }) {
 
   async function exportBackup() {
     setError(''); setMessage('')
-    if (!window.confirm('Create an encrypted full backup containing sensitive business records?')) return
+    if (!window.confirm('Create a plain, unencrypted full backup containing sensitive business records?')) return
     try {
-      const blob = await new BackupService().createEncryptedPackage()
+      const blob = await new BackupService().createLocalPackage()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
       link.download = `onlycartoons-${new Date().toISOString().slice(0, 10)}.ocbackup`
       link.click()
       URL.revokeObjectURL(url)
-      setMessage('Encrypted backup created.')
+      setMessage('Plain local backup created.')
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup could not be created') }
   }
 
@@ -134,13 +132,13 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     setError(''); setMessage('')
     try {
       const service = new BackupService()
-      const preview = await service.previewAndValidate(file, dek ?? undefined)
+      const preview = await service.previewAndValidate(file)
       setBackupPreview(`Backup export date: ${preview.createdAt} · Fairs ${preview.fairCount} · Partners ${preview.partnerCount} · Bills ${preview.billCount}`)
       if (!window.confirm('A restore replaces all current local data. Create a safety backup and continue only if you have confirmed this file?')) return
       await exportBackup()
-      if (!window.confirm('Replace the current local database with this encrypted backup?')) return
+      if (!window.confirm('Replace the current local database with this plain backup?')) return
       await service.restore(file)
-      setMessage('Backup restored. Unlock the app again to verify the vault.')
+      setMessage('Local backup restored.')
       window.location.reload()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup validation failed') }
   }
@@ -157,7 +155,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 
   return <>
-    <header className="page-header"><div><p className="eyebrow">Owner financial area</p><h1>Finance</h1></div><button className="secondary" onClick={onLock}>Lock finances</button></header>
+    <header className="page-header"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div></header>
     <label className="fair-select">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
     <div className="segmented finance-tabs">
       {([['summary','Money'],['partners','Partner balances'],['expenses','Expenses'],['settlements','Settlements'],['reports','Reports'],['close','Fair close'],['backup','Backup']] as const).map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
@@ -216,6 +214,6 @@ export default function Finance({ onLock }: { onLock: () => void }) {
       })}{supplies.length === 0 && <p>No book supplies.</p>}</div>
       <button className="primary" onClick={closeFair}>Post fair close</button>
     </section>}
-    {tab === 'backup' && <section className="panel form-grid"><h2>Encrypted local backup</h2><p className="full-row">Backups contain sensitive data and must be stored outside this iPad. Restore replaces current local data after a safety backup.</p>{backupPreview && <p className="full-row">{backupPreview}</p>}<button className="primary" onClick={exportBackup}>Create encrypted backup</button><label className="full-row">Restore backup<input type="file" accept=".ocbackup,application/json,application/vnd.onlycartoons.ocbackup" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreBackup(file) }} /></label></section>}
+    {tab === 'backup' && <section className="panel form-grid"><h2>Plain local backup</h2><p className="full-row">This backup is not encrypted and contains sensitive business data. Store it securely outside this iPad.</p>{backupPreview && <p className="full-row">{backupPreview}</p>}<button className="primary" onClick={exportBackup}>Create plain backup</button><label className="full-row">Restore backup<input type="file" accept=".ocbackup,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreBackup(file) }} /></label></section>}
   </>
 }
