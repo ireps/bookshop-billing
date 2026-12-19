@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react'
-import { EncryptedRepository } from '../db/encryptedRepository'
+import { LocalRepository } from '../db/localRepository'
 import { InventoryService, SalesService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 
-interface DraftLine { supply: Extract<EntityEnvelope, { type: 'BookSupply' }>; quantity: number }
+interface DraftLine {
+  supply: Extract<EntityEnvelope, { type: 'BookSupply' }>
+  quantity: number
+  saleUnitPaise: number
+}
 
 export default function Sales() {
-  const repository = new EncryptedRepository()
+  const repository = new LocalRepository()
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [billBook, setBillBook] = useState('A')
   const [billNumber, setBillNumber] = useState('')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
-  const [search, setSearch] = useState('')
   const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
   const [supplies, setSupplies] = useState<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>([])
+  const [creators, setCreators] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [lines, setLines] = useState<DraftLine[]>([])
   const [combo, setCombo] = useState('')
@@ -26,59 +30,127 @@ export default function Sales() {
   const [bills, setBills] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>([])
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [review, setReview] = useState(false)
+  const [expandedCreator, setExpandedCreator] = useState('')
+  const [checkout, setCheckout] = useState(false)
+  const [editingBillId, setEditingBillId] = useState<string>()
+  const [originalLineQuantities, setOriginalLineQuantities] = useState<Record<string, number>>({})
 
   async function refresh() {
-    if (!repository) return
     const all = await repository.getAll()
-    setFairs(all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair'))
+    const nextFairs = all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair')
+    setFairs(nextFairs)
+    if (!fairId && nextFairs.length) setFairId(nextFairs.find((fair) => fair.status === 'active')?.id ?? nextFairs[0].id)
     setBooks(all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book'))
     setSupplies(all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply'))
-    setPartners(all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner'))
+    const allPartners = all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner')
+    setPartners(allPartners)
+    setCreators(allPartners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
     setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill').sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)))
     setStock(await new InventoryService(repository).availableStock(fairId || undefined))
   }
   useEffect(() => { void refresh() }, [fairId])
 
+  const activeFair = fairs.find((fair) => fair.id === fairId)
+  const billBooks = activeFair?.billBooks?.length ? activeFair.billBooks : ['A']
+  useEffect(() => {
+    if (billBooks.length && !billBooks.includes(billBook)) setBillBook(billBooks[0])
+  }, [billBooks.join('|'), billBook])
+  useEffect(() => {
+    if (!fairId || !billBook || editingBillId) return
+    new SalesService(repository).nextBillNumber(fairId, billBook).then((nextNumber) => setBillNumber(String(nextNumber)))
+  }, [fairId, billBook, editingBillId])
+
   const gross = lines.reduce((sum, line) => sum + line.quantity * line.supply.mrpPaise, 0)
-  const net = combo ? Math.round(Number(combo) * 100) : Math.floor(gross - gross * 1000 / 10_000)
+  const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
+  const net = combo !== '' ? Math.round(Number(combo) * 100) : regularTotal
+  const cartQuantity = (supplyId: string) => lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0
+
+  function creatorBooks(creatorId: string) {
+    return books.filter((book) => book.creatorPartnerId === creatorId)
+  }
 
   function addLine(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
+    if (cartQuantity(supply.id) >= (stock[supply.id] ?? 0) + (originalLineQuantities[supply.id] ?? 0)) return
+    const saleUnitPaise = supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
-      return existing ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line) : [...current, { supply, quantity: 1 }]
+      return existing
+        ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
+        : [...current, { supply, quantity: 1, saleUnitPaise }]
     })
+  }
+
+  function changeQuantity(supplyId: string, delta: number) {
+    setLines((current) => current.flatMap((line) => {
+      if (line.supply.id !== supplyId) return [line]
+      const quantity = line.quantity + delta
+      return quantity <= 0 ? [] : quantity <= (stock[supplyId] ?? 0) + (originalLineQuantities[supplyId] ?? 0) ? [{ ...line, quantity }] : [line]
+    }))
+  }
+
+  function startNewBill() {
+    setLines([]); setCombo(''); setCash(''); setOnline(''); setOnlineReference('')
+    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setError('')
+  }
+
+  async function editBill(bill: Extract<EntityEnvelope, { type: 'SalesBill' }>) {
+    const all = await repository.getAll()
+    const oldLines = all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesLine' }> => item.type === 'SalesLine' && item.billId === bill.id)
+    const payments = all.filter((item): item is Extract<EntityEnvelope, { type: 'Payment' }> => item.type === 'Payment' && item.billId === bill.id)
+    const paymentCash = payments.filter((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash').reduce((sum, payment) => sum + payment.amountPaise, 0)
+    const paymentOnline = payments.filter((payment) => payment.paymentMode === 'online' || payment.paymentMode === 'split-online').reduce((sum, payment) => sum + payment.amountPaise, 0)
+    const nextLines: DraftLine[] = oldLines.flatMap((line) => {
+      const supply = supplies.find((item) => item.id === line.bookSupplyId)
+      return supply ? [{ supply, quantity: line.quantity, saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }] : []
+    })
+    setOriginalLineQuantities(Object.fromEntries(oldLines.map((line) => [line.bookSupplyId, line.quantity])))
+    setFairId(bill.fairId); setBillBook(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
+    setLines(nextLines)
+    const regular = nextLines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
+    setCombo(regular === bill.netSalePaise ? '' : (bill.netSalePaise / 100).toFixed(2))
+    setPaymentMode(paymentCash && paymentOnline ? 'split' : paymentOnline ? 'online' : 'cash')
+    setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
+    setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
+    setOnlineReference(payments.find((payment) => payment.reference)?.reference ?? '')
+    setEditingBillId(bill.id); setCheckout(false); setError('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   async function save() {
     setError(''); setMessage('')
-    if (!repository || !fairId) return setError('Select an active fair')
+    if (!fairId) return setError('Select an active fair')
     try {
       const bill = await new SalesService(repository).saveSale({
         fairId, billBookCode: billBook, billNumber, businessDate: date,
         lines: lines.map((line) => {
           const book = books.find((item) => item.id === line.supply.bookId)
           return {
-            bookSupplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.supply.mrpPaise,
-            storeShareBps: line.supply.storeShareBps, bookId: line.supply.bookId,
-            creatorPartnerId: book?.creatorPartnerId ?? '', settlementPartnerId: line.supply.settlementPartnerId,
+            bookSupplyId: line.supply.id,
+            quantity: line.quantity,
+            mrpUnitPaise: line.supply.mrpPaise,
+            saleUnitPaise: line.saleUnitPaise,
+            storeShareBps: line.supply.storeShareBps,
+            bookId: line.supply.bookId,
+            creatorPartnerId: book?.creatorPartnerId ?? '',
+            settlementPartnerId: line.supply.settlementPartnerId,
           }
         }),
-        comboPricePaise: combo ? net : undefined,
+        comboPricePaise: combo !== '' ? net : undefined,
         paymentMode,
-        cashPaise: paymentMode === 'split' ? Number(cash) * 100 : undefined,
-        onlinePaise: paymentMode === 'split' ? Number(online) * 100 : undefined,
+        cashPaise: paymentMode === 'split' ? Math.round(Number(cash) * 100) : undefined,
+        onlinePaise: paymentMode === 'split' ? Math.round(Number(online) * 100) : undefined,
         onlineReference,
+        editingBillId,
       })
-      setMessage(`Bill ${bill.billNumber} saved`)
-      setLines([]); setCombo(''); setBillNumber(''); setCash(''); setOnline(''); setReview(false)
+      setMessage(`Bill ${bill.billNumber} ${editingBillId ? 'updated' : 'saved'}.`)
+      startNewBill()
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill not saved') }
   }
 
   async function voidBill(billId: string) {
     const reason = window.prompt('Reason for voiding this bill')
-    if (!reason?.trim() || !repository) return
+    if (!reason?.trim()) return
     try {
       await new SalesService(repository).voidSale(billId, fairId, date, reason)
       setMessage('Bill voided with stock and ledger reversals.')
@@ -86,44 +158,90 @@ export default function Sales() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill could not be voided') }
   }
 
-  const matches = search.trim() ? supplies.filter((supply) => {
-    const book = books.find((item) => item.id === supply.bookId)
-    const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-    return `${book?.title ?? ''} ${partner?.name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())
-  }).slice(0, 20) : []
+  const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
+  const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0)
 
   return <>
-    <header className="page-header"><h1>Record a sale</h1></header>
+    <header className="page-header"><div><p className="eyebrow">{editingBillId ? 'Edit saved bill' : 'Tap books to add them'}</p><h1>{editingBillId ? `Bill ${billNumber}` : 'New sale'}</h1></div><button className="secondary" onClick={startNewBill}>New bill</button></header>
     {message && <p className="success">{message}</p>}
     {error && <p className="error">{error}</p>}
-    <section className="panel form-grid">
-      <label>Fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-      <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{(fairs.find((fair) => fair.id === fairId)?.billBooks ?? ['A']).map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
-      <label>Physical bill number<input value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
+    <section className="panel sale-header">
+      <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+      <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{billBooks.map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
+      <label>Bill number<input inputMode="numeric" value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
       <label>Sale date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
     </section>
-    <section className="panel">
-      <label>Search book or partner<input placeholder="Search title or partner" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-      {matches.map((supply) => {
-        const book = books.find((item) => item.id === supply.bookId)
-        const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-        return <button className="search-row" key={supply.id} onClick={() => addLine(supply)}><strong>{book?.title}</strong><span>{partner?.name} · ₹{(supply.mrpPaise / 100).toFixed(2)} · {stock[supply.id] ?? 0} left</span></button>
+
+    <h2 className="section-title">Choose books</h2>
+    <section className="creator-grid">
+      {creators.map((creator) => {
+        const creatorBookList = creatorBooks(creator.id)
+        const open = expandedCreator === creator.id
+        const creatorSupplyIds = supplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
+        return <article className="creator-card" key={creator.id}>
+          <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
+            <span><strong>{creator.name}</strong><small>{creatorBookList.length} books · {creatorSupplyIds.reduce((sum, idSupply) => sum + (stock[idSupply.id] ?? 0), 0)} available</small></span>
+            <span>{open ? 'Close' : 'Browse'}</span>
+          </button>
+          {open && <div className="creator-card-body">
+            {creatorBookList.map((book) => supplies.filter((supply) => supply.bookId === book.id).map((supply) => {
+              const quantity = cartQuantity(supply.id)
+              const available = stock[supply.id] ?? 0
+              const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+              return <div className="store-book-row" key={supply.id}>
+                <div><strong>{book.title}</strong><small>{partner?.name ?? creator.name} · MRP {money(supply.mrpPaise)} · Sale {money(supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9))} · {Math.max(0, available - quantity)} left</small></div>
+                <button className="add-book-button" disabled={available <= quantity} onClick={() => addLine(supply)}>{available <= quantity ? 'Out' : '+ Add'}</button>
+              </div>
+            }))}
+            {creatorBookList.length === 0 && <p>No books set up for this creator.</p>}
+          </div>}
+        </article>
       })}
+      {creators.length === 0 && <p>Add creators and book supplies in Partners before recording sales.</p>}
     </section>
-    {lines.length > 0 && <section className="panel">
-      <h2>Selected books</h2>
-      {lines.map((line) => {
+
+    <section className="panel cart-panel">
+      <div className="cart-heading"><h2>Cart</h2><strong>{receiptCount} {receiptCount === 1 ? 'book' : 'books'}</strong></div>
+      {lines.length === 0 ? <p>Tap a book above to add it here.</p> : lines.map((line) => {
         const book = books.find((item) => item.id === line.supply.bookId)
-        return <div className="quantity-row" key={line.supply.id}><strong>{book?.title}</strong><button className="small" onClick={() => setLines((value) => value.map((item) => item.supply.id === line.supply.id ? { ...item, quantity: Math.max(1, item.quantity - 1) } : item))}>−</button><span>{line.quantity}</span><button className="small" onClick={() => setLines((value) => value.map((item) => item.supply.id === line.supply.id ? { ...item, quantity: item.quantity + 1 } : item))}>+</button><button className="secondary" onClick={() => setLines((value) => value.filter((item) => item.supply.id !== line.supply.id))}>Remove</button></div>
+        return <div className="cart-row" key={line.supply.id}>
+          <div><strong>{book?.title ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
+          <div className="quantity-control"><button aria-label={`Remove one ${book?.title}`} onClick={() => changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${book?.title}`} disabled={line.quantity >= (stock[line.supply.id] ?? 0)} onClick={() => changeQuantity(line.supply.id, 1)}>+</button></div>
+          <button className="remove-link" onClick={() => setLines((current) => current.filter((item) => item.supply.id !== line.supply.id))}>Remove</button>
+        </div>
       })}
-      <div className="totals"><span>Gross MRP</span><strong>₹{(gross / 100).toFixed(2)}</strong><span>Customer pays</span><strong>₹{(net / 100).toFixed(2)}</strong></div>
-      <label>Combo / custom final price (rupees, optional)<input type="number" min="0" step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} /></label>
-      <div className="segmented"><button className={paymentMode === 'cash' ? 'active' : ''} onClick={() => setPaymentMode('cash')}>Cash</button><button className={paymentMode === 'online' ? 'active' : ''} onClick={() => setPaymentMode('online')}>Online</button><button className={paymentMode === 'split' ? 'active' : ''} onClick={() => setPaymentMode('split')}>Split</button></div>
+      {lines.length > 0 && <>
+        <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
+        <label>Custom price for this whole bill (optional)<input type="number" min="0" max={gross / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
+        <button className="primary wide-action" disabled={!fairId || !billNumber || net < 0 || net > gross} onClick={() => setCheckout(true)}>Continue to checkout</button>
+      </>}
+    </section>
+
+    {checkout && lines.length > 0 && <section className="checkout-panel">
+      <h2>Checkout and review</h2>
+      <p>Bill {billBook} · {billNumber} · {date}</p>
+      <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
+      <div className="segmented">
+        <button className={paymentMode === 'cash' ? 'active' : ''} onClick={() => setPaymentMode('cash')}>Cash</button>
+        <button className={paymentMode === 'online' ? 'active' : ''} onClick={() => setPaymentMode('online')}>Online</button>
+        <button className={paymentMode === 'split' ? 'active' : ''} onClick={() => setPaymentMode('split')}>Split payment</button>
+      </div>
       {paymentMode === 'online' && <label>Online reference (optional)<input value={onlineReference} onChange={(event) => setOnlineReference(event.target.value)} /></label>}
-      {paymentMode === 'split' && <div className="form-grid"><label>Cash amount<input type="number" step="0.01" value={cash} onChange={(event) => setCash(event.target.value)} /></label><label>Online amount<input type="number" step="0.01" value={online} onChange={(event) => setOnline(event.target.value)} /></label></div>}
-      <button className="primary" onClick={() => setReview(true)}>Review bill</button>
+      {paymentMode === 'split' && <div className="form-grid">
+        <label>Cash amount (₹)<input type="number" min="0" step="0.01" value={cash} onChange={(event) => { setCash(event.target.value); setOnline((Math.max(0, net - Math.round(Number(event.target.value || 0) * 100)) / 100).toFixed(2)) }} /></label>
+        <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => setOnline(event.target.value)} /></label>
+      </div>}
+      <p className="checkout-note">If the bill includes books from different creators, the entered whole-bill price is allocated by each line’s share of total MRP.</p>
+      <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
     </section>}
-    {review && <section className="panel"><h2>Review bill {billNumber}</h2><p>{gross} paise MRP · {net} paise customer pays · {paymentMode}</p><button className="primary" onClick={save}>Save bill</button><button className="secondary" onClick={() => setReview(false)}>Edit</button></section>}
-    <section className="list-panel"><h2>Recent bills</h2>{bills.slice(0, 10).map((bill) => <div className="list-row" key={bill.id}><strong>{bill.billNumber} · {bill.status}</strong>{bill.status === 'posted' && <button className="secondary" onClick={() => voidBill(bill.id)}>Void</button>}</div>)}</section>
+
+    <section className="list-panel">
+      <h2>Recent bills</h2>
+      {bills.slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
+        <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small></div>
+        {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
+      </div>)}
+      {bills.length === 0 && <p>No bills recorded yet.</p>}
+    </section>
   </>
 }

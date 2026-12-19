@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { EncryptedRepository } from '../db/encryptedRepository'
+import { LocalRepository } from '../db/localRepository'
 import { FinancialService, ExpenseService, SettlementService, ReconciliationService, FairCloseService, ReportingService } from '../services/finance'
 import { BackupService } from '../services/backup'
 import type { EntityEnvelope } from '../types/domain'
 
 export default function Finance(_props: { onLock: () => void }) {
-  const repository = new EncryptedRepository()
+  const repository = new LocalRepository()
   const [tab, setTab] = useState<'summary' | 'partners' | 'expenses' | 'settlements' | 'reports' | 'close' | 'backup'>('summary')
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')

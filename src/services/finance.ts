@@ -1,9 +1,9 @@
-import { EncryptedRepository } from '../db/encryptedRepository'
+import { LocalRepository } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
 
 export class FinancialService {
-  private repository: EncryptedRepository
-  constructor(repository: EncryptedRepository) { this.repository = repository }
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
 
   async partnerBalances(fairId?: string): Promise<Record<string, number>> {
     const entries = await this.repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]
@@ -45,8 +45,8 @@ export class FinancialService {
 }
 
 export class ExpenseService {
-  private repository: EncryptedRepository
-  constructor(repository: EncryptedRepository) { this.repository = repository }
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
   async create(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
     if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
     if (input.chargeType === 'partner' && (!input.partnerId || !input.reason.trim())) throw new Error('Partner charges require a partner and reason')
@@ -69,8 +69,8 @@ export class ExpenseService {
 }
 
 export class SettlementService {
-  private repository: EncryptedRepository
-  constructor(repository: EncryptedRepository) { this.repository = repository }
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
   async settle(input: Omit<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>, 'type' | 'id' | 'updatedAt'>) {
     if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
     const now = new Date().toISOString()
@@ -91,8 +91,8 @@ export class SettlementService {
 }
 
 export class ReconciliationService {
-  private repository: EncryptedRepository
-  constructor(repository: EncryptedRepository) { this.repository = repository }
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
   async closeDay(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string }, physicalClosingCashPaise: number) {
     const payments = await this.repository.getAll('Payment') as Extract<EntityEnvelope, { type: 'Payment' }>[]
     const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
@@ -115,8 +115,8 @@ export class ReconciliationService {
 }
 
 export class ReportingService {
-  constructor(repository: EncryptedRepository) { this.repository = repository }
-  private repository: EncryptedRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
+  private repository: LocalRepository
 
   async salesByDay(fairId?: string) {
     const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
@@ -143,8 +143,8 @@ export class ReportingService {
 }
 
 export class FairCloseService {
-  private repository: EncryptedRepository
-  constructor(repository: EncryptedRepository) { this.repository = repository }
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
 
   async closeFair(fairId: string, nextFairId: string | null, date: string, reason: string, classifications: Array<{ bookSupplyId: string; returned: number; carried: number; damaged: number; missing: number }>) {
     if (!reason.trim()) throw new Error('A reason is required')

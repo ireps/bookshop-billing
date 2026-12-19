@@ -16,7 +16,8 @@ Status: complete by explicit owner authorization.
 - Foundation: Vite, React, TypeScript, Dexie, responsive iPad navigation.
 - Master data: fairs, partners, books, and book supplies.
 - Inventory: receipts, sales movements, stock counts, adjustments, reversals.
-- Sales: physical bills, duplicate validation, 10% default, combo prices, payments, voids.
+- Sales: creator-grouped touch catalogue, per-supply sale prices (default 10% off MRP), cart checkout, proportional combo pricing, independent bill-book counters, split payments, direct bill editing, duplicate validation, and voids.
+- Inventory UX: creator-grouped stock cards, tap-based receiving without receipt references, and physical stock counts by fair.
 - Finance: MRP shares, partner earnings and balances, settlements, expenses, reconciliation.
 - Reporting: sales-by-day, stock remaining, plain sales CSV, fair close.
 - Backup: plain JSON export and replace restore with validation.
@@ -24,7 +25,13 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 6 domain tests pass.
+- 11 pricing, transaction, and database migration tests pass.
 - TypeScript and production Vite build pass.
-- Lint completes with React lifecycle/purity warnings only.
+- Lint completes with React hook/purity warnings only.
 - Production dependency audit has been run.
+
+## Latest workflow changes
+
+- Existing supplies receive a 90%-of-MRP sale-price default during the IndexedDB v3 migration; bill-book counters initialize from existing numeric bill numbers.
+- Bill edits replace their original sales lines, payments, stock movements, and partner earnings atomically, preserving the bill ID and original unit-price snapshots where available. Edits intentionally do not create an audit record.
+- Cross-creator custom bill totals allocate by each line's gross MRP using paise-safe largest-remainder rounding.

@@ -23,6 +23,49 @@ export class AppDatabase extends Dexie {
       encryptedRecords: null,
       records: 'id, type, updatedAt',
     })
+    this.version(3).stores({
+      records: 'id, type, updatedAt',
+    }).upgrade(async (transaction) => {
+      const records = transaction.table('records')
+      const allRecords = await records.toArray() as LocalRecord[]
+      for (const record of allRecords) {
+        const previousId = record.id
+        if (typeof record.payload.id === 'string' && record.id !== record.payload.id) {
+          record.id = record.payload.id
+        }
+        if (record.type === 'BookSupply') {
+          const supply = record.payload as Extract<EntityEnvelope, { type: 'BookSupply' }>
+          if (supply.salePricePaise === undefined) {
+            supply.salePricePaise = Math.floor(supply.mrpPaise * 0.9)
+            record.updatedAt = new Date().toISOString()
+          }
+        }
+        if (previousId !== record.id) await records.delete(previousId)
+        await records.put(record)
+      }
+      const bills = allRecords
+        .map((record) => record.payload)
+        .filter((payload): payload is Extract<EntityEnvelope, { type: 'SalesBill' }> => payload.type === 'SalesBill')
+      const counters = new Map<string, Extract<EntityEnvelope, { type: 'BillBookCounter' }>>()
+      for (const bill of bills) {
+        const number = Number(bill.billNumber)
+        const key = `${bill.fairId}:${bill.billBookCode}`
+        const existing = counters.get(key)
+        if (Number.isSafeInteger(number) && number >= 0 && (!existing || number >= existing.nextNumber)) {
+          counters.set(key, {
+            type: 'BillBookCounter',
+            id: `bill-counter:${key}`,
+            fairId: bill.fairId,
+            billBookCode: bill.billBookCode,
+            nextNumber: number + 1,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+      }
+      for (const counter of counters.values()) {
+        await records.put({ id: counter.id, type: counter.type, updatedAt: counter.updatedAt, payload: counter } satisfies LocalRecord)
+      }
+    })
   }
 }
 

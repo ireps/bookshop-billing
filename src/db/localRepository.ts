@@ -1,15 +1,13 @@
 import { db, type LocalRecord } from './database'
 import type { EntityEnvelope } from '../types/domain'
 
-export class EncryptedRepository {
-  async put(payload: EntityEnvelope, id: string = crypto.randomUUID()) {
-    const record: LocalRecord = {
-      id,
-      type: payload.type,
-      updatedAt: new Date().toISOString(),
-      payload,
-    }
-    await db.records.put(record)
+export function toLocalRecord(payload: EntityEnvelope, id = payload.id): LocalRecord {
+  return { id, type: payload.type, updatedAt: new Date().toISOString(), payload }
+}
+
+export class LocalRepository {
+  async put(payload: EntityEnvelope, id: string = payload.id) {
+    await db.records.put(toLocalRecord(payload, id))
     return id
   }
 
@@ -17,19 +15,19 @@ export class EncryptedRepository {
     const records: LocalRecord[] = []
     const ids: string[] = []
     for (const item of payloads) {
-      const id = item.id ?? crypto.randomUUID()
-      records.push({
-        id,
-        type: item.payload.type,
-        updatedAt: new Date().toISOString(),
-        payload: item.payload,
-      })
+      const id = item.id ?? item.payload.id ?? crypto.randomUUID()
+      records.push(toLocalRecord(item.payload, id))
       ids.push(id)
     }
-    await db.transaction('rw', db.records, async () => {
-      await db.records.bulkPut(records)
-    })
+    await this.applyChanges(records, [])
     return ids
+  }
+
+  async applyChanges(records: LocalRecord[], deleteIds: string[]): Promise<void> {
+    await db.transaction('rw', db.records, async () => {
+      if (deleteIds.length) await db.records.bulkDelete(deleteIds)
+      if (records.length) await db.records.bulkPut(records)
+    })
   }
 
   async getAll(type?: EntityEnvelope['type']): Promise<EntityEnvelope[]> {
