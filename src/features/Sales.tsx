@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
+import { FairService } from '../services/masterData'
 import { InventoryService, SalesService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 
@@ -31,7 +32,10 @@ export default function Sales() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [expandedCreator, setExpandedCreator] = useState('')
+  const [view, setView] = useState<'catalog' | 'cart'>('catalog')
   const [checkout, setCheckout] = useState(false)
+  const [creatingBillBook, setCreatingBillBook] = useState(false)
+  const [newBillBookCode, setNewBillBookCode] = useState('')
   const [editingBillId, setEditingBillId] = useState<string>()
   const [originalLineQuantities, setOriginalLineQuantities] = useState<Record<string, number>>({})
 
@@ -90,7 +94,25 @@ export default function Sales() {
 
   function startNewBill() {
     setLines([]); setCombo(''); setCash(''); setOnline(''); setOnlineReference('')
-    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setError('')
+    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setError(''); setView('catalog')
+  }
+
+  async function createBillBook() {
+    const code = newBillBookCode.trim()
+    if (!activeFair) return setError('Select a fair before creating a bill book')
+    if (!code) return setError('Enter a name for the new bill book')
+    if (billBooks.some((existing) => existing.toLowerCase() === code.toLowerCase())) return setError('That bill book already exists')
+    try {
+      await new FairService(repository).update({ ...activeFair, billBooks: [...billBooks, code] })
+      setFairs((current) => current.map((fair) => fair.id === activeFair.id ? { ...fair, billBooks: [...billBooks, code] } : fair))
+      setBillBook(code)
+      setNewBillBookCode('')
+      setCreatingBillBook(false)
+      setMessage(`Bill book ${code} created.`)
+      setError('')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Bill book could not be created')
+    }
   }
 
   async function editBill(bill: Extract<EntityEnvelope, { type: 'SalesBill' }>) {
@@ -112,7 +134,7 @@ export default function Sales() {
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
     setOnlineReference(payments.find((payment) => payment.reference)?.reference ?? '')
-    setEditingBillId(bill.id); setCheckout(false); setError('')
+    setEditingBillId(bill.id); setCheckout(false); setView('cart'); setError('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -162,62 +184,89 @@ export default function Sales() {
   const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0)
 
   return <>
-    <header className="page-header"><div><p className="eyebrow">{editingBillId ? 'Edit saved bill' : 'Tap books to add them'}</p><h1>{editingBillId ? `Bill ${billNumber}` : 'New sale'}</h1></div><button className="secondary" onClick={startNewBill}>New bill</button></header>
+    <header className="page-header sale-page-header"><div><p className="eyebrow">{editingBillId ? 'Edit saved bill' : view === 'catalog' ? 'Tap a book tile to add it' : 'Review your selections'}</p><h1>{editingBillId ? `Bill ${billNumber}` : view === 'cart' ? 'Your cart' : 'New sale'}</h1></div><div className="sale-header-actions"><button className="secondary" onClick={startNewBill}>New bill</button><button className="secondary" disabled={!activeFair} onClick={() => { setCreatingBillBook((current) => !current); setNewBillBookCode(''); setError('') }}>New bill book</button></div></header>
     {message && <p className="success">{message}</p>}
     {error && <p className="error">{error}</p>}
-    <section className="panel sale-header">
-      <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-      <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{billBooks.map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
-      <label>Bill number<input inputMode="numeric" value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
-      <label>Sale date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-    </section>
+    {creatingBillBook && <section className="panel new-bill-book-form">
+      <label>New bill book name<input autoFocus value={newBillBookCode} onChange={(event) => setNewBillBookCode(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void createBillBook() }} placeholder="For example, B or Online" /></label>
+      <button className="primary" onClick={() => void createBillBook()}>Create bill book</button>
+      <button className="secondary" onClick={() => { setCreatingBillBook(false); setNewBillBookCode('') }}>Cancel</button>
+    </section>}
 
-    <h2 className="section-title">Choose books</h2>
-    <section className="creator-grid">
-      {creators.map((creator) => {
-        const creatorBookList = creatorBooks(creator.id)
-        const open = expandedCreator === creator.id
-        const creatorSupplyIds = supplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
-        return <article className="creator-card" key={creator.id}>
-          <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
-            <span><strong>{creator.name}</strong><small>{creatorBookList.length} books · {creatorSupplyIds.reduce((sum, idSupply) => sum + (stock[idSupply.id] ?? 0), 0)} available</small></span>
-            <span>{open ? 'Close' : 'Browse'}</span>
-          </button>
-          {open && <div className="creator-card-body">
-            {creatorBookList.map((book) => supplies.filter((supply) => supply.bookId === book.id).map((supply) => {
-              const quantity = cartQuantity(supply.id)
-              const available = stock[supply.id] ?? 0
-              const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-              return <div className="store-book-row" key={supply.id}>
-                <div><strong>{book.title}</strong><small>{partner?.name ?? creator.name} · MRP {money(supply.mrpPaise)} · Sale {money(supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9))} · {Math.max(0, available - quantity)} left</small></div>
-                <button className="add-book-button" disabled={available <= quantity} onClick={() => addLine(supply)}>{available <= quantity ? 'Out' : '+ Add'}</button>
+    {view === 'catalog' && <>
+      <section className="panel sale-header">
+        <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+        <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{billBooks.map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
+        <label>Bill number<input inputMode="numeric" value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
+        <label>Sale date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+      </section>
+
+      <h2 className="section-title">Choose books</h2>
+      <section className="creator-grid">
+        {creators.map((creator) => {
+          const creatorBookList = creatorBooks(creator.id)
+          const open = expandedCreator === creator.id
+          const creatorSupplyIds = supplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
+          return <article className="creator-card" key={creator.id}>
+            <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
+              <span><strong>{creator.name}</strong><small>{creatorBookList.length} books · {creatorSupplyIds.reduce((sum, idSupply) => sum + (stock[idSupply.id] ?? 0), 0)} available</small></span>
+              <span>{open ? 'Close' : 'Browse'}</span>
+            </button>
+            {open && <div className="creator-card-body">
+              <div className="book-tile-grid">
+                {creatorBookList.flatMap((book) => supplies.filter((supply) => supply.bookId === book.id).map((supply) => {
+                  const quantity = cartQuantity(supply.id)
+                  const available = stock[supply.id] ?? 0
+                  const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+                  return <button className="book-tile" key={supply.id} disabled={available <= quantity} onClick={() => addLine(supply)}>
+                    <strong>{book.title}</strong>
+                    <small>{partner?.name ?? creator.name}</small>
+                    <span>Sale {money(supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9))}</span>
+                    <small>{quantity > 0 ? `${quantity} in cart · ` : ''}{Math.max(0, available - quantity)} available</small>
+                    <span className="tile-add-label">{available <= quantity ? 'Out of stock' : quantity > 0 ? '+ Add another' : '+ Add to cart'}</span>
+                  </button>
+                }))}
               </div>
-            }))}
-            {creatorBookList.length === 0 && <p>No books set up for this creator.</p>}
-          </div>}
-        </article>
-      })}
-      {creators.length === 0 && <p>Add creators and book supplies in Partners before recording sales.</p>}
-    </section>
+              {creatorBookList.length === 0 && <p>No books set up for this creator.</p>}
+            </div>}
+          </article>
+        })}
+        {creators.length === 0 && <p>Add creators and book supplies in Partners before recording sales.</p>}
+      </section>
+      {lines.length > 0 && <button className="cart-dock" onClick={() => { setView('cart'); setCheckout(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+        <span><strong>Cart</strong><small>{receiptCount} {receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong>{money(net)} · View cart →</strong>
+      </button>}
+      <section className="list-panel">
+        <h2>Recent bills</h2>
+        {bills.slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
+          <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small></div>
+          {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
+        </div>)}
+        {bills.length === 0 && <p>No bills recorded yet.</p>}
+      </section>
+    </>}
 
-    <section className="panel cart-panel">
-      <div className="cart-heading"><h2>Cart</h2><strong>{receiptCount} {receiptCount === 1 ? 'book' : 'books'}</strong></div>
-      {lines.length === 0 ? <p>Tap a book above to add it here.</p> : lines.map((line) => {
+    {view === 'cart' && <section className="panel cart-screen">
+      <div className="cart-heading"><div><h2>Selected books</h2><small>Bill {billBook} · {billNumber} · {date}</small></div><strong>{receiptCount} {receiptCount === 1 ? 'book' : 'books'}</strong></div>
+      {lines.length === 0 ? <div className="empty-cart"><p>Your cart is empty.</p><button className="secondary" onClick={() => setView('catalog')}>Back to books</button></div> : lines.map((line) => {
         const book = books.find((item) => item.id === line.supply.bookId)
         return <div className="cart-row" key={line.supply.id}>
           <div><strong>{book?.title ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
-          <div className="quantity-control"><button aria-label={`Remove one ${book?.title}`} onClick={() => changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${book?.title}`} disabled={line.quantity >= (stock[line.supply.id] ?? 0)} onClick={() => changeQuantity(line.supply.id, 1)}>+</button></div>
+          <div className="quantity-control"><button aria-label={`Remove one ${book?.title}`} onClick={() => changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${book?.title}`} disabled={line.quantity >= (stock[line.supply.id] ?? 0) + (originalLineQuantities[line.supply.id] ?? 0)} onClick={() => changeQuantity(line.supply.id, 1)}>+</button></div>
           <button className="remove-link" onClick={() => setLines((current) => current.filter((item) => item.supply.id !== line.supply.id))}>Remove</button>
         </div>
       })}
       {lines.length > 0 && <>
         <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
         <label>Custom price for this whole bill (optional)<input type="number" min="0" max={gross / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
-        <button className="primary wide-action" disabled={!fairId || !billNumber || net < 0 || net > gross} onClick={() => setCheckout(true)}>Continue to checkout</button>
+        <div className="cart-screen-actions">
+          <button className="secondary" onClick={() => setView('catalog')}>Add more books</button>
+          <button className="primary" disabled={!fairId || !billNumber || net < 0 || net > gross} onClick={() => setCheckout(true)}>Continue to checkout</button>
+        </div>
       </>}
-    </section>
+    </section>}
 
-    {checkout && lines.length > 0 && <section className="checkout-panel">
+    {checkout && view === 'cart' && lines.length > 0 && <section className="checkout-panel">
       <h2>Checkout and review</h2>
       <p>Bill {billBook} · {billNumber} · {date}</p>
       <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
@@ -234,14 +283,5 @@ export default function Sales() {
       <p className="checkout-note">If the bill includes books from different creators, the entered whole-bill price is allocated by each line’s share of total MRP.</p>
       <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
     </section>}
-
-    <section className="list-panel">
-      <h2>Recent bills</h2>
-      {bills.slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
-        <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small></div>
-        {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
-      </div>)}
-      {bills.length === 0 && <p>No bills recorded yet.</p>}
-    </section>
   </>
 }
