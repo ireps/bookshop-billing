@@ -46,7 +46,7 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
-  useAppStore.setState({ destination: 'home' })
+  useAppStore.setState({ destination: 'home', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
   await seed()
 })
 
