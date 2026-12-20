@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { repository } from '../../db/localRepository'
+import { InventoryService } from '../../services/transactions'
+import { salesCatalog } from '../../domain/catalog'
+import { sortByName } from '../../domain/alphabetFilter'
+import type { AuditLog, Book, BookSupply, Fair, Partner, SalesBill } from './types'
+
+interface BaseData { fairs: Fair[]; books: Book[]; supplies: BookSupply[]; partners: Partner[]; audits: AuditLog[] }
+interface FairData { bills: SalesBill[]; stock: Record<string, number> }
+
+const emptyBase: BaseData = { fairs: [], books: [], supplies: [], partners: [], audits: [] }
+const emptyFair: FairData = { bills: [], stock: {} }
+
+async function loadBase(): Promise<BaseData> {
+  const [fairs, books, supplies, partners, audits] = await Promise.all([
+    repository.getAll('Fair'), repository.getAll('Book'), repository.getAll('BookSupply'),
+    repository.getAll('Partner'), repository.getAll('AuditLog'),
+  ])
+  return {
+    fairs: fairs as Fair[], books: books as Book[], supplies: supplies as BookSupply[],
+    partners: partners as Partner[], audits: audits as AuditLog[],
+  }
+}
+
+async function loadFairData(fairId: string): Promise<FairData> {
+  const [bills, stock] = await Promise.all([
+    fairId ? repository.getByFair('SalesBill', fairId) : Promise.resolve([]),
+    new InventoryService(repository).availableStock(fairId || undefined),
+  ])
+  return { bills: (bills as SalesBill[]).sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)), stock }
+}
+
+/**
+ * Everything the sale screen reads from the database. fairChoice is the fair the cashier picked; until they pick
+ * one, the first active fair is used. Lookups are Maps keyed by id.
+ */
+export function useSalesData(fairChoice: string | undefined) {
+  const [base, setBase] = useState<BaseData>(emptyBase)
+  const [fairData, setFairData] = useState<FairData>(emptyFair)
+
+  const fairId = fairChoice ?? base.fairs.find((fair) => fair.status === 'active')?.id ?? ''
+
+  useEffect(() => {
+    let cancelled = false
+    void loadBase().then((loaded) => { if (!cancelled) setBase(loaded) })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    void loadFairData(fairId).then((loaded) => { if (!cancelled) setFairData(loaded) })
+    return () => { cancelled = true }
+  }, [fairId])
+
+  /** Reloads everything after a save or void. Rejects if the database cannot be read. */
+  const reload = useCallback(async () => {
+    const [nextBase, nextFair] = await Promise.all([loadBase(), loadFairData(fairId)])
+    setBase(nextBase)
+    setFairData(nextFair)
+  }, [fairId])
+
+  const patchFair = useCallback((updated: Fair) => {
+    setBase((current) => ({ ...current, fairs: current.fairs.map((fair) => fair.id === updated.id ? updated : fair) }))
+  }, [])
+
+  const { fairs, books, supplies, partners, audits } = base
+  const booksById = useMemo(() => new Map(books.map((book) => [book.id, book])), [books])
+  const suppliesById = useMemo(() => new Map(supplies.map((supply) => [supply.id, supply])), [supplies])
+  const partnersById = useMemo(() => new Map(partners.map((partner) => [partner.id, partner])), [partners])
+  // Lookups (bill edits, cart lines) use every record; the catalogue only offers active, sellable ones.
+  const catalogGroups = useMemo(() => salesCatalog({ partners, books, supplies }), [partners, books, supplies])
+  const activeFair = useMemo(() => fairs.find((fair) => fair.id === fairId), [fairs, fairId])
+  const billBooks = useMemo(() => activeFair?.billBooks?.length ? activeFair.billBooks : ['A'], [activeFair])
+  // Closed fairs cannot take sales, so they are not offered (an edited bill's own fair stays listed so the form shows it).
+  const fairOptions = useMemo(
+    () => sortByName(fairs.filter((fair) => fair.status === 'active' || fair.id === fairId), (fair) => fair.name),
+    [fairs, fairId],
+  )
+  const fairBills = useMemo(() => fairData.bills.filter((bill) => bill.fairId === fairId), [fairData.bills, fairId])
+
+  return {
+    fairId, activeFair, billBooks, fairOptions, booksById, suppliesById, partnersById, catalogGroups,
+    audits, fairBills, stock: fairData.stock, reload, patchFair,
+  }
+}
