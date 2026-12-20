@@ -242,10 +242,11 @@ export class SalesService {
   async saveSale(input: {
     fairId: string; billBookCode: string; billNumber: string; businessDate: string;
     lines: SaleLineInput[]; comboPricePaise?: number; paymentMode: 'cash' | 'online' | 'split';
-    cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string;
+    cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
   }) {
     if (!input.billNumber.trim()) throw new Error('Physical bill number is required')
     if (input.lines.length === 0) throw new Error('At least one bill line is required')
+    if (input.editingBillId && !input.correctionReason?.trim()) throw new Error('A reason for editing the bill is required')
     const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
     const previousBill = input.editingBillId ? bills.find((bill) => bill.id === input.editingBillId) : undefined
     if (input.editingBillId && (!previousBill || previousBill.status !== 'posted')) throw new Error('Only posted bills can be edited')
@@ -368,6 +369,35 @@ export class SalesService {
     }
     payloads.push({ payload: counter, id: counter.id })
     const deleteIds = [...oldLines, ...oldPayments, ...oldMovements, ...oldLedgerEntries].map((record) => record.id)
+    if (previousBill && previousBill.fairId !== input.fairId) {
+      for (const movement of oldMovements) {
+        payloads.push({ payload: {
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: previousBill.fairId,
+          bookSupplyId: movement.bookSupplyId, movementType: 'return', quantityDelta: -movement.quantityDelta,
+          sourceType: 'SalesBillCorrection', sourceId: billId, businessDate: input.businessDate,
+          reason: input.correctionReason ?? '', updatedAt: now,
+        }, id: undefined })
+      }
+    }
+    if (previousBill && input.correctionReason) {
+      const afterRecords = payloads.map((item) => item.payload)
+      const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId,
+        operation: 'sales-bill-edited',
+        beforeSnapshot: {
+          bill: previousBill, lines: oldLines, payments: oldPayments, movements: oldMovements, ledgerEntries: oldLedgerEntries,
+        },
+        afterSnapshot: {
+          bill,
+          lines: afterRecords.filter((record): record is Extract<EntityEnvelope, { type: 'SalesLine' }> => record.type === 'SalesLine' && record.billId === billId),
+          payments: afterRecords.filter((record): record is Extract<EntityEnvelope, { type: 'Payment' }> => record.type === 'Payment' && record.billId === billId),
+          movements: afterRecords.filter((record): record is Extract<EntityEnvelope, { type: 'InventoryMovement' }> => record.type === 'InventoryMovement' && record.sourceId === billId),
+          ledgerEntries: afterRecords.filter((record): record is Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }> => record.type === 'PartnerLedgerEntry' && record.sourceType === 'SalesBill' && record.sourceId === billId),
+        },
+        reason: input.correctionReason, createdAt: now,
+      }
+      payloads.push({ payload: audit, id: audit.id })
+    }
     await this.repository.applyChanges(payloads.map((item) => toLocalRecord(item.payload, item.id)), deleteIds)
     return bill
   }

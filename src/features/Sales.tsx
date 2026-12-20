@@ -35,6 +35,7 @@ export default function Sales() {
   const [onlineReference, setOnlineReference] = useState('')
   const [stock, setStock] = useState<Record<string, number>>({})
   const [bills, setBills] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>([])
+  const [billAudits, setBillAudits] = useState<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>([])
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [expandedCreator, setExpandedCreator] = useState('')
@@ -43,6 +44,7 @@ export default function Sales() {
   const [creatingBillBook, setCreatingBillBook] = useState(false)
   const [newBillBookCode, setNewBillBookCode] = useState('')
   const [editingBillId, setEditingBillId] = useState<string>()
+  const [billCorrectionReason, setBillCorrectionReason] = useState('')
   const [originalLineQuantities, setOriginalLineQuantities] = useState<Record<string, number>>({})
   const [creatorLetter, setCreatorLetter] = useState('')
   const [catalogLetter, setCatalogLetter] = useState('')
@@ -60,6 +62,7 @@ export default function Sales() {
     setPartners(allPartners)
     setCreators(allPartners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
     setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill').sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)))
+    setBillAudits(all.filter((item): item is Extract<EntityEnvelope, { type: 'AuditLog' }> => item.type === 'AuditLog'))
     setStock(await new InventoryService(repository).availableStock(fairId || undefined))
   }
   useEffect(() => { void refresh() }, [fairId])
@@ -106,7 +109,7 @@ export default function Sales() {
 
   function startNewBill() {
     setLines([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
-    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setCartLetter(''); setError(''); setView('catalog')
+    setCheckout(false); setEditingBillId(undefined); setBillCorrectionReason(''); setOriginalLineQuantities({}); setCartLetter(''); setError(''); setView('catalog')
   }
 
   async function createBillBook() {
@@ -151,7 +154,7 @@ export default function Sales() {
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
     setOnlineReference(payments.find((payment) => payment.reference)?.reference ?? '')
-    setEditingBillId(bill.id); setCheckout(false); setView('cart'); setError('')
+    setEditingBillId(bill.id); setBillCorrectionReason(''); setCheckout(false); setView('cart'); setError('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -181,6 +184,7 @@ export default function Sales() {
         onlinePaise: paymentMode === 'split' ? Math.round(Number(online) * 100) : undefined,
         onlineReference,
         editingBillId,
+        correctionReason: editingBillId ? billCorrectionReason : undefined,
       })
       setMessage(`Bill ${bill.billNumber} ${editingBillId ? 'updated' : 'saved'}.`)
       startNewBill()
@@ -286,10 +290,14 @@ export default function Sales() {
       <section className="list-panel">
         <h2>Recent bills</h2>
         <AlphabetFilter label="Bill book first letter" value={billLetter} onChange={setBillLetter} />
-        {bills.filter((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)).slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
-          <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small></div>
-          {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
-        </div>)}
+        {bills.filter((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)).slice(0, 15).map((bill) => {
+          const edits = billAudits.filter((audit) => audit.entityType === 'SalesBill' && audit.entityId === bill.id && audit.operation === 'sales-bill-edited')
+            .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+          return <div className="list-row bill-row" key={bill.id}>
+            <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</div>
+            {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
+          </div>
+        })}
         {bills.length === 0 && <p>No bills recorded yet.</p>}
         {bills.length > 0 && !bills.some((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)) && <p>No bills match this letter.</p>}
       </section>
@@ -313,6 +321,7 @@ export default function Sales() {
       })}
       {lines.length > 0 && !lines.some((line) => matchesAlphabetFilter(books.find((book) => book.id === line.supply.bookId)?.title ?? '', cartLetter)) && <p>No selected books match this letter.</p>}
       {lines.length > 0 && <>
+        {editingBillId && <label>Reason for correction<input value={billCorrectionReason} onChange={(event) => setBillCorrectionReason(event.target.value)} /></label>}
         <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Regular sale total</span><strong>{money(regularTotal)}</strong>{combo !== '' && <><span>Extra pack discount</span><strong>{money(Math.max(0, regularTotal - net))}</strong></>}<span>Customer pays</span><strong>{money(net)}</strong></div>
         <label>Combo pack price (optional)<input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
         {combo !== '' && <>
@@ -324,7 +333,7 @@ export default function Sales() {
         </>}
         <div className="cart-screen-actions">
           <button className="secondary" onClick={() => setView('catalog')}>Add more books</button>
-          <button className="primary" disabled={!fairId || !billNumber || net < 0 || net > regularTotal || (combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000)} onClick={() => setCheckout(true)}>Continue to checkout</button>
+          <button className="primary" disabled={!fairId || !billNumber || !Number.isSafeInteger(net) || net < 0 || net > regularTotal || (combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000) || (Boolean(editingBillId) && !billCorrectionReason.trim())} onClick={() => setCheckout(true)}>Continue to checkout</button>
         </div>
       </>}
     </section>}
@@ -344,7 +353,7 @@ export default function Sales() {
         <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => setOnline(event.target.value)} /></label>
       </div>}
       <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Creator earnings then follow each supply’s stored store-share percentage.' : 'The combo price is allocated by each book’s share of total MRP. Creator earnings follow each supply’s stored store-share percentage.'}</p>
-      <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
+      <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" disabled={Boolean(editingBillId) && !billCorrectionReason.trim()} onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
     </section>}
   </>
 }

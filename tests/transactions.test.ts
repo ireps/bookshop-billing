@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/database'
 import { LocalRepository } from '../src/db/localRepository'
-import { ExpenseService } from '../src/services/finance'
+import { ExpenseService, FairCloseService, ReconciliationService, SettlementService } from '../src/services/finance'
 import { BookService, FairService, PartnerService } from '../src/services/masterData'
 import { InventoryService, SalesService } from '../src/services/transactions'
 import type { EntityEnvelope } from '../src/types/domain'
@@ -74,12 +74,28 @@ describe('sales and inventory services', () => {
     })
   })
 
+  it('edits book details without changing book or supply identities and records history', async () => {
+    const book = (await repository.getAll('Book') as Extract<EntityEnvelope, { type: 'Book' }>[])
+      .find((item) => item.id === bookId)!
+    await new BookService(repository).updateBook({
+      ...book, title: 'Revised Test Book', edition: 'Second edition', isbn: '9780000000000',
+    }, 'Corrected catalogue details')
+
+    const updated = (await repository.getAll('Book') as Extract<EntityEnvelope, { type: 'Book' }>[])
+      .find((item) => item.id === bookId)!
+    const supplies = await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
+    const audit = (await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'book-edited')
+    expect(updated).toMatchObject({ id: bookId, title: 'Revised Test Book', edition: 'Second edition', isbn: '9780000000000' })
+    expect(supplies.find((item) => item.id === supplyId)?.bookId).toBe(bookId)
+    expect(audit).toMatchObject({ entityType: 'Book', entityId: bookId, reason: 'Corrected catalogue details' })
+  })
+
   it('edits supply details and keeps price changes date-effective', async () => {
     const service = new BookService(repository)
     await service.updateSupply({
       supplyId, bookId, settlementPartnerId: creatorId,
       mrpPaise: 25000, salePricePaise: 23000, storeShareBps: 6000,
-      priceEffectiveDate: '2026-12-20',
+      priceEffectiveDate: '2026-12-20', correctionReason: 'Corrected the supply details',
     })
 
     const supplies = await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
@@ -186,6 +202,69 @@ describe('sales and inventory services', () => {
     expect(audits.every((audit) => audit.entityId === original.id)).toBe(true)
   })
 
+  it('edits settlements in place and updates the linked partner balance entry', async () => {
+    const service = new SettlementService(repository)
+    const original = await service.settle({
+      fairId, partnerId: creatorId, direction: 'paid-to-partner', amountPaise: 1000,
+      paymentMode: 'cash', reference: 'R1', businessDate: '2026-12-19',
+    })
+    const originalLedger = (await repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[])
+      .find((entry) => entry.sourceId === original.id)!
+    await service.update(original.id, {
+      fairId, partnerId: creatorId, direction: 'received-from-partner', amountPaise: 1500,
+      paymentMode: 'online', reference: 'R2', businessDate: '2026-12-20',
+    }, 'Settlement direction was recorded incorrectly')
+
+    const updated = (await repository.getAll('PartnerSettlement') as Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[])
+      .find((item) => item.id === original.id)!
+    const ledger = (await repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[])
+      .find((entry) => entry.sourceId === original.id)!
+    const audit = (await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'settlement-edited')
+    expect(updated).toMatchObject({ id: original.id, direction: 'received-from-partner', amountPaise: 1500, businessDate: '2026-12-20' })
+    expect(ledger).toMatchObject({ id: originalLedger.id, signedAmountPaise: 1500, transactionType: 'settlement-received' })
+    expect(audit).toMatchObject({ entityId: original.id, reason: 'Settlement direction was recorded incorrectly' })
+  })
+
+  it('edits daily closings in place and audits the recalculated reconciliation', async () => {
+    const service = new ReconciliationService(repository)
+    const original = await service.closeDay({
+      fairId, businessDate: '2026-12-19', openingFloatPaise: 10000, reason: '',
+    }, 10000)
+    const updated = await service.updateClosing(original.id, {
+      fairId, businessDate: '2026-12-19', openingFloatPaise: 5000,
+    }, 8000, 'Corrected the opening cash')
+
+    expect(updated).toMatchObject({ id: original.id, openingFloatPaise: 5000, expectedClosingCashPaise: 5000, physicalClosingCashPaise: 8000, differencePaise: 3000 })
+    expect((await repository.getAll('DailyClosing'))).toHaveLength(1)
+    expect((await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'daily-closing-edited'))
+      .toMatchObject({ entityId: original.id, reason: 'Corrected the opening cash' })
+  })
+
+  it('edits a fair close by replacing its inventory movements and auditing the correction', async () => {
+    const nextFair = await new FairService(repository).create({
+      name: 'Next Fair', location: 'Local', startDate: '2027-01-01', endDate: '2027-01-02',
+      status: 'active', defaultDiscountBps: 1000, billBooks: ['A'],
+    })
+    const service = new FairCloseService(repository)
+    const original = await service.closeFair(fairId, nextFair.id, '2026-12-20', 'Fair ended', [
+      { bookSupplyId: supplyId, returned: 0, carried: 2, damaged: 0, missing: 0 },
+    ])
+    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(3)
+    expect((await new InventoryService(repository).availableStock(nextFair.id))[supplyId]).toBe(2)
+
+    await service.editFairClose(original.id, nextFair.id, '2026-12-21', 'Updated close', [
+      { bookSupplyId: supplyId, returned: 0, carried: 4, damaged: 0, missing: 0 },
+    ], 'Carry-forward quantity was incorrect')
+
+    const closings = await repository.getAll('FairClosing') as Extract<EntityEnvelope, { type: 'FairClosing' }>[]
+    const audit = (await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'fair-closing-edited')
+    expect(closings).toHaveLength(1)
+    expect(closings[0]).toMatchObject({ id: original.id, businessDate: '2026-12-21', reason: 'Updated close' })
+    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(1)
+    expect((await new InventoryService(repository).availableStock(nextFair.id))[supplyId]).toBe(4)
+    expect(audit).toMatchObject({ entityId: original.id, reason: 'Carry-forward quantity was incorrect' })
+  })
+
   it('keeps bill-book counters independent', async () => {
     const sales = new SalesService(repository)
     expect(await sales.nextBillNumber(fairId, 'A')).toBe(1)
@@ -213,6 +292,7 @@ describe('sales and inventory services', () => {
       lines: [{ bookSupplyId: supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, storeShareBps: 5000, bookId, creatorPartnerId: creatorId, settlementPartnerId: creatorId }],
       paymentMode: 'cash',
       editingBillId: original.id,
+      correctionReason: 'Corrected sold quantity',
     })
 
     expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(4)
@@ -227,6 +307,8 @@ describe('sales and inventory services', () => {
     const earnings = (await repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]).filter((entry) => entry.sourceId === original.id)
     expect(earnings).toHaveLength(1)
     expect(earnings[0].signedAmountPaise).toBe(8800)
+    const audit = (await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'sales-bill-edited')
+    expect(audit).toMatchObject({ entityId: original.id, reason: 'Corrected sold quantity' })
   })
 
   it('rejects invalid custom bill totals without persisting financial records', async () => {

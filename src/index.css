@@ -98,6 +98,8 @@ label { display: grid; gap: 8px; font-weight: 650; }
 .supply-editor { padding: 12px 0; }
 .creator-actions, .bill-actions { display: flex; gap: 10px; }
 .fair-row { grid-template-columns: minmax(180px, 1fr) minmax(180px, 300px) auto; border-top: 1px solid #e5ecea; padding: 12px 0; }
+.fair-row.editing { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.fair-row.editing > * { min-width: 0; }
 .bill-row { grid-template-columns: minmax(160px, 1fr) auto; }
 .bill-row small { margin-top: 4px; }
 .sale-header-actions { display: flex; gap: 10px; }
@@ -135,6 +137,7 @@ label { display: grid; gap: 8px; font-weight: 650; }
   .supply-meta { grid-template-columns: 1fr 120px; }
   .supply-meta button { grid-column: 1 / -1; }
   .fair-row { grid-template-columns: 1fr; }
+  .fair-row.editing { grid-template-columns: 1fr; }
   .cart-row { grid-template-columns: 1fr auto; }
   .remove-link { grid-column: 1 / -1; justify-self: start; }
   .store-book-row { grid-template-columns: 1fr auto; }

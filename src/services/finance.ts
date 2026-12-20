@@ -121,7 +121,7 @@ export class SettlementService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
   async settle(input: Omit<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>, 'type' | 'id' | 'updatedAt'>) {
-    if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
+    if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
     const now = new Date().toISOString()
     const settlement: Extract<EntityEnvelope, { type: 'PartnerSettlement' }> = {
       type: 'PartnerSettlement', id: crypto.randomUUID(), updatedAt: now, ...input,
@@ -137,12 +137,68 @@ export class SettlementService {
     await this.repository.putMany([{ payload: settlement, id: settlement.id }, { payload: ledger, id: ledger.id }])
     return settlement
   }
+
+  async update(settlementId: string, input: Omit<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>, 'type' | 'id' | 'updatedAt'>, correctionReason: string) {
+    if (!correctionReason.trim()) throw new Error('A reason for editing the settlement is required')
+    if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
+    const [settlements, ledgerEntries] = await Promise.all([
+      this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
+      this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+    ])
+    const previous = settlements.find((item) => item.id === settlementId)
+    if (!previous) throw new Error('Settlement not found')
+    const related = ledgerEntries.filter((entry) => entry.sourceType === 'PartnerSettlement' && entry.sourceId === settlementId)
+    const now = new Date().toISOString()
+    const updated: Extract<EntityEnvelope, { type: 'PartnerSettlement' }> = { ...previous, ...input, updatedAt: now }
+    const ledger: Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }> = {
+      type: 'PartnerLedgerEntry', id: related[0]?.id ?? crypto.randomUUID(), fairId: updated.fairId,
+      partnerId: updated.partnerId, transactionType: updated.direction === 'paid-to-partner' ? 'settlement-paid' : 'settlement-received',
+      signedAmountPaise: updated.direction === 'paid-to-partner' ? -updated.amountPaise : updated.amountPaise,
+      sourceType: 'PartnerSettlement', sourceId: updated.id, businessDate: updated.businessDate, updatedAt: now,
+    }
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'PartnerSettlement', entityId: updated.id,
+      operation: 'settlement-edited', beforeSnapshot: { settlement: previous, ledgerEntries: related },
+      afterSnapshot: { settlement: updated, ledgerEntries: [ledger] }, reason: correctionReason, createdAt: now,
+    }
+    const records = [updated, ledger, audit].map((payload) => toLocalRecord(payload, payload.id))
+    await this.repository.applyChanges(records, related.slice(1).map((entry) => entry.id))
+    return updated
+  }
 }
 
 export class ReconciliationService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
   async closeDay(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string }, physicalClosingCashPaise: number) {
+    const closing = await this.calculate(input, physicalClosingCashPaise)
+    await this.repository.put(closing, closing.id)
+    return closing
+  }
+
+  async updateClosing(closingId: string, input: { fairId: string; businessDate: string; openingFloatPaise: number }, physicalClosingCashPaise: number, correctionReason: string) {
+    if (!correctionReason.trim()) throw new Error('A reason for editing the daily close is required')
+    const previous = (await this.repository.getAll('DailyClosing') as Extract<EntityEnvelope, { type: 'DailyClosing' }>[])
+      .find((item) => item.id === closingId)
+    if (!previous) throw new Error('Daily close not found')
+    const calculated = await this.calculate({ ...input, reason: correctionReason }, physicalClosingCashPaise)
+    const updated = { ...calculated, id: previous.id, status: previous.status }
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'DailyClosing', entityId: updated.id,
+      operation: 'daily-closing-edited', beforeSnapshot: previous, afterSnapshot: updated,
+      reason: correctionReason, createdAt: updated.updatedAt,
+    }
+    await this.repository.applyChanges(
+      [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
+    return updated
+  }
+
+  private async calculate(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string }, physicalClosingCashPaise: number) {
+    if (![input.openingFloatPaise, physicalClosingCashPaise].every((amount) => Number.isSafeInteger(amount) && amount >= 0)) {
+      throw new Error('Closing cash amounts must be non-negative whole paise values')
+    }
     const payments = await this.repository.getAll('Payment') as Extract<EntityEnvelope, { type: 'Payment' }>[]
     const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
     const postedIds = new Set(bills.filter((bill) => bill.status === 'posted' && bill.fairId === input.fairId && bill.businessDate === input.businessDate).map((bill) => bill.id))
@@ -152,14 +208,12 @@ export class ReconciliationService {
     const settlements = await this.repository.getAll('PartnerSettlement') as Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]
     const cashSettlements = settlements.filter((settlement) => settlement.fairId === input.fairId && settlement.businessDate === input.businessDate && settlement.direction === 'paid-to-partner' && settlement.paymentMode === 'cash').reduce((sum, settlement) => sum + settlement.amountPaise, 0)
     const expectedClosingCashPaise = input.openingFloatPaise + cashSales - cashExpenses - cashSettlements
-    const closing: Extract<EntityEnvelope, { type: 'DailyClosing' }> = {
+    return {
       type: 'DailyClosing', id: crypto.randomUUID(), fairId: input.fairId, businessDate: input.businessDate,
       openingFloatPaise: input.openingFloatPaise, physicalClosingCashPaise, expectedClosingCashPaise,
       differencePaise: physicalClosingCashPaise - expectedClosingCashPaise, status: 'closed',
       reason: input.reason, updatedAt: new Date().toISOString(),
-    }
-    await this.repository.put(closing, closing.id)
-    return closing
+    } satisfies Extract<EntityEnvelope, { type: 'DailyClosing' }>
   }
 }
 
@@ -196,11 +250,56 @@ export class FairCloseService {
   constructor(repository: LocalRepository) { this.repository = repository }
 
   async closeFair(fairId: string, nextFairId: string | null, date: string, reason: string, classifications: Array<{ bookSupplyId: string; returned: number; carried: number; damaged: number; missing: number }>) {
+    return this.saveFairClose(fairId, nextFairId, date, reason, classifications)
+  }
+
+  async editFairClose(
+    closeId: string, nextFairId: string | null, date: string, reason: string,
+    classifications: Array<{ bookSupplyId: string; returned: number; carried: number; damaged: number; missing: number }>,
+    correctionReason: string,
+  ) {
+    if (!correctionReason.trim()) throw new Error('A reason for editing the fair close is required')
+    return this.saveFairClose('', nextFairId, date, reason, classifications, closeId, correctionReason)
+  }
+
+  private async saveFairClose(
+    fairId: string, nextFairId: string | null, date: string, reason: string,
+    classifications: Array<{ bookSupplyId: string; returned: number; carried: number; damaged: number; missing: number }>,
+    closeId?: string, correctionReason?: string,
+  ) {
     if (!reason.trim()) throw new Error('A reason is required')
+    const parsedDate = Date.parse(`${date}T00:00:00Z`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsedDate) || new Date(parsedDate).toISOString().slice(0, 10) !== date) {
+      throw new Error('Enter a valid fair closing date')
+    }
+    if (new Set(classifications.map((item) => item.bookSupplyId)).size !== classifications.length) throw new Error('A supply can only be classified once')
+    const [closings, allMovements] = await Promise.all([
+      this.repository.getAll('FairClosing') as Promise<Extract<EntityEnvelope, { type: 'FairClosing' }>[]>,
+      this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
+    ])
+    const previous = closeId ? closings.find((item) => item.id === closeId) : undefined
+    if (closeId && !previous) throw new Error('Fair close not found')
+    const targetFairId = previous?.fairId ?? fairId
+    if (nextFairId === targetFairId) throw new Error('A fair cannot carry inventory forward to itself')
+    if (!previous && closings.some((item) => item.fairId === targetFairId && item.status === 'closed')) {
+      throw new Error('This fair is already closed; edit its existing fair-close entry')
+    }
+    const previousMovements = previous
+      ? allMovements.filter((movement) => movement.sourceType === 'FairClose'
+        && (movement.sourceId === previous.id || movement.sourceId === previous.fairId))
+      : []
+    if (previous && closings.filter((item) => item.fairId === previous.fairId).length > 1
+      && previousMovements.some((movement) => movement.sourceId === previous.fairId)) {
+      throw new Error('Legacy fair-close movements cannot be matched to one close because this fair has multiple close records')
+    }
     const now = new Date().toISOString()
-    const payloads: Array<{ payload: EntityEnvelope; id?: string }> = []
+    const close: Extract<EntityEnvelope, { type: 'FairClosing' }> = {
+      type: 'FairClosing', id: previous?.id ?? crypto.randomUUID(), fairId: targetFairId,
+      nextFairId, businessDate: date, status: 'closed', reason, updatedAt: now,
+    }
+    const newMovements: Extract<EntityEnvelope, { type: 'InventoryMovement' }>[] = []
     for (const item of classifications) {
-      if ([item.returned, item.carried, item.damaged, item.missing].some((value) => !Number.isInteger(value) || value < 0)) throw new Error('Counts must be non-negative whole numbers')
+      if ([item.returned, item.carried, item.damaged, item.missing].some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error('Counts must be non-negative whole numbers')
       const movements = [
         ['return', -item.returned],
         ['damage', -item.damaged],
@@ -208,32 +307,35 @@ export class FairCloseService {
       ] as const
       for (const [type, delta] of movements) {
         if (delta === 0) continue
-        payloads.push({ payload: {
-          type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId: item.bookSupplyId,
-          movementType: type, quantityDelta: delta, sourceType: 'FairClose', sourceId: fairId,
+        newMovements.push({
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: targetFairId, bookSupplyId: item.bookSupplyId,
+          movementType: type, quantityDelta: delta, sourceType: 'FairClose', sourceId: close.id,
           businessDate: date, reason, updatedAt: now,
-        } as Extract<EntityEnvelope, { type: 'InventoryMovement' }>, id: undefined })
+        })
       }
       if (item.carried > 0) {
-        payloads.push({ payload: {
-          type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId: item.bookSupplyId,
-          movementType: 'carry-forward', quantityDelta: -item.carried, sourceType: 'FairClose', sourceId: fairId,
+        newMovements.push({
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: targetFairId, bookSupplyId: item.bookSupplyId,
+          movementType: 'carry-forward', quantityDelta: -item.carried, sourceType: 'FairClose', sourceId: close.id,
           businessDate: date, reason, updatedAt: now,
-        } as Extract<EntityEnvelope, { type: 'InventoryMovement' }>, id: undefined })
+        })
         if (nextFairId) {
-          payloads.push({ payload: {
+          newMovements.push({
             type: 'InventoryMovement', id: crypto.randomUUID(), fairId: nextFairId, bookSupplyId: item.bookSupplyId,
-            movementType: 'carry-forward', quantityDelta: item.carried, sourceType: 'FairClose', sourceId: fairId,
+            movementType: 'carry-forward', quantityDelta: item.carried, sourceType: 'FairClose', sourceId: close.id,
             businessDate: date, reason, updatedAt: now,
-          } as Extract<EntityEnvelope, { type: 'InventoryMovement' }>, id: undefined })
+          })
         }
       }
     }
-    const close: Extract<EntityEnvelope, { type: 'FairClosing' }> = {
-      type: 'FairClosing', id: crypto.randomUUID(), fairId, nextFairId, businessDate: date, status: 'closed', reason, updatedAt: now,
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'FairClosing', entityId: close.id,
+      operation: previous ? 'fair-closing-edited' : 'fair-closing-posted',
+      beforeSnapshot: previous ? { close: previous, movements: previousMovements } : null,
+      afterSnapshot: { close, movements: newMovements }, reason: correctionReason ?? reason, createdAt: now,
     }
-    payloads.push({ payload: close, id: close.id })
-    await this.repository.putMany(payloads)
+    const records = [close, ...newMovements, audit].map((payload) => toLocalRecord(payload, payload.id))
+    await this.repository.applyChanges(records, previousMovements.map((movement) => movement.id))
     return close
   }
 }

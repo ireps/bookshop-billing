@@ -14,20 +14,20 @@ Status: complete by explicit owner authorization.
 ## Implemented phases
 
 - Foundation: Vite, React, TypeScript, Dexie, responsive iPad navigation.
-- Master data: fairs, editable partner details, books, and book supplies with editable details, backdated effective dates, and effective-dated MRP/sale-price history.
+- Master data: editable fair, partner, book, and supply records with correction history; supplies retain backdated effective dates and effective-dated MRP/sale-price history.
 - Inventory: receipts, sales movements, stock counts, adjustments, reversals.
-- Sales: creator-grouped touch catalogue with prices selected by the sale date, per-supply sale prices (default 10% off MRP), discounted combo packs with MRP-proportional or agreed per-book percentage allocations, independent bill-book counters, split payments, direct bill editing, duplicate validation, and voids.
+- Sales: creator-grouped touch catalogue with prices selected by the sale date, per-supply sale prices (default 10% off MRP), discounted combo packs with MRP-proportional or agreed per-book percentage allocations, independent bill-book counters, split payments, auditable bill editing, duplicate validation, and voids.
 - Inventory UX: creator-grouped stock cards, tap-based receiving without receipt references, and physical stock counts by fair. Receipts and physical count postings can be corrected with a required reason and before/after audit snapshots.
 - Publisher inventory: separate receiving and stock-count groups keyed by publisher supplies.
 - Directory navigation: first-letter filters and ascending name/title sorting for named records across master data, sales, inventory, and finance.
-- Finance: MRP shares, partner earnings and balances, settlements, editable expenses with correction history, reconciliation.
+- Finance: MRP shares, partner earnings and balances, auditable edits to settlements, expenses, daily reconciliations, and fair closing.
 - Reporting: sales-by-day, stock remaining, plain sales CSV, fair close.
 - Backup: plain JSON export and replace restore with validation.
 - PWA: static application shell, manifest, and offline startup caching.
 
 ## Verified
 
-- 11 pricing, transaction, and database migration tests pass.
+- 26 pricing, transaction, and database migration tests pass.
 - TypeScript and production Vite build pass.
 - Lint completes with React hook/purity warnings only.
 - Production dependency audit has been run.
