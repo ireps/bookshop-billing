@@ -142,3 +142,68 @@ describe('Payment', () => {
     expect(payments.map((payment) => [payment.paymentMode, payment.amountPaise]).sort()).toEqual([['cash', 15000], ['online', 4800]])
   })
 })
+
+describe('Till review fixes', () => {
+  it('drops a combo price once fewer than two books are left, so a hidden price is never charged', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.click(await tile('Publisher Book'))
+    fireEvent.change(within(bill()).getByLabelText('Combo pack price (optional)'), { target: { value: '400' } })
+    expect(within(bill()).getByRole('button', { name: 'Save bill · ₹400.00' })).toBeTruthy()
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Remove Publisher Book from the bill' }))
+    expect(within(bill()).getByRole('button', { name: 'Save bill · ₹198.00' })).toBeTruthy()
+  })
+
+  it('keeps the price as typed, even when it passes through the list price', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    const price = () => within(bill()).getByLabelText('Price of Test Book (₹ each)') as HTMLInputElement
+    fireEvent.change(price(), { target: { value: '198' } })
+    expect(price().value).toBe('198')
+    fireEvent.change(price(), { target: { value: '198.5' } })
+    expect(price().value).toBe('198.5')
+    fireEvent.blur(price())
+    expect(price().value).toBe('198.50')
+    expect(within(bill()).getByRole('button', { name: 'Save bill · ₹198.50' })).toBeTruthy()
+  })
+
+  it('does not let Edit throw away a bill that has not been saved', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    const editLast = within(bill()).getByRole('button', { name: 'Edit last bill' }) as HTMLButtonElement
+    expect(editLast.disabled).toBe(true)
+    expect(within(bill()).getByText('Save or clear this bill before editing another.')).toBeTruthy()
+    const recent = screen.getAllByRole('button', { name: 'Edit' }).filter((button) => !bill().contains(button)) as HTMLButtonElement[]
+    expect(recent.length).toBeGreaterThan(0)
+    expect(recent.every((button) => button.disabled)).toBe(true)
+  })
+
+  it('remembers that a price was changed by hand when the unsaved bill is kept', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.change(within(bill()).getByLabelText('Price of Test Book (₹ each)'), { target: { value: '150' } })
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('onlycartoons.saleDraft') ?? '{}')
+      expect(stored.lines?.[0]?.customPrice).toBe(true)
+    })
+  })
+})
+
+describe('Quick checkout', () => {
+  it('colours each tile: the book’s own colour, or its artist’s colour', async () => {
+    const book = (await repository.getAll('Book') as Rec<'Book'>[]).find((item) => item.title === 'Test Book')!
+    await repository.put({ ...book, tileColor: 'rose' }, book.id)
+    await openTill()
+    expect((await tile('Test Book')).dataset.color).toBe('rose')
+    expect((await tile('Publisher Book')).dataset.color).toMatch(/^[a-z]+$/)
+  })
+
+  it('offers the next notes as quick cash buttons', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    const quick = within(bill()).getByRole('group', { name: 'Quick cash' })
+    expect(within(quick).getAllByRole('button').map((button) => button.textContent)).toEqual(['Exact', '₹200', '₹500', '₹2000'])
+    fireEvent.click(within(quick).getByRole('button', { name: '₹200' }))
+    expect(within(bill()).getByText('Change due ₹2.00')).toBeTruthy()
+  })
+})

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import { repository } from '../../db/localRepository'
@@ -15,22 +15,24 @@ import { Badge, StatusBadge } from '../../components/ui/badge'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import { AddPriceForm, PriceLine } from './PriceLines'
+import TileColorPicker from './TileColorPicker'
 import { draftFor, priceErrors, type SupplyDraft } from './priceDraft'
 import type { Book, TabProps } from './usePartnersData'
 
 type BookFormInput = z.input<typeof bookFormSchema>
 type BookFormOutput = z.output<typeof bookFormSchema>
 
-const EMPTY_BOOK: BookFormInput = { title: '', creatorPartnerId: '', isbn: '', edition: '', active: 'true' }
+const EMPTY_BOOK: BookFormInput = { title: '', creatorPartnerId: '', isbn: '', edition: '', active: 'true', tileColor: '' }
 const emptyPrice = () => ({ settlementPartnerId: '', mrp: '', salePrice: '', effectiveDate: todayLocal() })
 
 /** Books and their prices on one tab: a book's prices sit under it, and books without a price stand out. */
 export default function BooksTab({ data, refresh, shown, setMessage, setError, initialEditId = '' }: TabProps & { initialEditId?: string }) {
   const { partners, books, supplies, audits } = data
-  const { register, handleSubmit, reset, getValues, formState: { errors } } = useForm<BookFormInput, unknown, BookFormOutput>({
+  const { register, handleSubmit, reset, getValues, setValue, control, formState: { errors } } = useForm<BookFormInput, unknown, BookFormOutput>({
     resolver: zodResolver(bookFormSchema),
     defaultValues: EMPTY_BOOK,
   })
+  const tileColor = useWatch({ control, name: 'tileColor' })
   const [editingBookId, setEditingBookId] = useState('')
   const [correctionReason, setCorrectionReason] = useState('')
   const [reasonError, setReasonError] = useState('')
@@ -66,7 +68,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
 
   function editBook(book: Book) {
     setEditingBookId(book.id)
-    reset({ title: book.title, creatorPartnerId: book.creatorPartnerId, isbn: book.isbn, edition: book.edition, active: String(book.active) as 'true' | 'false' })
+    reset({ title: book.title, creatorPartnerId: book.creatorPartnerId, isbn: book.isbn, edition: book.edition, active: String(book.active) as 'true' | 'false', tileColor: book.tileColor ?? '' })
     setCorrectionReason(''); setReasonError(''); setPriceFieldErrors({})
     setError('')
   }
@@ -122,6 +124,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
           <Field label="Creator" error={errors.creatorPartnerId?.message}><select {...register('creatorPartnerId')}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
           <Field label="ISBN" error={errors.isbn?.message}><input {...register('isbn')} /></Field>
           <Field label="Edition" error={errors.edition?.message}><input {...register('edition')} /></Field>
+          <TileColorPicker value={tileColor ?? ''} onChange={(color) => setValue('tileColor', color)} />
           {editingBookId && <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>}
           {editingBookId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
         </FormGrid>

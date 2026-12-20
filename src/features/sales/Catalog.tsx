@@ -6,6 +6,7 @@ import type { SalesCatalogGroup } from '../../domain/catalog'
 import { supplyPriceAtDate } from '../../domain/pricing'
 import { matchesSearch } from '../../domain/search'
 import { cn } from '../../lib/utils'
+import { TILE_COLORS, artistColors, tileColorOf } from '../../domain/tileColors'
 import { money, type Book, type BookSupply, type ComboPack, type Partner } from './types'
 
 interface Props {
@@ -27,12 +28,14 @@ interface Props {
 }
 
 const COMBOS = '__combos__'
-const tileClass = 'relative grid min-h-24 cursor-pointer content-start gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
+const tileClass = 'relative flex min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Every book as a tile, narrowed by search or one tap on an artist. Combo packs are tiles too. */
 export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack }: Props) {
   const [search, setSearch] = useState('')
   const [artist, setArtist] = useState('')
+  // Colours follow every partner in name order, so an artist keeps their colour whatever is filtered.
+  const colorByArtist = useMemo(() => artistColors(sortByName([...partnersById.values()], (partner) => partner.name).map((partner) => partner.id)), [partnersById])
   const creators = useMemo(() => sortByName(catalogGroups.map((group) => group.creator), (creator) => creator.name), [catalogGroups])
 
   const tiles = useMemo(() => {
@@ -68,11 +71,10 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
         const soldOut = packAtLimit(pack)
         const inBill = packsInBill(pack.id)
         return <button className={cn(tileClass, 'border-primary/40 bg-primary/5')} key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut || inactive.length > 0} onClick={() => onAddPack(pack)}>
-          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}</span>}
+          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
           <strong className="pr-6 font-medium">{pack.name}</strong>
-          <small className="text-xs text-muted-foreground">{titles.join(' + ')}</small>
-          <span className="font-semibold tabular-nums">{money(pack.pricePaise)}</span>
-          {mrp > pack.pricePaise && <small className="text-xs text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}
+          <small className="line-clamp-1 text-xs text-muted-foreground">{titles.join(' + ')}</small>
+          <span className="mt-auto flex items-baseline justify-between gap-2 pt-1"><span className="font-semibold tabular-nums">{money(pack.pricePaise)}</span>{mrp > pack.pricePaise && <small className="text-xs text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}</span>
           {inactive.length > 0 && <span className="text-xs text-destructive">{inactive.join(', ')} {inactive.length === 1 ? 'is' : 'are'} inactive</span>}
           {soldOut && inactive.length === 0 && <span className="text-xs text-muted-foreground">Out of stock</span>}
         </button>
@@ -81,12 +83,16 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
         const inBill = usedInCart(supply.id)
         const left = Math.max(0, (stock[supply.id] ?? 0) - inBill)
         const price = supplyPriceAtDate(supply, date)
-        return <button className={tileClass} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0} onClick={() => onAdd(supply)}>
-          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}</span>}
-          <strong className="pr-6 font-medium leading-snug">{book.title}</strong>
-          <small className="text-xs text-muted-foreground">{shared && supplier !== creator.name ? `${creator.name} · from ${supplier}` : creator.name}</small>
-          <span className="mt-1 font-semibold tabular-nums">{money(price.salePricePaise)}</span>
-          <small className="text-xs text-muted-foreground tabular-nums">{inBill > 0 ? `${inBill} in bill · ` : ''}{left === 0 ? 'None left' : `${left} left`}</small>
+        const color = tileColorOf(book, colorByArtist)
+        return <button className={cn(tileClass, TILE_COLORS[color].tile)} data-color={color} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0} onClick={() => onAdd(supply)}>
+          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
+          <strong className="line-clamp-2 pr-6 font-medium leading-snug">{book.title}</strong>
+          {/* The artist is only repeated when the tiles are not already filtered to one artist. */}
+          {(!artist || (shared && supplier !== creator.name)) && <small className="line-clamp-1 text-xs text-muted-foreground">{shared && supplier !== creator.name ? `${creator.name} · from ${supplier}` : creator.name}</small>}
+          <span className="mt-auto flex items-baseline justify-between gap-2 pt-1">
+            <span className="font-semibold tabular-nums">{money(price.salePricePaise)}</span>
+            <small className={cn('text-xs tabular-nums', left <= 2 ? 'font-medium text-warning' : 'text-muted-foreground')}>{left === 0 ? 'None left' : `${left} left`}</small>
+          </span>
         </button>
       })}
     </div>

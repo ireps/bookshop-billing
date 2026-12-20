@@ -85,6 +85,8 @@ export const bookFormSchema = z.object({
   isbn: text,
   edition: text,
   active: activeFlag,
+  /** '' means the artist's colour. */
+  tileColor: z.string().default(''),
 })
 
 export const supplyFormSchema = z.object({

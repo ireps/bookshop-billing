@@ -11,9 +11,11 @@ interface Props {
   audits: AuditLog[]
   onEdit: (bill: SalesBill) => void
   onVoid: (bill: SalesBill) => void
+  /** True while a new bill has books in it: editing another bill would throw them away. */
+  editBlocked?: boolean
 }
 
-export default function RecentBills({ bills, audits, onEdit, onVoid }: Props) {
+export default function RecentBills({ bills, audits, onEdit, onVoid, editBlocked = false }: Props) {
   // Edit history per bill, newest first.
   const editsByBill = useMemo(() => {
     const grouped = new Map<string, AuditLog[]>()
@@ -34,7 +36,7 @@ export default function RecentBills({ bills, audits, onEdit, onVoid }: Props) {
           {(editsByBill.get(bill.id) ?? []).map((audit) => <p key={audit.id} className="text-sm text-muted-foreground">Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}</TableCell>
         <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
         <TableCell className="text-right whitespace-nowrap">{bill.status === 'posted' && <>
-          <Button size="sm" variant="outline" onClick={() => onEdit(bill)}>Edit</Button>{' '}
+          <Button size="sm" variant="outline" disabled={editBlocked} title={editBlocked ? 'Save or clear the bill you are making first' : undefined} onClick={() => onEdit(bill)}>Edit</Button>{' '}
           <RowMenu label={`bill ${bill.billBookCode} · ${bill.billNumber}`}><MenuItem onClick={() => onVoid(bill)}>Void</MenuItem></RowMenu>
         </>}</TableCell>
       </TableRow>)}</TableBody>

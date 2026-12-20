@@ -168,7 +168,7 @@ export default function Sales() {
             usedInCart={draft.usedInCart} onAdd={draft.addLine}
             packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} />
-          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} />
+          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(

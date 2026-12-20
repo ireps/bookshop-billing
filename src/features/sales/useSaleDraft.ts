@@ -20,6 +20,8 @@ interface Options {
 }
 
 /** The bill being built: lines, combo price and allocation, payment, and whether an old bill is being edited. */
+const validPrice = (text: string) => text.trim() !== '' && Number.isFinite(Number(text)) && Number(text) >= 0
+
 export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById, comboPacks, openFairIds }: Options) {
   const openFairIdsRef = useRef(openFairIds)
   useEffect(() => { openFairIdsRef.current = openFairIds }, [openFairIds])
@@ -52,7 +54,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     const keptLines = saved.lines.flatMap((line) => {
       const supply = suppliesById.get(line.supplyId)
       return supply && supply.active !== false ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps,
-        customPrice: line.saleUnitPaise !== supplyPriceAtDate(supply, saved.date).salePricePaise }] : []
+        customPrice: line.customPrice ?? line.saleUnitPaise !== supplyPriceAtDate(supply, saved.date).salePricePaise }] : []
     })
     const keptPacks = saved.packs.flatMap((entry) => {
       const pack = comboPacks.find((item) => item.id === entry.packId)
@@ -111,6 +113,11 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     })
   }, [usedInCart, limitFor, date])
 
+  /** A combo price is one price for two or more books; with fewer left it is dropped, as its field is no longer shown. */
+  const dropComboIfAlone = useCallback((linesLeft: number) => {
+    if (linesLeft < 2) { setCombo(''); setCustomComboAllocation(false) }
+  }, [])
+
   const changeQuantity = useCallback((supplyId: string, delta: number) => {
     const others = usedInCart(supplyId) - (lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0)
     setLines((current) => current.flatMap((line) => {
@@ -118,7 +125,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
       const quantity = line.quantity + delta
       return quantity <= 0 ? [] : quantity + others <= limitFor(supplyId) ? [{ ...line, quantity }] : [line]
     }))
-  }, [limitFor, usedInCart, lines])
+    if (delta < 0 && lines.find((line) => line.supply.id === supplyId)?.quantity === 1) dropComboIfAlone(lines.length - 1)
+  }, [limitFor, usedInCart, lines, dropComboIfAlone])
 
   /** True when one more of the pack would need more copies of a book than the fair has. */
   const packAtLimit = useCallback((pack: ComboPack) => {
@@ -147,7 +155,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   const removeLine = useCallback((supplyId: string) => {
     setLines((current) => current.filter((line) => line.supply.id !== supplyId))
-  }, [])
+    dropComboIfAlone(lines.filter((line) => line.supply.id !== supplyId).length)
+  }, [lines, dropComboIfAlone])
 
   const changeDate = useCallback((nextDate: string) => {
     setDate(nextDate)
@@ -194,14 +203,20 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   /** Sets this bill's price of one book (in rupees, as typed); the creator's part absorbs any discount. */
   const setLinePrice = useCallback((supplyId: string, text: string) => {
     const rupees = Number(text)
-    const valid = text.trim() !== '' && Number.isFinite(rupees) && rupees >= 0
+    const valid = validPrice(text)
     setLines((current) => current.map((line) => {
       if (line.supply.id !== supplyId) return line
+      // The text stays as typed until the box is left, so it is never rewritten under the cashier's fingers.
       if (!valid) return { ...line, priceText: text }
       const saleUnitPaise = Math.round(rupees * 100)
-      return { ...line, saleUnitPaise, priceText: undefined, customPrice: saleUnitPaise !== supplyPriceAtDate(line.supply, date).salePricePaise }
+      return { ...line, saleUnitPaise, priceText: text, customPrice: saleUnitPaise !== supplyPriceAtDate(line.supply, date).salePricePaise }
     }))
   }, [date])
+
+  /** Tidies the price box once the cashier leaves it (a valid price is then shown as rupees and paise). */
+  const finishLinePrice = useCallback((supplyId: string) => {
+    setLines((current) => current.map((line) => line.supply.id === supplyId && line.priceText !== undefined && validPrice(line.priceText) ? { ...line, priceText: undefined } : line))
+  }, [])
 
   /** Puts a book back to its list price for the sale date. */
   const resetLinePrice = useCallback((supplyId: string) => {
@@ -212,7 +227,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   /** Why a line's price cannot be saved, if it cannot. */
   const linePriceProblem = useCallback((line: DraftLine) => {
-    if (line.priceText !== undefined) return 'Enter the price in rupees'
+    if (line.priceText !== undefined && !validPrice(line.priceText)) return 'Enter the price in rupees'
     if (line.saleUnitPaise > line.mrpUnitPaise) return `Price can’t be more than the MRP (₹${(line.mrpUnitPaise / 100).toFixed(2)})`
     return ''
   }, [])
@@ -254,7 +269,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise,
         saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9),
         bundleShareBps: line.bundleShareBpsSnapshot ?? 0,
-        customPrice: (line.saleUnitPaise ?? 0) !== supplyPriceAtDate(supply, bill.businessDate).salePricePaise,
+        customPrice: line.saleUnitPaise !== undefined && line.saleUnitPaise !== supplyPriceAtDate(supply, bill.businessDate).salePricePaise,
       }] : []
     })
     const originals: Record<string, number> = {}
@@ -280,7 +295,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (lines.length === 0 && packs.length === 0) { clearDraft(); return }
     saveDraft({
       fairId, billBook, date, combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
-      lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps })),
+      lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice) })),
       packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity })),
     })
   }, [editingBillId, fairId, billBook, date, lines, packs, combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived])
@@ -290,7 +305,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     billBook, setBillBook: setBillBookChoice, billNumber, setBillNumber, date, changeDate, changeFair,
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
-    setLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
+    setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
     cashReceived, setCashReceived, editingBillId, correctionReason, setCorrectionReason,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,

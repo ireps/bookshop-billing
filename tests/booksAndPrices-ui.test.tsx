@@ -45,6 +45,18 @@ const suppliesOf = async (title: string) => {
 }
 
 describe('Books & prices', () => {
+  it('saves a tile colour chosen for the book', async () => {
+    await openBooks()
+    const form = addForm()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Rose Book' } })
+    await pick(form, 'Creator', 'Creator One')
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Tile colour' })).getByRole('radio', { name: 'Rose' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+    expect(await screen.findByText(/Book saved/)).toBeTruthy()
+    const book = (await repository.getAll('Book') as Rec<'Book'>[]).find((item) => item.title === 'Rose Book')
+    expect(book?.tileColor).toBe('rose')
+  })
+
   it('adds a book with its price in one go, supplied by its creator', async () => {
     await openBooks()
     const form = addForm()
