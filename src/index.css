@@ -228,3 +228,4 @@ button.danger { background: #b42318; border-color: #b42318; }
 .field-error { color: #b42318; font-size: 15px; font-weight: 600; }
 .field [aria-invalid='true'] { border-color: #b42318; outline-color: #b42318; }
 .price-history { margin: 0.25rem 0 0; padding-left: 1.1rem; color: var(--muted, #555); font-size: 0.9rem; }
+button.secondary.danger { background: transparent; color: #b42318; border-color: #b42318; }
