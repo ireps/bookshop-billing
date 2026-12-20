@@ -147,7 +147,6 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     {packs.length > 0 && <p className="text-xs text-muted-foreground">Each combo pack’s price is split between its books as set up in Partners → Combo packs, and OnlyCartoons keeps its share of each book’s part.</p>}
 
 
-    {editingBillId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></Field>}
 
     </div>
 
@@ -173,6 +172,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
         <Field label="Online part (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={online} onChange={(event) => draft.changeSplitOnline(event.target.value)} /></Field>
       </div>}
       {paymentMode !== 'cash' && <Field label="Online reference (optional)"><input value={draft.onlineReference} onChange={(event) => draft.setOnlineReference(event.target.value)} /></Field>}
+      {/* Next to Save, so the reason and the message asking for it are always in view together. */}
+      {editingBillId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></Field>}
       <div className="grid gap-1">
       <Button className="h-12 text-base" disabled={saving || Boolean(problem)} onClick={onSave}>
         {saving ? 'Saving…' : editingBillId ? 'Save bill changes' : `Save bill · ${money(net)}`}

@@ -1,5 +1,5 @@
 import { inactiveBooksInPack } from '../../services/comboPacks'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '../../components/Dialog'
 import { Button } from '../../components/ui/button'
 import SearchBox from '../../components/SearchBox'
@@ -54,6 +54,7 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
     holdTimer.current = setTimeout(() => { held.current = true; setHolding({ supply, title }) }, 500)
   }
   const endHold = () => clearTimeout(holdTimer.current)
+  useEffect(() => () => clearTimeout(holdTimer.current), [])
   // Colours follow every partner in name order, so an artist keeps their colour whatever is filtered.
   const colorByArtist = useMemo(() => artistColors(sortByName([...partnersById.values()], (partner) => partner.name).map((partner) => partner.id)), [partnersById])
   const creators = useMemo(() => sortByName(catalogGroups.map((group) => group.creator), (creator) => creator.name), [catalogGroups])
@@ -115,7 +116,7 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
         const price = supplyPriceAtDate(supply, date)
         const color = tileColorOf(book, colorByArtist)
         return <button className={cn(tileClass, TILE_COLORS[color].tile)} data-color={color} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0}
-          onPointerDown={() => startHold(supply, book.title)} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
+          onPointerDown={(event) => { if (event.button === 0) startHold(supply, book.title) }} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
           onContextMenu={(event) => event.preventDefault()}
           onClick={() => { if (held.current) { held.current = false; return } onAdd(supply) }}>
           {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}

@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 255 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 287 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -127,4 +127,19 @@ Status: complete by explicit owner authorization.
 
 - Books and prices share one tab. A new book can be saved with its first price (supplier defaults to the creator; a publisher can be chosen). A book saved without a price is marked "No price yet", and the list can show only books without a price.
 - Each book lists its price lines (supplier, current MRP and sale price, dated history) with Edit price, delete, and merging of duplicate lines. "Add price" on a book starts with the creator as supplier. Creator catalogue's Edit price opens the line here.
+
+## One-screen till
+
+- Sales is one screen: book tiles on the left, the bill on the right (a sheet from the "View bill" bar on phones and iPad portrait). On the iPad the books and the bill scroll separately; the total, payment and Save stay fixed at the bottom of the bill.
+- Each book's price can be changed on the bill, up to its MRP; the creator's part takes the difference. "Use list price" puts it back.
+- Split payment has one cash and one online amount that fill each other in. Cash offers Exact and the next round amounts as one-tap buttons.
+- Tiles are coloured by artist, or by a colour picked on the book; best sellers (this fair, then all fairs) come first, with an A–Z switch. Books sent back at fair close do not count as sales.
+- Repeat puts the last bill's books on an empty bill; press and hold a tile to add several copies. Edit is blocked while a new bill has books in it.
+- Controls are sized for fingers (about 44 px); the app is used by touch only.
+
+## Partner cards and pages
+
+- Partners opens on a card per partner: books, copies in stock, balance, books without a price, Member.
+- A partner's page has their details (a reason is asked only when the share changes), their books and prices, and buttons that open Receive books, Stock count, Settlements and the partner statement with that partner already chosen.
+- The Creator catalogue tab is replaced by the cards; Books & prices still lists every book.
 

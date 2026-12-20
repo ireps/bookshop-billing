@@ -257,3 +257,14 @@ describe('Faster repeat sales', () => {
     expect((within(dialog).getByRole('button', { name: '4' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
+
+describe('Best sellers review fix', () => {
+  it('does not count books sent back at fair close as sales', async () => {
+    await repository.put({ type: 'InventoryMovement', id: 'close-return', fairId: shop.fairAId, bookSupplyId: shop.publisherSupplyId, movementType: 'return', quantityDelta: -3,
+      sourceType: 'FairClosing', sourceId: 'close-1', businessDate: '2026-12-19', reason: 'Returned to publisher', updatedAt: new Date().toISOString() }, 'close-return')
+    await openTill()
+    await tile('Test Book')
+    const order = screen.getAllByRole('button', { name: /^Add .* to the bill$/ }).map((button) => button.getAttribute('aria-label'))
+    expect(order).toEqual(['Add Test Book to the bill', 'Add Publisher Book to the bill'])
+  })
+})

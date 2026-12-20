@@ -127,3 +127,26 @@ describe('Partner page shortcuts open the screen on that partner', () => {
     expect(screen.getByRole('button', { name: 'Partner statement' }).getAttribute('aria-pressed')).toBe('true')
   })
 })
+
+describe('Partner review fixes', () => {
+  it('does not ask for a reason when a share like 33.3% is left alone', async () => {
+    const creator = await partner('Creator One')
+    await repository.put({ ...creator, defaultStoreShareBps: 3330 }, creator.id)
+    await openPartner('Creator One')
+    fireEvent.change(within(details()).getByLabelText('Notes'), { target: { value: 'Prefers UPI' } })
+    expect(within(details()).queryByLabelText('Reason for changing the share')).toBeNull()
+    fireEvent.click(within(details()).getByRole('button', { name: 'Save details' }))
+    expect(await screen.findByText('Creator One updated.')).toBeTruthy()
+    expect((await partner('Creator One')).notes).toBe('Prefers UPI')
+  })
+
+  it('opens the shortcut’s tab once; later visits to Reports start as usual', async () => {
+    useAppStore.setState({ partnerFocus: { partnerId: shop.creatorId, name: 'Creator One', task: 'statement' } })
+    const { default: Finance } = await import('../src/features/Finance')
+    render(<Finance onLock={() => {}} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Partner statement' }).getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.click(screen.getByRole('button', { name: 'Money' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reports' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Books sold' }).getAttribute('aria-pressed')).toBe('true'))
+  })
+})

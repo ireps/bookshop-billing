@@ -5,7 +5,7 @@ import type { z } from 'zod'
 import { ArrowLeft, BookPlus, ClipboardList, FileText, Wallet } from 'lucide-react'
 import { repository } from '../../db/localRepository'
 import { PartnerService } from '../../services/masterData'
-import { partnerFormSchema } from '../../forms/schemas'
+import { partnerFormSchema, percentToBps } from '../../forms/schemas'
 import { useAppStore, type PartnerFocus } from '../../stores/appStore'
 import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
@@ -45,7 +45,8 @@ export default function PartnerPage(props: Props) {
   })
   const share = useWatch({ control, name: 'share' })
   // Money changes need a reason for the edit history; contact, notes and the like do not.
-  const shareChanged = Number(share) * 100 !== partner.defaultStoreShareBps
+  // Compared in basis points as the form saves them (33.3 × 100 is not exactly 3330 in floating point).
+  const shareChanged = percentToBps(share ?? '') !== partner.defaultStoreShareBps
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
 

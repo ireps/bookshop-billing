@@ -35,7 +35,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     return () => { cancelled = true }
   }, [])
   // Opened from a partner's page: start on their settlement or statement.
-  const [partnerFocus] = useState(() => useAppStore.getState().partnerFocus)
+  const [partnerFocus, setPartnerFocus] = useState(() => useAppStore.getState().partnerFocus)
   const clearPartnerFocus = useAppStore((state) => state.clearPartnerFocus)
   useEffect(() => { clearPartnerFocus() }, [clearPartnerFocus])
   const [tab, setTab] = useState<Tab>(partnerFocus?.task === 'payment' ? 'settlements' : partnerFocus?.task === 'statement' ? 'reports' : 'summary')
@@ -71,7 +71,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     <div className="grid gap-6">
       <div className="no-print flex flex-wrap items-end gap-4">
         <Field label="Active fair" className="w-full sm:w-44"><select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(data.fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></Field>
-        <Tabs tabs={TABS} value={tab} onChange={setTab} label="Finance sections" />
+        <Tabs tabs={TABS} value={tab} onChange={(next) => { setTab(next); setPartnerFocus(null) }} label="Finance sections" />
       </div>
       <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
       {tab === 'summary' && <MoneyTab summary={data.summary} split={data.profitSplit} allFairs={!fairId} />}

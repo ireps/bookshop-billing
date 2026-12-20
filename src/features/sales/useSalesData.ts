@@ -34,7 +34,9 @@ async function loadFairData(fairId: string): Promise<FairData> {
   ])
   const sold: SoldCounts = { fair: {}, all: {} }
   for (const movement of movements) {
-    if (movement.movementType !== 'sale' && movement.movementType !== 'return') continue
+    // Sales, less customer returns and voided bills; books sent back to a supplier at fair close are not sales.
+    const counts = movement.movementType === 'sale' || (movement.movementType === 'return' && (movement.sourceType === 'SalesReturn' || movement.sourceType === 'SalesBillVoid'))
+    if (!counts) continue
     sold.all[movement.bookSupplyId] = (sold.all[movement.bookSupplyId] ?? 0) - movement.quantityDelta
     if (movement.fairId === fairId) sold.fair[movement.bookSupplyId] = (sold.fair[movement.bookSupplyId] ?? 0) - movement.quantityDelta
   }
