@@ -27,9 +27,9 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 26 pricing, transaction, and database migration tests pass.
+- 61 tests pass: pricing, transactions, database migration, phase 1 audit fixes, and UI tests (happy-dom and Testing Library).
 - TypeScript and production Vite build pass.
-- Lint completes with React hook/purity warnings only.
+- Lint completes with React hook warnings only, and runs in CI.
 - Production dependency audit has been run.
 
 ## Latest workflow changes
@@ -37,3 +37,15 @@ Status: complete by explicit owner authorization.
 - Existing supplies receive a 90%-of-MRP sale-price default during the IndexedDB v3 migration; bill-book counters initialize from existing numeric bill numbers.
 - Bill edits replace their original sales lines, payments, stock movements, and partner earnings atomically, preserving the bill ID and original unit-price snapshots where available. Edits intentionally do not create an audit record.
 - Cross-creator custom bill totals allocate by each line's gross MRP using paise-safe largest-remainder rounding.
+
+## Phase 1 audit fixes
+
+- Storage: the app asks the browser for persistent storage on startup; Home shows whether it was granted and the last backup date.
+- Backup: shared through the share sheet where files can be shared (iPad), otherwise downloaded with the link revoked after a delay. The last backup date is kept in localStorage.
+- Restore: every record's type and payload are checked; a safety backup must be saved before anything is replaced; the file picker is reset.
+- Sales: the duplicate and stock checks and all writes of a bill run in one Dexie read-write transaction; Save is disabled while saving. Voids use the bill's own fair and date and audit the full bill. Moving a bill to another fair returns its stock once. Closed fairs cannot take sales, edits or voids.
+- Fair close: returned + carried + damaged + missing must equal each supply's stock at that fair, and closing sets the fair to closed.
+- Daily cash check: cash received from partners is counted; one close per fair per day.
+- Dates: todayLocal() gives the device's local date for defaults and price lookups.
+- Catalogue: inactive books, supplies and partners are hidden in Sales and Receive; Sales lists books by creator whatever the creator's partner type.
+- Receipt edits that would push stock below zero are rejected; stock counts that match post nothing and say so.

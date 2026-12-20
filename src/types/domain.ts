@@ -16,3 +16,8 @@ export type EntityEnvelope =
   | { type: 'AuditLog'; id: string; entityType: string; entityId: string; operation: string; beforeSnapshot: unknown; afterSnapshot: unknown; reason: string; createdAt: string }
   | { type: 'FairClosing'; id: string; fairId: string; nextFairId: string | null; businessDate: string; status: 'closed' | 'reopened'; reason: string; updatedAt: string }
   | { type: 'BillBookCounter'; id: string; fairId: string; billBookCode: string; nextNumber: number; updatedAt: string }
+
+export const ENTITY_TYPES: readonly EntityEnvelope['type'][] = [
+  'Fair', 'Partner', 'Book', 'BookSupply', 'Settings', 'InventoryReceipt', 'InventoryMovement', 'SalesBill', 'SalesLine',
+  'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter',
+]

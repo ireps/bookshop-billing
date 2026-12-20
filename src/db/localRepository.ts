@@ -1,3 +1,4 @@
+import Dexie from 'dexie'
 import { db, type LocalRecord } from './database'
 import type { EntityEnvelope } from '../types/domain'
 
@@ -30,9 +31,24 @@ export class LocalRepository {
     })
   }
 
-  async getAll(type?: EntityEnvelope['type']): Promise<EntityEnvelope[]> {
-    const records = type ? await db.records.where('type').equals(type).toArray() : await db.records.toArray()
-    return records.map((record) => record.payload)
+  /**
+   * Runs fn in one read-write IndexedDB transaction, so its reads and writes are atomic with respect to other saves.
+   * Inside fn, await repository calls directly; awaiting another async helper that itself awaits can end the transaction early.
+   */
+  transaction<T>(fn: () => Promise<T>): Promise<T> {
+    return db.transaction('rw', db.records, fn)
+  }
+
+  // Not an async function on purpose: returning Dexie's own promise keeps callers inside an open
+  // transaction (see transaction()). Native async wrappers can make Dexie lose track of it.
+  /** Throws if called outside transaction(); use it just before the writes of a check-then-write operation. */
+  requireTransaction() {
+    if (!Dexie.currentTransaction) throw new Error('Internal error: this save lost its database transaction. Nothing was saved.')
+  }
+
+  getAll(type?: EntityEnvelope['type']): Promise<EntityEnvelope[]> {
+    const query = type ? db.records.where('type').equals(type).toArray() : db.records.toArray()
+    return query.then((records) => records.map((record) => record.payload))
   }
 
   async delete(id: string) {

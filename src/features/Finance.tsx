@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { FinancialService, ExpenseService, SettlementService, ReconciliationService, FairCloseService, ReportingService } from '../services/finance'
-import { BackupService } from '../services/backup'
+import { BackupService, deliverBackup, takeSelectedFile } from '../services/backup'
+import { todayLocal } from '../domain/dates'
+import { useAppStore } from '../stores/appStore'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
@@ -25,7 +27,9 @@ export default function Finance(_props: { onLock: () => void }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10))
+  const recordBackup = useAppStore((state) => state.recordBackup)
+  const lastBackupAt = useAppStore((state) => state.lastBackupAt)
+  const [expenseDate, setExpenseDate] = useState(todayLocal)
   const [expenseCategory, setExpenseCategory] = useState('stall')
   const [expenseAmount, setExpenseAmount] = useState('')
   const [expenseMode, setExpenseMode] = useState<'cash' | 'online'>('cash')
@@ -40,7 +44,9 @@ export default function Finance(_props: { onLock: () => void }) {
   const [settlementReference, setSettlementReference] = useState('')
   const [editingSettlementId, setEditingSettlementId] = useState('')
   const [settlementCorrectionReason, setSettlementCorrectionReason] = useState('')
-  const [closeDate, setCloseDate] = useState(new Date().toISOString().slice(0, 10))
+  const [settlementDate, setSettlementDate] = useState(todayLocal)
+  const [cashCheckDate, setCashCheckDate] = useState(todayLocal)
+  const [fairCloseDate, setFairCloseDate] = useState(todayLocal)
   const [openingFloat, setOpeningFloat] = useState('')
   const [physicalCash, setPhysicalCash] = useState('')
   const [editingDailyClosingId, setEditingDailyClosingId] = useState('')
@@ -134,7 +140,7 @@ export default function Finance(_props: { onLock: () => void }) {
         fairId: current?.fairId ?? fairId,
         partnerId: settlementPartner, direction: settlementDirection,
         amountPaise: Math.round(Number(settlementAmount) * 100), paymentMode: settlementMode,
-        reference: settlementReference, businessDate: closeDate,
+        reference: settlementReference, businessDate: settlementDate,
       }
       if (editingSettlementId) {
         await new SettlementService(repository).update(editingSettlementId, input, settlementCorrectionReason)
@@ -155,7 +161,7 @@ export default function Finance(_props: { onLock: () => void }) {
     setSettlementAmount((settlement.amountPaise / 100).toFixed(2))
     setSettlementMode(settlement.paymentMode)
     setSettlementReference(settlement.reference)
-    setCloseDate(settlement.businessDate)
+    setSettlementDate(settlement.businessDate)
     setSettlementCorrectionReason('')
   }
 
@@ -166,7 +172,7 @@ export default function Finance(_props: { onLock: () => void }) {
       const current = dailyClosings.find((closing) => closing.id === editingDailyClosingId)
       const input = {
         fairId: current?.fairId ?? fairId,
-        businessDate: closeDate, openingFloatPaise: Math.round(Number(openingFloat) * 100),
+        businessDate: cashCheckDate, openingFloatPaise: Math.round(Number(openingFloat) * 100),
       }
       const reconciliation = new ReconciliationService(repository)
       const result = editingDailyClosingId
@@ -182,7 +188,7 @@ export default function Finance(_props: { onLock: () => void }) {
   function startDailyClosingEdit(closing: Extract<EntityEnvelope, { type: 'DailyClosing' }>) {
     setEditingDailyClosingId(closing.id)
     setFairId(closing.fairId)
-    setCloseDate(closing.businessDate)
+    setCashCheckDate(closing.businessDate)
     setOpeningFloat((closing.openingFloatPaise / 100).toFixed(2))
     setPhysicalCash((closing.physicalClosingCashPaise / 100).toFixed(2))
     setClosingResult(closing)
@@ -200,13 +206,13 @@ export default function Finance(_props: { onLock: () => void }) {
       }))
       if (editingFairCloseId) {
         await new FairCloseService(repository).editFairClose(
-          editingFairCloseId, nextFairId || null, closeDate, fairCloseReason, classifications, fairCloseCorrectionReason,
+          editingFairCloseId, nextFairId || null, fairCloseDate, fairCloseReason, classifications, fairCloseCorrectionReason,
         )
       } else {
-        await new FairCloseService(repository).closeFair(fairId, nextFairId || null, closeDate, fairCloseReason, classifications)
+        await new FairCloseService(repository).closeFair(fairId, nextFairId || null, fairCloseDate, fairCloseReason, classifications)
       }
       setEditingFairCloseId(''); setFairCloseCorrectionReason('')
-      setMessage(editingFairCloseId ? 'Fair closing updated.' : 'Fair closing posted. Carry-forward movements were recorded.')
+      setMessage(editingFairCloseId ? 'Fair closing updated.' : 'Fair closed. Its stock was classified and it can no longer take sales.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Fair close could not be saved') }
   }
@@ -215,7 +221,7 @@ export default function Finance(_props: { onLock: () => void }) {
     setEditingFairCloseId(close.id)
     setFairId(close.fairId)
     setNextFairId(close.nextFairId ?? '')
-    setCloseDate(close.businessDate)
+    setFairCloseDate(close.businessDate)
     setFairCloseReason(close.reason)
     setFairCloseCorrectionReason('')
     const closeMovements = inventoryMovements.filter((movement) => movement.sourceType === 'FairClose'
@@ -232,18 +238,21 @@ export default function Finance(_props: { onLock: () => void }) {
     setCloseCounts(classifications)
   }
 
+  /** Creates a backup and hands it to the user. Returns how it was delivered; records the date unless cancelled. */
+  async function saveBackup() {
+    const blob = await new BackupService().createLocalPackage()
+    const result = await deliverBackup(blob, `onlycartoons-${todayLocal()}.ocbackup`)
+    if (result !== 'cancelled') recordBackup(new Date().toISOString())
+    return result
+  }
+
   async function exportBackup() {
     setError(''); setMessage('')
     if (!window.confirm('Create a plain, unencrypted full backup containing sensitive business records?')) return
     try {
-      const blob = await new BackupService().createLocalPackage()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `onlycartoons-${new Date().toISOString().slice(0, 10)}.ocbackup`
-      link.click()
-      URL.revokeObjectURL(url)
-      setMessage('Plain local backup created.')
+      setMessage(await saveBackup() === 'cancelled'
+        ? 'Backup cancelled. Nothing was saved.'
+        : 'Backup created. Keep it in Files or iCloud, and a second place.')
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup could not be created') }
   }
 
@@ -253,10 +262,18 @@ export default function Finance(_props: { onLock: () => void }) {
       const service = new BackupService()
       const preview = await service.previewAndValidate(file)
       setBackupPreview(`Backup export date: ${preview.createdAt} · Fairs ${preview.fairCount} · Partners ${preview.partnerCount} · Bills ${preview.billCount}`)
-      if (!window.confirm('A restore replaces all current local data. Create a safety backup and continue only if you have confirmed this file?')) return
-      await exportBackup()
-      if (!window.confirm('Replace the current local database with this plain backup?')) return
-      await service.restore(file)
+      if (!window.confirm('A restore replaces all current local data. First save a safety backup of the current data, then restore this file?')) return
+      await service.restore(file, {
+        safetyBackup: async () => {
+          const result = await saveBackup()
+          if (result === 'cancelled') return false
+          // A download can be blocked without any error, so ask the user to check it arrived.
+          const question = result === 'downloaded'
+            ? 'Check that the safety backup file was downloaded (Files → Downloads). Only if it is there, press OK to replace the current data with the chosen backup.'
+            : 'Safety backup saved. Replace the current local database with the chosen backup?'
+          return window.confirm(question)
+        },
+      })
       setMessage('Local backup restored.')
       window.location.reload()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup validation failed') }
@@ -268,7 +285,8 @@ export default function Finance(_props: { onLock: () => void }) {
       [bill.billNumber, bill.businessDate, bill.grossMrpPaise, bill.netSalePaise, bill.status].join(',')
     )].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    const link = document.createElement('a'); link.href = url; link.download = 'sales-report.csv'; link.click(); URL.revokeObjectURL(url)
+    const link = document.createElement('a'); link.href = url; link.download = 'sales-report.csv'; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
@@ -321,7 +339,7 @@ export default function Finance(_props: { onLock: () => void }) {
         <label>Amount in rupees<input type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} /></label>
         <label>Payment method<select value={settlementMode} onChange={(event) => setSettlementMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
         <label>Reference<input value={settlementReference} onChange={(event) => setSettlementReference(event.target.value)} /></label>
-        <label>Date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label>
+        <label>Settlement date<input type="date" value={settlementDate} onChange={(event) => setSettlementDate(event.target.value)} /></label>
         {editingSettlementId && <label>Reason for correction<input value={settlementCorrectionReason} onChange={(event) => setSettlementCorrectionReason(event.target.value)} /></label>}
         <button className="primary" disabled={Boolean(editingSettlementId) && !settlementCorrectionReason.trim()} onClick={saveSettlement}>{editingSettlementId ? 'Save changes' : 'Record settlement'}</button>
         {editingSettlementId && <button className="secondary" onClick={() => { setEditingSettlementId(''); setSettlementCorrectionReason(''); setSettlementAmount(''); setSettlementReference('') }}>Cancel edit</button>}
@@ -334,7 +352,7 @@ export default function Finance(_props: { onLock: () => void }) {
         })}
         {!settlements.some((settlement) => (!fairId || settlement.fairId === fairId) && matchesAlphabetFilter(partners.find((partner) => partner.id === settlement.partnerId)?.name ?? '', recordLetter)) && <p>No settlements match this filter.</p>}
       </section>
-      <section className="panel form-grid"><h2>{editingDailyClosingId ? 'Edit daily cash check' : 'Daily cash check'}</h2><label>Date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label><label>Opening float (₹)<input type="number" min="0" step="0.01" value={openingFloat} onChange={(event) => setOpeningFloat(event.target.value)} /></label><label>Physical closing cash (₹)<input type="number" min="0" step="0.01" value={physicalCash} onChange={(event) => setPhysicalCash(event.target.value)} /></label>
+      <section className="panel form-grid"><h2>{editingDailyClosingId ? 'Edit daily cash check' : 'Daily cash check'}</h2><label>Cash check date<input type="date" value={cashCheckDate} onChange={(event) => setCashCheckDate(event.target.value)} /></label><label>Opening float (₹)<input type="number" min="0" step="0.01" value={openingFloat} onChange={(event) => setOpeningFloat(event.target.value)} /></label><label>Physical closing cash (₹)<input type="number" min="0" step="0.01" value={physicalCash} onChange={(event) => setPhysicalCash(event.target.value)} /></label>
         {editingDailyClosingId && <label>Reason for correction<input value={dailyClosingCorrectionReason} onChange={(event) => setDailyClosingCorrectionReason(event.target.value)} /></label>}
         <button className="primary" disabled={Boolean(editingDailyClosingId) && !dailyClosingCorrectionReason.trim()} onClick={closeDay}>{editingDailyClosingId ? 'Save changes' : 'Calculate and close day'}</button>
         {editingDailyClosingId && <button className="secondary" onClick={() => { setEditingDailyClosingId(''); setDailyClosingCorrectionReason('') }}>Cancel edit</button>}
@@ -349,7 +367,7 @@ export default function Finance(_props: { onLock: () => void }) {
     {tab === 'reports' && <section className="action-grid"><button onClick={exportPlainReport}><strong>Sales report</strong><span>Export plain CSV after confirmation</span></button><button><strong>Stock remaining</strong><span>Inventory summary in Finance</span></button><button><strong>Fair closing</strong><span>Use fair-close workflow</span></button></section>}
     {tab === 'close' && <>
       <section className="panel form-grid"><h2>{editingFairCloseId ? 'Edit fair closing' : 'Fair closing'}</h2>
-      <label>Closing date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label>
+      <label>Closing date<input type="date" value={fairCloseDate} onChange={(event) => setFairCloseDate(event.target.value)} /></label>
       <label>Carry forward to<select value={nextFairId} onChange={(event) => setNextFairId(event.target.value)}><option value="">No next fair yet</option>{sortByName(fairs.filter((fair) => fair.id !== fairId), (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
       <label>Closing reason<input value={fairCloseReason} onChange={(event) => setFairCloseReason(event.target.value)} /></label>
       {editingFairCloseId && <label>Reason for correction<input value={fairCloseCorrectionReason} onChange={(event) => setFairCloseCorrectionReason(event.target.value)} /></label>}
@@ -377,6 +395,6 @@ export default function Finance(_props: { onLock: () => void }) {
         return <div className="list-row" key={close.id}><span><strong>{fairs.find((fair) => fair.id === close.fairId)?.name ?? 'Unknown fair'}</strong><small>{close.businessDate} · {close.nextFairId ? `Carry forward to ${fairs.find((fair) => fair.id === close.nextFairId)?.name ?? 'unknown fair'}` : 'No carry-forward fair'} · {close.reason}</small>{edits.map((audit) => <small key={audit.id}>{audit.operation === 'fair-closing-posted' ? 'Posted' : `Edited ${audit.createdAt.slice(0, 10)}`} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startFairCloseEdit(close)}>Edit</button></div>
       })}{!fairClosings.some((close) => (!fairId || close.fairId === fairId) && matchesAlphabetFilter(fairs.find((fair) => fair.id === close.fairId)?.name ?? '', recordLetter)) && <p>No fair closings match this filter.</p>}</section>
     </>}
-    {tab === 'backup' && <section className="panel form-grid"><h2>Plain local backup</h2><p className="full-row">This backup is not encrypted and contains sensitive business data. Store it securely outside this iPad.</p>{backupPreview && <p className="full-row">{backupPreview}</p>}<button className="primary" onClick={exportBackup}>Create plain backup</button><label className="full-row">Restore backup<input type="file" accept=".ocbackup,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreBackup(file) }} /></label></section>}
+    {tab === 'backup' && <section className="panel form-grid"><h2>Plain local backup</h2><p className="full-row">This backup is not encrypted and contains sensitive business data. Store it securely outside this iPad.</p>{backupPreview && <p className="full-row">{backupPreview}</p>}<p className="full-row">{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup has been made on this device yet.'}</p><button className="primary" onClick={exportBackup}>Create plain backup</button><label className="full-row">Restore backup<input type="file" accept=".ocbackup,application/json" onChange={(event) => { const file = takeSelectedFile(event.target); if (file) void restoreBackup(file) }} /></label></section>}
   </>
 }

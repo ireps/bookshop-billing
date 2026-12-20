@@ -3,6 +3,8 @@ import { LocalRepository } from './db/localRepository'
 import { FairService, PartnerService, BookService } from './services/masterData'
 import { InventoryService } from './services/transactions'
 import { supplyPriceAtDate } from './domain/pricing'
+import { todayLocal } from './domain/dates'
+import { requestPersistentStorage } from './services/deviceStorage'
 import { useAppStore } from './stores/appStore'
 import type { EntityEnvelope } from './types/domain'
 import Inventory from './features/Inventory'
@@ -14,7 +16,14 @@ import { matchesAlphabetFilter, sortByName } from './domain/alphabetFilter'
 type Screen = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
 
 function App() {
-  const { destination, setDestination } = useAppStore()
+  const { destination, setDestination, setStorageProtection, loadLastBackup } = useAppStore()
+
+  useEffect(() => {
+    loadLastBackup()
+    let cancelled = false
+    void requestPersistentStorage().then((status) => { if (!cancelled) setStorageProtection(status) })
+    return () => { cancelled = true }
+  }, [setStorageProtection, loadLastBackup])
 
   return (
     <div className="app-shell">
@@ -42,14 +51,24 @@ function App() {
 }
 
 function Home() {
-  const setDestination = useAppStore((state) => state.setDestination)
+  const { setDestination, openInventory, storageProtection, lastBackupAt } = useAppStore()
+  const storageMessage = {
+    checking: 'Checking storage protection…',
+    granted: 'Storage is protected: the browser will not clear this app’s data on its own.',
+    denied: 'Storage is not protected: the browser may clear this app’s data when space runs low. Back up often.',
+    unsupported: 'This browser cannot protect storage. Back up often.',
+  }[storageProtection]
   return <>
     <header className="page-header"><div><p className="eyebrow">Today</p><h1>OnlyCartoons</h1></div></header>
+    <section className="panel data-safety">
+      <p className={storageProtection === 'granted' ? 'success' : storageProtection === 'checking' ? '' : 'error'}>{storageMessage}</p>
+      <p className={lastBackupAt ? '' : 'error'}>{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup yet. Create one in Finance → Backup.'}</p>
+    </section>
     <section className="action-grid">
       <button onClick={() => setDestination('sales')}><strong>Record a sale</strong><span>Enter a physical bill</span></button>
-      <button onClick={() => setDestination('inventory')}><strong>Receive books</strong><span>Add supplied stock</span></button>
+      <button onClick={() => openInventory('receive')}><strong>Receive books</strong><span>Add supplied stock</span></button>
       <button onClick={() => setDestination('partners')}><strong>Find a book</strong><span>Search catalogue and stock</span></button>
-      <button onClick={() => setDestination('partners')}><strong>Add stock count</strong><span>Correct an inventory count</span></button>
+      <button onClick={() => openInventory('count')}><strong>Add stock count</strong><span>Correct an inventory count</span></button>
     </section>
   </>
 }
@@ -65,8 +84,8 @@ function Partners() {
   const [fairName, setFairName] = useState('')
   const [fairLocation, setFairLocation] = useState('')
   const [fairBillBooks, setFairBillBooks] = useState('A')
-  const [fairStart, setFairStart] = useState(new Date().toISOString().slice(0, 10))
-  const [fairEnd, setFairEnd] = useState(new Date().toISOString().slice(0, 10))
+  const [fairStart, setFairStart] = useState(todayLocal())
+  const [fairEnd, setFairEnd] = useState(todayLocal())
   const [fairDiscount, setFairDiscount] = useState('10')
   const [editingFairId, setEditingFairId] = useState('')
   const [fairDraft, setFairDraft] = useState<{ name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscount: string; billBooks: string }>()
@@ -91,7 +110,7 @@ function Partners() {
   const [supplyMrp, setSupplyMrp] = useState('')
   const [supplySalePrice, setSupplySalePrice] = useState('')
   const [supplyShare, setSupplyShare] = useState('5000')
-  const [supplyEffectiveDate, setSupplyEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [supplyEffectiveDate, setSupplyEffectiveDate] = useState(() => todayLocal())
   const [editingSupplyId, setEditingSupplyId] = useState('')
   const [supplyDraft, setSupplyDraft] = useState<{
     bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
@@ -252,20 +271,29 @@ function Partners() {
 
   async function addSupply() {
     if (!supplyBookId || !supplyPartnerId || !supplyMrp) return
-    const mrpPaise = Math.round(Number(supplyMrp) * 100)
-    await new BookService(repository).createSupply({
-      bookId: supplyBookId, settlementPartnerId: supplyPartnerId,
-      mrpPaise,
-      salePricePaise: supplySalePrice === '' ? Math.floor(mrpPaise * 0.9) : Math.round(Number(supplySalePrice) * 100),
-      storeShareBps: Number(supplyShare),
-      effectiveDate: supplyEffectiveDate, active: true,
-    })
-    setSupplyMrp(''); setSupplySalePrice(''); setSupplyEffectiveDate(new Date().toISOString().slice(0, 10)); setMessage('Book supply saved.')
-    await refresh()
+    setError(''); setMessage('')
+    try {
+      const mrpPaise = Math.round(Number(supplyMrp) * 100)
+      await new BookService(repository).createSupply({
+        bookId: supplyBookId, settlementPartnerId: supplyPartnerId,
+        mrpPaise,
+        salePricePaise: supplySalePrice === '' ? Math.floor(mrpPaise * 0.9) : Math.round(Number(supplySalePrice) * 100),
+        storeShareBps: Number(supplyShare),
+        effectiveDate: supplyEffectiveDate, active: true,
+      })
+      setSupplyMrp(''); setSupplySalePrice(''); setSupplyEffectiveDate(todayLocal()); setMessage('Book supply saved.')
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Supply could not be saved') }
+  }
+
+  function chooseSupplyPartner(partnerId: string) {
+    setSupplyPartnerId(partnerId)
+    const partner = partners.find((item) => item.id === partnerId)
+    if (partner) setSupplyShare(String(partner.defaultStoreShareBps))
   }
 
   function editSupply(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayLocal()
     const prices = supplyPriceAtDate(supply, today)
     setEditingSupplyId(supply.id)
     setSupplyDraft({
@@ -359,8 +387,8 @@ function Partners() {
             {creatorBooks.map((book) => <div className="creator-book" key={book.id}>
               <strong>{book.title}</strong>
               {sortByName(creatorSupplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => <div className="supply-meta" key={supply.id}>
-                <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
-                <span>Sale ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).salePricePaise / 100).toFixed(2)}</span>
+                <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, todayLocal()).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
+                <span>Sale ₹{(supplyPriceAtDate(supply, todayLocal()).salePricePaise / 100).toFixed(2)}</span>
                 <button className="secondary" onClick={() => { editSupply(supply); setTab('supplies') }}>Edit supply</button>
               </div>)}
             </div>)}
@@ -401,7 +429,7 @@ function Partners() {
     {tab === 'supplies' && <>
       <section className="panel form-grid"><h2>Add stock supply</h2>
         <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
-        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => setSupplyPartnerId(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => chooseSupplyPartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>MRP in rupees per copy<input type="number" min="0" step="0.01" value={supplyMrp} onChange={(event) => setSupplyMrp(event.target.value)} /></label>
         <label>Sale price in rupees<input type="number" min="0" step="0.01" value={supplySalePrice} onChange={(event) => setSupplySalePrice(event.target.value)} placeholder={supplyMrp ? `Default ₹${(Number(supplyMrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(supplyShare) / 100} onChange={(event) => setSupplyShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
@@ -419,7 +447,7 @@ function Partners() {
       }).map((supply) => {
         const book = books.find((item) => item.id === supply.bookId)
         const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-        const prices = supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10))
+        const prices = supplyPriceAtDate(supply, todayLocal())
         return <div className="supply-entry" key={supply.id}>
           <div className="supply-meta"><strong>{book?.title ?? 'Unknown book'} · {partner?.name ?? 'Unknown partner'} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit supply'}</button></div>
           {editHistory('BookSupply', supply.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}

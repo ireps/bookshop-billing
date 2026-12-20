@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { InventoryService, SalesService } from '../services/transactions'
@@ -6,6 +6,8 @@ import { largestRemainderAllocation, supplyPriceAtDate } from '../domain/pricing
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
+import { salesCatalog, type SalesCatalogGroup } from '../domain/catalog'
+import { todayLocal } from '../domain/dates'
 
 interface DraftLine {
   supply: Extract<EntityEnvelope, { type: 'BookSupply' }>
@@ -21,10 +23,10 @@ export default function Sales() {
   const [fairId, setFairId] = useState('')
   const [billBook, setBillBook] = useState('A')
   const [billNumber, setBillNumber] = useState('')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(todayLocal)
   const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
   const [supplies, setSupplies] = useState<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>([])
-  const [creators, setCreators] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
+  const [catalogGroups, setCatalogGroups] = useState<SalesCatalogGroup[]>([])
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [lines, setLines] = useState<DraftLine[]>([])
   const [combo, setCombo] = useState('')
@@ -36,6 +38,8 @@ export default function Sales() {
   const [stock, setStock] = useState<Record<string, number>>({})
   const [bills, setBills] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>([])
   const [billAudits, setBillAudits] = useState<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>([])
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [expandedCreator, setExpandedCreator] = useState('')
@@ -55,12 +59,18 @@ export default function Sales() {
     const all = await repository.getAll()
     const nextFairs = all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair')
     setFairs(nextFairs)
-    if (!fairId && nextFairs.length) setFairId(nextFairs.find((fair) => fair.status === 'active')?.id ?? nextFairs[0].id)
-    setBooks(all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book'))
-    setSupplies(all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply'))
+    if (!fairId) {
+      const firstOpen = nextFairs.find((fair) => fair.status === 'active')
+      if (firstOpen) setFairId(firstOpen.id)
+    }
+    const allBooks = all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book')
+    const allSupplies = all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply')
     const allPartners = all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner')
+    // Lookups (bill edits, cart lines) use every record; the catalogue only offers active, sellable ones.
+    setBooks(allBooks)
+    setSupplies(allSupplies)
     setPartners(allPartners)
-    setCreators(allPartners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
+    setCatalogGroups(salesCatalog({ partners: allPartners, books: allBooks, supplies: allSupplies }))
     setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill').sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)))
     setBillAudits(all.filter((item): item is Extract<EntityEnvelope, { type: 'AuditLog' }> => item.type === 'AuditLog'))
     setStock(await new InventoryService(repository).availableStock(fairId || undefined))
@@ -69,7 +79,11 @@ export default function Sales() {
 
   const activeFair = fairs.find((fair) => fair.id === fairId)
   const billBooks = activeFair?.billBooks?.length ? activeFair.billBooks : ['A']
-  const fairOptions = sortByName(fairs, (fair) => fair.name)
+  // Closed fairs cannot take sales, so they are not offered (an edited bill's own fair stays listed so the form shows it).
+  const fairOptions = sortByName(fairs.filter((fair) => fair.status === 'active' || fair.id === fairId), (fair) => fair.name)
+  const creators = catalogGroups.map((group) => group.creator)
+  const sellableSupplies = catalogGroups.flatMap((group) => group.books.flatMap((entry) => entry.supplies))
+  const fairBills = bills.filter((bill) => bill.fairId === fairId)
   useEffect(() => {
     if (billBooks.length && !billBooks.includes(billBook)) setBillBook(billBooks[0])
   }, [billBooks.join('|'), billBook])
@@ -85,7 +99,7 @@ export default function Sales() {
   const cartQuantity = (supplyId: string) => lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0
 
   function creatorBooks(creatorId: string) {
-    return books.filter((book) => book.creatorPartnerId === creatorId)
+    return catalogGroups.find((group) => group.creator.id === creatorId)?.books.map((entry) => entry.book) ?? []
   }
 
   function addLine(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
@@ -159,8 +173,11 @@ export default function Sales() {
   }
 
   async function save() {
+    if (savingRef.current) return
     setError(''); setMessage('')
     if (!fairId) return setError('Select an active fair')
+    savingRef.current = true
+    setSaving(true)
     try {
       const bill = await new SalesService(repository).saveSale({
         fairId, billBookCode: billBook, billNumber, businessDate: date,
@@ -189,14 +206,19 @@ export default function Sales() {
       setMessage(`Bill ${bill.billNumber} ${editingBillId ? 'updated' : 'saved'}.`)
       startNewBill()
       await refresh()
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill not saved') }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Bill not saved')
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
 
   async function voidBill(billId: string) {
     const reason = window.prompt('Reason for voiding this bill')
     if (!reason?.trim()) return
     try {
-      await new SalesService(repository).voidSale(billId, fairId, date, reason)
+      await new SalesService(repository).voidSale(billId, reason)
       setMessage('Bill voided with stock and ledger reversals.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill could not be voided') }
@@ -255,7 +277,7 @@ export default function Sales() {
           const creatorBookList = sortByName(creatorBooks(creator.id), (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, catalogLetter))
           if (!creatorBookList.length) return null
           const open = expandedCreator === creator.id
-          const creatorSupplyIds = supplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
+          const creatorSupplyIds = sellableSupplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
           return <article className="creator-card" key={creator.id}>
             <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
               <span><strong>{creator.name}</strong><small>{creatorBookList.length} books · {creatorSupplyIds.reduce((sum, idSupply) => sum + (stock[idSupply.id] ?? 0), 0)} available</small></span>
@@ -263,7 +285,7 @@ export default function Sales() {
             </button>
             {open && <div className="creator-card-body">
               <div className="book-tile-grid">
-                {creatorBookList.flatMap((book) => sortByName(supplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => {
+                {creatorBookList.flatMap((book) => sortByName(sellableSupplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => {
                   const quantity = cartQuantity(supply.id)
                   const available = stock[supply.id] ?? 0
                   const partner = partners.find((item) => item.id === supply.settlementPartnerId)
@@ -281,7 +303,7 @@ export default function Sales() {
             </div>}
           </article>
         })}
-        {creators.length === 0 && <p>Add creators and book supplies in Partners before recording sales.</p>}
+        {creators.length === 0 && <p>Add active books and supplies in Partners before recording sales.</p>}
         {creators.length > 0 && !creators.some((creator) => matchesAlphabetFilter(creator.name, creatorLetter) && creatorBooks(creator.id).some((book) => matchesAlphabetFilter(book.title, catalogLetter))) && <p>No books match these letters.</p>}
       </section>
       {lines.length > 0 && <button className="cart-dock" onClick={() => { setView('cart'); setCheckout(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
@@ -290,7 +312,7 @@ export default function Sales() {
       <section className="list-panel">
         <h2>Recent bills</h2>
         <AlphabetFilter label="Bill book first letter" value={billLetter} onChange={setBillLetter} />
-        {bills.filter((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)).slice(0, 15).map((bill) => {
+        {fairBills.filter((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)).slice(0, 15).map((bill) => {
           const edits = billAudits.filter((audit) => audit.entityType === 'SalesBill' && audit.entityId === bill.id && audit.operation === 'sales-bill-edited')
             .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
           return <div className="list-row bill-row" key={bill.id}>
@@ -298,8 +320,8 @@ export default function Sales() {
             {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
           </div>
         })}
-        {bills.length === 0 && <p>No bills recorded yet.</p>}
-        {bills.length > 0 && !bills.some((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)) && <p>No bills match this letter.</p>}
+        {fairBills.length === 0 && <p>No bills recorded for this fair yet.</p>}
+        {fairBills.length > 0 && !fairBills.some((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)) && <p>No bills match this letter.</p>}
       </section>
     </>}
 
@@ -353,7 +375,7 @@ export default function Sales() {
         <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => setOnline(event.target.value)} /></label>
       </div>}
       <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Creator earnings then follow each supply’s stored store-share percentage.' : 'The combo price is allocated by each book’s share of total MRP. Creator earnings follow each supply’s stored store-share percentage.'}</p>
-      <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" disabled={Boolean(editingBillId) && !billCorrectionReason.trim()} onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
+      <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" disabled={saving || (Boolean(editingBillId) && !billCorrectionReason.trim())} onClick={() => void save()}>{saving ? 'Saving…' : editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
     </section>}
   </>
 }

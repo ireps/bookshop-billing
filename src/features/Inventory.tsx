@@ -4,6 +4,9 @@ import { InventoryService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
+import { activeCatalog } from '../domain/catalog'
+import { todayLocal } from '../domain/dates'
+import { useAppStore } from '../stores/appStore'
 
 type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 type Book = Extract<EntityEnvelope, { type: 'Book' }>
@@ -19,7 +22,8 @@ function snapshotNumber(snapshot: unknown, key: string): number | undefined {
 
 export default function Inventory() {
   const repository = new LocalRepository()
-  const [tab, setTab] = useState<'receive' | 'count' | 'postings'>('receive')
+  const initialTab = useAppStore((state) => state.inventoryTab)
+  const [tab, setTab] = useState<'receive' | 'count' | 'postings'>(initialTab)
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [creators, setCreators] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
@@ -27,10 +31,12 @@ export default function Inventory() {
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
   const [supplies, setSupplies] = useState<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>([])
+  const [activeBookIds, setActiveBookIds] = useState<Set<string>>(new Set())
+  const [activeSupplyIds, setActiveSupplyIds] = useState<Set<string>>(new Set())
   const [receipts, setReceipts] = useState<InventoryReceipt[]>([])
   const [movements, setMovements] = useState<InventoryMovement[]>([])
   const [audits, setAudits] = useState<AuditLog[]>([])
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(todayLocal)
   const [selected, setSelected] = useState<Record<string, number>>({})
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [reason, setReason] = useState('')
@@ -56,11 +62,17 @@ export default function Inventory() {
     const all = await repository.getAll()
     setFairs(all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair'))
     const allPartners = all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner')
+    const allBooks = all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book')
+    const allSupplies = all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply')
+    // Names in postings use every record; the receive and count lists only offer active ones.
+    const visible = activeCatalog({ partners: allPartners, books: allBooks, supplies: allSupplies })
     setPartners(allPartners)
-    setCreators(allPartners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
-    setPublishers(allPartners.filter((partner) => partner.partnerType === 'publisher' || partner.partnerType === 'mixed'))
-    setBooks(all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book'))
-    setSupplies(all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply'))
+    setCreators(visible.partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
+    setPublishers(visible.partners.filter((partner) => partner.partnerType === 'publisher' || partner.partnerType === 'mixed'))
+    setBooks(allBooks)
+    setActiveBookIds(new Set(visible.books.map((book) => book.id)))
+    setSupplies(allSupplies)
+    setActiveSupplyIds(new Set(visible.supplies.map((supply) => supply.id)))
     setReceipts(all.filter((item): item is InventoryReceipt => item.type === 'InventoryReceipt'))
     setMovements(all.filter((item): item is InventoryMovement => item.type === 'InventoryMovement'))
     setAudits(all.filter((item): item is AuditLog => item.type === 'AuditLog'))
@@ -85,8 +97,11 @@ export default function Inventory() {
     setError(''); setMessage('')
     if (!fairId) return setError('Select a fair')
     try {
-      await new InventoryService(repository).adjust(fairId, bookSupplyId, Number(counts[bookSupplyId]), reason, date)
-      setCounts((current) => ({ ...current, [bookSupplyId]: '' })); setMessage('Stock count posted.')
+      const counted = counts[bookSupplyId] ?? String(stock[bookSupplyId] ?? 0)
+      if (!counted.trim()) return setError('Enter the counted quantity')
+      const posted = await new InventoryService(repository).adjust(fairId, bookSupplyId, Number(counted), reason, date)
+      setCounts((current) => { const next = { ...current }; delete next[bookSupplyId]; return next })
+      setMessage(posted ? 'Stock count posted.' : 'The count matches the calculated stock, so nothing was posted.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Stock count could not be saved') }
   }
@@ -148,15 +163,16 @@ export default function Inventory() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Stock count could not be updated') }
   }
 
-  const creatorBooks = (creatorId: string) => books.filter((book) => book.creatorPartnerId === creatorId)
+  const creatorBooks = (creatorId: string) => books.filter((book) => book.creatorPartnerId === creatorId && activeBookIds.has(book.id))
+  const activeSupplies = supplies.filter((supply) => activeSupplyIds.has(supply.id))
   const booksForLetter = (items: Book[]) => sortByName(items, (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, bookLetter))
   const publisherSupply = (supply: BookSupply) => {
     const partner = partners.find((item) => item.id === supply.settlementPartnerId)
     return partner?.partnerType === 'publisher' || partner?.partnerType === 'mixed'
   }
-  const suppliesForCreator = (bookList: Book[]) => supplies.filter((supply) =>
+  const suppliesForCreator = (bookList: Book[]) => activeSupplies.filter((supply) =>
     bookList.some((book) => book.id === supply.bookId) && !publisherSupply(supply))
-  const suppliesForPublisher = (publisherId: string) => supplies.filter((supply) => supply.settlementPartnerId === publisherId)
+  const suppliesForPublisher = (publisherId: string) => activeSupplies.filter((supply) => supply.settlementPartnerId === publisherId)
   const supplierFor = (supply: BookSupply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? ''
   const suppliesForPartner = (partnerId: string) => supplies.filter((supply) => supply.settlementPartnerId === partnerId)
   const bookForSupply = (supplyId: string) => {

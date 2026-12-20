@@ -247,20 +247,20 @@ describe('sales and inventory services', () => {
     })
     const service = new FairCloseService(repository)
     const original = await service.closeFair(fairId, nextFair.id, '2026-12-20', 'Fair ended', [
-      { bookSupplyId: supplyId, returned: 0, carried: 2, damaged: 0, missing: 0 },
+      { bookSupplyId: supplyId, returned: 3, carried: 2, damaged: 0, missing: 0 },
     ])
-    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(3)
+    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(0)
     expect((await new InventoryService(repository).availableStock(nextFair.id))[supplyId]).toBe(2)
 
     await service.editFairClose(original.id, nextFair.id, '2026-12-21', 'Updated close', [
-      { bookSupplyId: supplyId, returned: 0, carried: 4, damaged: 0, missing: 0 },
+      { bookSupplyId: supplyId, returned: 1, carried: 4, damaged: 0, missing: 0 },
     ], 'Carry-forward quantity was incorrect')
 
     const closings = await repository.getAll('FairClosing') as Extract<EntityEnvelope, { type: 'FairClosing' }>[]
     const audit = (await repository.getAll('AuditLog') as Extract<EntityEnvelope, { type: 'AuditLog' }>[]).find((item) => item.operation === 'fair-closing-edited')
     expect(closings).toHaveLength(1)
     expect(closings[0]).toMatchObject({ id: original.id, businessDate: '2026-12-21', reason: 'Updated close' })
-    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(1)
+    expect((await new InventoryService(repository).availableStock(fairId))[supplyId]).toBe(0)
     expect((await new InventoryService(repository).availableStock(nextFair.id))[supplyId]).toBe(4)
     expect(audit).toMatchObject({ entityId: original.id, reason: 'Carry-forward quantity was incorrect' })
   })

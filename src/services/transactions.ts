@@ -23,6 +23,15 @@ function snapshotNumber(snapshot: unknown, key: string): number | undefined {
   return typeof value === 'number' ? value : undefined
 }
 
+export function stockFromMovements(movements: Extract<EntityEnvelope, { type: 'InventoryMovement' }>[], fairId?: string): Record<string, number> {
+  const result: Record<string, number> = {}
+  for (const movement of movements) {
+    if (fairId && movement.fairId !== fairId) continue
+    result[movement.bookSupplyId] = (result[movement.bookSupplyId] ?? 0) + movement.quantityDelta
+  }
+  return result
+}
+
 export class InventoryService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
@@ -59,14 +68,10 @@ export class InventoryService {
     return payloads.filter((item) => item.payload.type === 'InventoryReceipt').map((item) => item.payload)
   }
 
-  async availableStock(fairId?: string): Promise<Record<string, number>> {
-    const movements = await this.repository.getAll('InventoryMovement') as Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]
-    const result: Record<string, number> = {}
-    for (const movement of movements) {
-      if (fairId && movement.fairId !== fairId) continue
-      result[movement.bookSupplyId] = (result[movement.bookSupplyId] ?? 0) + movement.quantityDelta
-    }
-    return result
+  // Returns Dexie's promise (not an async function) so it can be awaited inside repository.transaction().
+  availableStock(fairId?: string): Promise<Record<string, number>> {
+    return this.repository.getAll('InventoryMovement')
+      .then((movements) => stockFromMovements(movements as Extract<EntityEnvelope, { type: 'InventoryMovement' }>[], fairId))
   }
 
   async editReceipt(receiptId: string, businessDate: string, lines: ReceiptLineInput[], notes: string, reason: string) {
@@ -75,7 +80,10 @@ export class InventoryService {
     if (lines.some((line) => !Number.isSafeInteger(line.quantity) || line.quantity < 0)) throw new Error('Receipt quantities must be non-negative whole numbers')
     if (!lines.some((line) => line.quantity > 0)) throw new Error('A receipt must include at least one positive quantity')
     if (new Set(lines.map((line) => line.bookSupplyId)).size !== lines.length) throw new Error('A supply can only appear once on a receipt')
+    await this.repository.transaction(() => this.saveReceiptEdit(receiptId, businessDate, lines, notes, reason))
+  }
 
+  private async saveReceiptEdit(receiptId: string, businessDate: string, lines: ReceiptLineInput[], notes: string, reason: string) {
     const [receipts, existingMovements, supplies] = await Promise.all([
       this.repository.getAll('InventoryReceipt') as Promise<Extract<EntityEnvelope, { type: 'InventoryReceipt' }>[]>,
       this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
@@ -93,6 +101,14 @@ export class InventoryService {
       }
     }
     const movementBySupply = new Map(oldMovements.map((movement) => [movement.bookSupplyId, movement]))
+    const stock = await this.availableStock(receipt.fairId)
+    const newQuantity = new Map(lines.map((line) => [line.bookSupplyId, line.quantity]))
+    for (const supplyId of new Set([...movementBySupply.keys(), ...newQuantity.keys()])) {
+      const change = (newQuantity.get(supplyId) ?? 0) - (movementBySupply.get(supplyId)?.quantityDelta ?? 0)
+      if ((stock[supplyId] ?? 0) + change < 0) {
+        throw new Error('This change would push stock below zero because some of these copies were already sold or moved. Correct those first.')
+      }
+    }
     const movements: Extract<EntityEnvelope, { type: 'InventoryMovement' }>[] = []
     const now = new Date().toISOString()
     for (const line of lines.filter((item) => item.quantity > 0)) {
@@ -117,29 +133,35 @@ export class InventoryService {
     }
     const retainedIds = new Set(movements.map((movement) => movement.id))
     const deleteIds = oldMovements.filter((movement) => !retainedIds.has(movement.id)).map((movement) => movement.id)
+    this.repository.requireTransaction()
     const records = [updatedReceipt, ...movements, audit].map((payload) => toLocalRecord(payload, payload.id))
     await this.repository.applyChanges(records, deleteIds)
   }
 
-  async adjust(fairId: string, bookSupplyId: string, countedQuantity: number, reason: string, businessDate: string) {
+  /** Posts the difference between the counted and calculated stock. Returns false when they matched and nothing was posted. */
+  async adjust(fairId: string, bookSupplyId: string, countedQuantity: number, reason: string, businessDate: string): Promise<boolean> {
     if (!reason.trim()) throw new Error('A reason is required')
     if (!Number.isSafeInteger(countedQuantity) || countedQuantity < 0) throw new Error('Count must be a non-negative whole number')
     validateBusinessDate(businessDate)
-    const current = (await this.availableStock(fairId))[bookSupplyId] ?? 0
-    const delta = countedQuantity - current
-    if (delta === 0) return
-    const now = new Date().toISOString()
-    const sourceId = crypto.randomUUID()
-    const movement: Extract<EntityEnvelope, { type: 'InventoryMovement' }> = {
-      type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId, movementType: 'adjustment',
-      quantityDelta: delta, sourceType: 'StockCount', sourceId, businessDate, reason, updatedAt: now,
-    }
-    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
-      type: 'AuditLog', id: `stock-count-audit:${sourceId}`, entityType: 'BookSupply', entityId: bookSupplyId,
-      operation: 'stock-adjustment', beforeSnapshot: { quantity: current }, afterSnapshot: { quantity: countedQuantity },
-      reason, createdAt: now,
-    }
-    await this.repository.putMany([{ payload: movement, id: movement.id }, { payload: audit, id: audit.id }])
+    return this.repository.transaction(async () => {
+      const current = (await this.availableStock(fairId))[bookSupplyId] ?? 0
+      const delta = countedQuantity - current
+      if (delta === 0) return false
+      const now = new Date().toISOString()
+      const sourceId = crypto.randomUUID()
+      const movement: Extract<EntityEnvelope, { type: 'InventoryMovement' }> = {
+        type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId, movementType: 'adjustment',
+        quantityDelta: delta, sourceType: 'StockCount', sourceId, businessDate, reason, updatedAt: now,
+      }
+      const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+        type: 'AuditLog', id: `stock-count-audit:${sourceId}`, entityType: 'BookSupply', entityId: bookSupplyId,
+        operation: 'stock-adjustment', beforeSnapshot: { quantity: current }, afterSnapshot: { quantity: countedQuantity },
+        reason, createdAt: now,
+      }
+      this.repository.requireTransaction()
+      await this.repository.putMany([{ payload: movement, id: movement.id }, { payload: audit, id: audit.id }])
+      return true
+    })
   }
 
   async editStockCount(movementId: string, countedQuantity: number, businessDate: string, reason: string) {
@@ -184,28 +206,6 @@ export class InventoryService {
     )
   }
 
-  async reverseOrVoidMovement(sourceId: string, fairId: string, businessDate: string, reason: string) {
-    if (!reason.trim()) throw new Error('A reason is required')
-    const movements = await this.repository.getAll('InventoryMovement') as Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]
-    const originals = movements.filter((movement) => movement.sourceId === sourceId)
-    const now = new Date().toISOString()
-    const reversals = originals.map((movement) => ({
-      payload: {
-        type: 'InventoryMovement',
-        id: crypto.randomUUID(),
-        fairId,
-        bookSupplyId: movement.bookSupplyId,
-        movementType: 'return',
-        quantityDelta: -movement.quantityDelta,
-        sourceType: 'Correction',
-        sourceId,
-        businessDate,
-        reason,
-        updatedAt: now,
-      } as Extract<EntityEnvelope, { type: 'InventoryMovement' }>,
-    }))
-    await this.repository.putMany(reversals)
-  }
 }
 
 export interface SaleLineInput {
@@ -218,6 +218,18 @@ export interface SaleLineInput {
   bookId: string
   creatorPartnerId: string
   settlementPartnerId: string
+}
+
+export interface SaleInput {
+  fairId: string; billBookCode: string; billNumber: string; businessDate: string;
+  lines: SaleLineInput[]; comboPricePaise?: number; paymentMode: 'cash' | 'online' | 'split';
+  cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
+}
+
+function assertFairOpen(fairs: Extract<EntityEnvelope, { type: 'Fair' }>[], fairId: string) {
+  const fair = fairs.find((item) => item.id === fairId)
+  if (!fair) throw new Error('Fair not found')
+  if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Partners → Fairs.`)
 }
 
 export class SalesService {
@@ -239,17 +251,23 @@ export class SalesService {
     return highest + 1
   }
 
-  async saveSale(input: {
-    fairId: string; billBookCode: string; billNumber: string; businessDate: string;
-    lines: SaleLineInput[]; comboPricePaise?: number; paymentMode: 'cash' | 'online' | 'split';
-    cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
-  }) {
+  /** Validates and saves a bill. The duplicate and stock checks and all writes happen in one transaction. */
+  async saveSale(input: SaleInput) {
     if (!input.billNumber.trim()) throw new Error('Physical bill number is required')
     if (input.lines.length === 0) throw new Error('At least one bill line is required')
     if (input.editingBillId && !input.correctionReason?.trim()) throw new Error('A reason for editing the bill is required')
-    const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
+    return this.repository.transaction(() => this.writeSale(input))
+  }
+
+  private async writeSale(input: SaleInput) {
+    const [bills, fairs] = await Promise.all([
+      this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+      this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+    ])
     const previousBill = input.editingBillId ? bills.find((bill) => bill.id === input.editingBillId) : undefined
     if (input.editingBillId && (!previousBill || previousBill.status !== 'posted')) throw new Error('Only posted bills can be edited')
+    assertFairOpen(fairs, input.fairId)
+    if (previousBill && previousBill.fairId !== input.fairId) assertFairOpen(fairs, previousBill.fairId)
     if (bills.some((bill) => bill.id !== input.editingBillId && bill.status === 'posted' && bill.fairId === input.fairId && bill.billBookCode === input.billBookCode && bill.billNumber === input.billNumber)) {
       throw new Error(`Bill ${input.billNumber} is already recorded in this bill book`)
     }
@@ -264,16 +282,18 @@ export class SalesService {
     const oldPayments = existingPayments.filter((payment) => payment.billId === input.editingBillId)
     const oldMovements = movements.filter((movement) => movement.sourceType === 'SalesBill' && movement.sourceId === input.editingBillId)
     const oldLedgerEntries = ledgerEntries.filter((entry) => entry.sourceType === 'SalesBill' && entry.sourceId === input.editingBillId)
-    const stock = await new InventoryService(this.repository).availableStock(input.fairId)
+    const stock = stockFromMovements(movements, input.fairId)
     if (previousBill?.fairId === input.fairId) {
       for (const movement of oldMovements) {
         stock[movement.bookSupplyId] = (stock[movement.bookSupplyId] ?? 0) - movement.quantityDelta
       }
     }
+    const requested: Record<string, number> = {}
     for (const line of input.lines) {
       if (!Number.isInteger(line.quantity) || line.quantity <= 0) throw new Error('Quantity must be a positive whole number')
+      requested[line.bookSupplyId] = (requested[line.bookSupplyId] ?? 0) + line.quantity
       if (!Number.isSafeInteger(line.mrpUnitPaise) || line.mrpUnitPaise < 0 || !Number.isSafeInteger(line.saleUnitPaise) || line.saleUnitPaise < 0 || line.saleUnitPaise > line.mrpUnitPaise) throw new Error('Sale price must be between zero and MRP')
-      if ((stock[line.bookSupplyId] ?? 0) < line.quantity) throw new Error('Not enough stock')
+      if ((stock[line.bookSupplyId] ?? 0) < requested[line.bookSupplyId]) throw new Error('Not enough stock')
     }
     const grossMrpPaise = input.lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
     const isCombo = input.comboPricePaise !== undefined
@@ -369,16 +389,7 @@ export class SalesService {
     }
     payloads.push({ payload: counter, id: counter.id })
     const deleteIds = [...oldLines, ...oldPayments, ...oldMovements, ...oldLedgerEntries].map((record) => record.id)
-    if (previousBill && previousBill.fairId !== input.fairId) {
-      for (const movement of oldMovements) {
-        payloads.push({ payload: {
-          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: previousBill.fairId,
-          bookSupplyId: movement.bookSupplyId, movementType: 'return', quantityDelta: -movement.quantityDelta,
-          sourceType: 'SalesBillCorrection', sourceId: billId, businessDate: input.businessDate,
-          reason: input.correctionReason ?? '', updatedAt: now,
-        }, id: undefined })
-      }
-    }
+    // Deleting the old sale movements already returns their stock to the old fair, including when the bill moves fair.
     if (previousBill && input.correctionReason) {
       const afterRecords = payloads.map((item) => item.payload)
       const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
@@ -398,39 +409,49 @@ export class SalesService {
       }
       payloads.push({ payload: audit, id: audit.id })
     }
+    this.repository.requireTransaction()
     await this.repository.applyChanges(payloads.map((item) => toLocalRecord(item.payload, item.id)), deleteIds)
     return bill
   }
 
-  async voidSale(billId: string, fairId: string, businessDate: string, reason: string) {
+  /** Voids a bill. Stock and partner earnings go back to the bill's own fair and business date. */
+  async voidSale(billId: string, reason: string) {
     if (!reason.trim()) throw new Error('A reason is required')
-    const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
-    const bill = bills.find((item) => item.id === billId)
-    if (!bill) throw new Error('Bill not found')
-    if (bill.status === 'void') throw new Error('Bill is already void')
-    const lines = await this.repository.getAll('SalesLine') as Extract<EntityEnvelope, { type: 'SalesLine' }>[]
-    const ledger = await this.repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]
-    const now = new Date().toISOString()
-    bill.status = 'void'; bill.updatedAt = now
-    const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: bill.id }]
-    for (const line of lines.filter((item) => item.billId === billId)) {
+    await this.repository.transaction(async () => {
+      const [bills, fairs, lines, ledger] = await Promise.all([
+        this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
+        this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+      ])
+      const original = bills.find((item) => item.id === billId)
+      if (!original) throw new Error('Bill not found')
+      if (original.status === 'void') throw new Error('Bill is already void')
+      assertFairOpen(fairs, original.fairId)
+      const { fairId, businessDate } = original
+      const now = new Date().toISOString()
+      const bill: Extract<EntityEnvelope, { type: 'SalesBill' }> = { ...original, status: 'void', updatedAt: now }
+      const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: bill.id }]
+      for (const line of lines.filter((item) => item.billId === billId)) {
+        payloads.push({ payload: {
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId: line.bookSupplyId,
+          movementType: 'return', quantityDelta: line.quantity, sourceType: 'SalesBillVoid', sourceId: billId,
+          businessDate, reason, updatedAt: now,
+        } })
+      }
+      for (const entry of ledger.filter((item) => item.sourceId === billId && item.transactionType === 'sale-earnings')) {
+        payloads.push({ payload: {
+          type: 'PartnerLedgerEntry', id: crypto.randomUUID(), fairId, partnerId: entry.partnerId,
+          transactionType: 'sale-reversal', signedAmountPaise: -entry.signedAmountPaise,
+          sourceType: 'SalesBillVoid', sourceId: billId, businessDate, updatedAt: now,
+        } })
+      }
       payloads.push({ payload: {
-        type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId: line.bookSupplyId,
-        movementType: 'return', quantityDelta: line.quantity, sourceType: 'SalesBillVoid', sourceId: billId,
-        businessDate, reason, updatedAt: now,
-      } as Extract<EntityEnvelope, { type: 'InventoryMovement' }>, id: undefined })
-    }
-    for (const entry of ledger.filter((item) => item.sourceId === billId && item.transactionType === 'sale-earnings')) {
-      payloads.push({ payload: {
-        type: 'PartnerLedgerEntry', id: crypto.randomUUID(), fairId, partnerId: entry.partnerId,
-        transactionType: 'sale-reversal', signedAmountPaise: -entry.signedAmountPaise,
-        sourceType: 'SalesBillVoid', sourceId: billId, businessDate, updatedAt: now,
-      } as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>, id: undefined })
-    }
-    payloads.push({ payload: {
-      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId,
-      operation: 'void', beforeSnapshot: { status: 'posted' }, afterSnapshot: bill, reason, createdAt: now,
-    } as Extract<EntityEnvelope, { type: 'AuditLog' }>, id: undefined })
-    await this.repository.putMany(payloads)
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId,
+        operation: 'void', beforeSnapshot: original, afterSnapshot: bill, reason, createdAt: now,
+      } })
+      this.repository.requireTransaction()
+      await this.repository.putMany(payloads)
+    })
   }
 }
