@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
 import Sales from '../src/features/Sales'
-import { seedShop, type SeededShop } from './uiSeed'
+import type { EntityEnvelope } from '../src/types/domain'
+import { repository, seedShop, type SeededShop } from './uiSeed'
 
 let shop: SeededShop
 
@@ -37,6 +38,22 @@ async function addTestBook() {
 }
 
 describe('Unsaved bill after the app closes', () => {
+  it('does not bring back a fair that closed in the meantime', async () => {
+    render(<Sales />)
+    const fairSelect = await screen.findByLabelText('Fair') as HTMLSelectElement
+    await waitFor(() => expect(fairSelect.querySelectorAll('option').length).toBeGreaterThan(1))
+    fireEvent.change(fairSelect, { target: { value: shop.fairBId } })
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('23'))
+    await addTestBook()
+    expect((await screen.findByRole('button', { name: /View cart/ })).textContent).toContain('1 book')
+    cleanup()
+    const fairB = (await repository.getAll('Fair') as Extract<EntityEnvelope, { type: 'Fair' }>[]).find((fair) => fair.id === shop.fairBId)!
+    await repository.put({ ...fairB, status: 'closed' }, fairB.id)
+    render(<Sales />)
+    expect(await screen.findByText(/brought back the bill you hadn’t saved/)).toBeTruthy()
+    await waitFor(() => expect((screen.getByLabelText('Fair') as HTMLSelectElement).value).toBe(shop.fairAId))
+  })
+
   it('brings back the books in the cart and says so', async () => {
     await renderSalesForFairA()
     await addTestBook()

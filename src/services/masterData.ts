@@ -203,6 +203,7 @@ export class BookService {
         this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
         this.repository.getAll('AuditLog') as Promise<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>,
       ])
+      const packs = await (this.repository.getAll('ComboPack') as Promise<Extract<EntityEnvelope, { type: 'ComboPack' }>[]>)
       const keep = supplies.find((item) => item.id === keepId)
       const merge = supplies.find((item) => item.id === mergeId)
       if (!keep || !merge) throw new Error('Price line not found')
@@ -220,11 +221,34 @@ export class BookService {
         ...lines.filter((item) => item.bookSupplyId === mergeId).map((item) => ({ ...item, bookSupplyId: keepId })),
         ...returns.filter((item) => item.lines.some((line) => line.bookSupplyId === mergeId))
           .map((item) => ({ ...item, lines: item.lines.map((line) => line.bookSupplyId === mergeId ? { ...line, bookSupplyId: keepId } : line) })),
+        ...packs.filter((pack) => pack.items.some((item) => item.bookSupplyId === mergeId))
+          .map((pack) => ({ ...pack, items: pack.items.map((item) => item.bookSupplyId === mergeId ? { ...item, bookSupplyId: keepId } : item) })),
       ]
       this.repository.requireTransaction()
       const mergedAudits = audits.filter((audit) => audit.entityId === mergeId).map((audit) => audit.id)
       await this.repository.applyChanges(changed.map((payload) => toLocalRecord(payload, payload.id)), [mergeId, ...mergedAudits])
     })
+  }
+  /**
+   * Merges every set of price lines for the same book and supplier into its oldest line (by first price date).
+   * Runs when the app starts, so data from before prices were dated ends up with one line per book and supplier.
+   * Returns how many lines were merged away.
+   */
+  async mergeAllDuplicateSupplies() {
+    const supplies = await this.repository.getAll('BookSupply') as Supply[]
+    const groups = new Map<string, Supply[]>()
+    for (const supply of supplies) {
+      const key = `${supply.bookId}\u0000${supply.settlementPartnerId}`
+      groups.set(key, [...(groups.get(key) ?? []), supply])
+    }
+    const firstDate = (supply: Supply) => historyOf(supply).map((price) => price.effectiveDate).sort()[0]
+    let merged = 0
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      const [keep, ...rest] = [...group].sort((a, b) => firstDate(a).localeCompare(firstDate(b)) || a.id.localeCompare(b.id))
+      for (const duplicate of rest) { await this.mergeSupplies(keep.id, duplicate.id); merged += 1 }
+    }
+    return merged
   }
   async list() {
     const [books, supplies] = await Promise.all([

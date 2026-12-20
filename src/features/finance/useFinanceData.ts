@@ -8,24 +8,25 @@ async function loadType<K extends EntityEnvelope['type']>(type: K) {
   return (await repository.getAll(type)) as Rec<K>[]
 }
 
+const EMPTY_SPLIT = { sharedProfitPaise: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; totalPaise: number }[] }
 const EMPTY_SUMMARY = { billCount: 0, refundsPaise: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, operatingResultPaise: 0 }
 
 async function loadAll(fairId: string) {
   const fair = fairId || undefined
   const financial = new FinancialService(repository)
-  const [fairs, partners, books, expenses, settlements, dailyClosings, fairClosings, inventoryMovements, auditLogs, supplies, stockRemaining, balances, summary] = await Promise.all([
+  const [fairs, partners, books, expenses, settlements, dailyClosings, fairClosings, inventoryMovements, auditLogs, supplies, stockRemaining, balances, summary, profitSplit] = await Promise.all([
     loadType('Fair'), loadType('Partner'), loadType('Book'), loadType('Expense'), loadType('PartnerSettlement'),
     loadType('DailyClosing'), loadType('FairClosing'), loadType('InventoryMovement'), loadType('AuditLog'), loadType('BookSupply'),
-    new ReportingService(repository).stockRemaining(fair), financial.partnerBalances(fair), financial.salesSummary(fair),
+    new ReportingService(repository).stockRemaining(fair), financial.partnerBalances(fair), financial.salesSummary(fair), financial.profitSplit(fair),
   ])
-  return { fairs, partners, books, expenses, settlements, dailyClosings, fairClosings, inventoryMovements, auditLogs, supplies, stockRemaining, balances, summary }
+  return { fairs, partners, books, expenses, settlements, dailyClosings, fairClosings, inventoryMovements, auditLogs, supplies, stockRemaining, balances, summary, profitSplit }
 }
 
 export type FinanceRecords = Awaited<ReturnType<typeof loadAll>>
 
 const EMPTY: FinanceRecords = {
   fairs: [], partners: [], books: [], expenses: [], settlements: [], dailyClosings: [], fairClosings: [],
-  inventoryMovements: [], auditLogs: [], supplies: [], stockRemaining: {}, balances: {}, summary: EMPTY_SUMMARY,
+  inventoryMovements: [], auditLogs: [], supplies: [], stockRemaining: {}, balances: {}, summary: EMPTY_SUMMARY, profitSplit: EMPTY_SPLIT,
 }
 
 /** Loads the Finance records by type for the chosen fair, and reloads on demand after a save. */

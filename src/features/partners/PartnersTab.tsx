@@ -10,7 +10,7 @@ import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
-import { StatusBadge } from '../../components/ui/badge'
+import { Badge, StatusBadge } from '../../components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
@@ -20,7 +20,7 @@ type PartnerFormInput = z.input<typeof partnerFormSchema>
 type PartnerFormOutput = z.output<typeof partnerFormSchema>
 
 const emptyPartner = (defaults: FormDefaults): PartnerFormInput => ({
-  name: '', partnerType: 'creator', share: defaults.share, contact: '', notes: '', active: 'true',
+  name: '', partnerType: 'creator', share: defaults.share, contact: '', notes: '', active: 'true', member: false,
 })
 
 export default function PartnersTab({ data, defaults, refresh, shown, setMessage, setError }: TabProps) {
@@ -49,7 +49,7 @@ export default function PartnersTab({ data, defaults, refresh, shown, setMessage
     setEditingPartnerId(partner.id)
     reset({
       name: partner.name, partnerType: partner.partnerType, share: String(partner.defaultStoreShareBps / 100),
-      contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false',
+      contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false', member: partner.member ?? false,
     })
     setCorrectionReason(''); setReasonError('')
     setError('')
@@ -84,6 +84,10 @@ export default function PartnersTab({ data, defaults, refresh, shown, setMessage
           <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
           <Field label="Notes" error={errors.notes?.message}><input {...register('notes')} /></Field>
           <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium sm:col-span-2">
+            <input type="checkbox" className="size-4 accent-primary" {...register('member')} />
+            OnlyCartoons member (shares the profit equally)
+          </label>
           {editingPartnerId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
         </FormGrid>
       </CardContent>
@@ -95,11 +99,12 @@ export default function PartnersTab({ data, defaults, refresh, shown, setMessage
     <Card>
       <CardHeader><CardTitle>Partners</CardTitle></CardHeader>
       {partners.length === 0 ? <p className="text-sm text-muted-foreground">No partners added.</p> : <Table>
-        <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead>Type</TableHead><TableHead className="text-right">Share</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden text-right sm:table-cell">Share</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>{sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <TableRow key={partner.id}>
-          <TableCell><div className="font-medium">{partner.name}</div><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></TableCell>
-          <TableCell className="capitalize">{partner.partnerType}</TableCell>
-          <TableCell className="text-right tabular-nums">{partner.defaultStoreShareBps / 100}%</TableCell>
+          <TableCell><div className="flex flex-wrap items-center gap-2 font-medium">{partner.name}{partner.member && <Badge variant="secondary">Member</Badge>}</div>
+            <div className="text-sm text-muted-foreground sm:hidden"><span className="capitalize">{partner.partnerType}</span> · {partner.defaultStoreShareBps / 100}% share</div><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></TableCell>
+          <TableCell className="hidden capitalize sm:table-cell">{partner.partnerType}</TableCell>
+          <TableCell className="hidden text-right tabular-nums sm:table-cell">{partner.defaultStoreShareBps / 100}%</TableCell>
           <TableCell><StatusBadge status={partner.active ? 'active' : 'inactive'} /></TableCell>
           <TableCell className="text-right whitespace-nowrap">
             <Button size="sm" variant="outline" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</Button>{' '}

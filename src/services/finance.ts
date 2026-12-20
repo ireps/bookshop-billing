@@ -13,6 +13,15 @@ function validateExpenseInput(input: Omit<Extract<EntityEnvelope, { type: 'Expen
   if (input.chargeType === 'partner' && (!input.partnerId || !input.reason.trim())) throw new Error('Partner charges require a partner and reason')
 }
 
+/** Splits an amount (which may be negative) into `count` parts that differ by at most one paisa and add up exactly. */
+export function splitEqually(totalPaise: number, count: number): number[] {
+  if (count <= 0) return []
+  const sign = totalPaise < 0 ? -1 : 1
+  const base = Math.floor(Math.abs(totalPaise) / count)
+  const extra = Math.abs(totalPaise) - base * count
+  return Array.from({ length: count }, (_, index) => sign * (base + (index < extra ? 1 : 0)) || 0)
+}
+
 export class FinancialService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
@@ -25,6 +34,34 @@ export class FinancialService {
       balances[entry.partnerId] = (balances[entry.partnerId] ?? 0) + entry.signedAmountPaise
     }
     return balances
+  }
+
+  /**
+   * How OnlyCartoons' result is shared between its members: each keeps the earnings from their own books, and the
+   * operating result (OnlyCartoons' share of sales less business expenses) is split equally. A leftover paisa goes to
+   * the first members by name, so the parts always add up to the result.
+   */
+  async profitSplit(fairId?: string) {
+    const [partners, entries, summary] = await Promise.all([
+      this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
+      this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+      this.salesSummary(fairId),
+    ])
+    const members = partners.filter((partner) => partner.member)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))
+    const sharedProfitPaise = summary.operatingResultPaise
+    const parts = splitEqually(sharedProfitPaise, members.length)
+    return {
+      sharedProfitPaise,
+      members: members.map((partner, index) => {
+        const ownSalesPaise = entries
+          .filter((entry) => entry.partnerId === partner.id && (!fairId || entry.fairId === fairId)
+            && (entry.transactionType === 'sale-earnings' || entry.transactionType === 'sale-reversal'))
+          .reduce((sum, entry) => sum + entry.signedAmountPaise, 0)
+        const profitSharePaise = parts[index]
+        return { partnerId: partner.id, name: partner.name, ownSalesPaise, profitSharePaise, totalPaise: ownSalesPaise + profitSharePaise }
+      }),
+    }
   }
 
   async salesSummary(fairId?: string) {

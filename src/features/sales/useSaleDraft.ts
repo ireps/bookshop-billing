@@ -15,10 +15,14 @@ interface Options {
   suppliesById: Map<string, BookSupply>
   /** All saved combo packs, to bring back packs from an unsaved bill. */
   comboPacks: ComboPack[]
+  /** Fairs that can take sales: an unsaved bill only brings back its fair if it is still open. */
+  openFairIds: Set<string>
 }
 
 /** The bill being built: lines, combo price and allocation, payment, and whether an old bill is being edited. */
-export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById, comboPacks }: Options) {
+export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById, comboPacks, openFairIds }: Options) {
+  const openFairIdsRef = useRef(openFairIds)
+  useEffect(() => { openFairIdsRef.current = openFairIds }, [openFairIds])
   const [billBookChoice, setBillBookChoice] = useState('A')
   const [billNumber, setBillNumber] = useState('')
   const [date, setDate] = useState(todayLocal)
@@ -56,7 +60,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (keptLines.length === 0 && keptPacks.length === 0) { clearDraft(); return }
     // Applied after this render, like other loaded data.
     void Promise.resolve().then(() => {
-      setFairChoice(saved.fairId); setBillBookChoice(saved.billBook); setDate(saved.date)
+      if (openFairIdsRef.current.has(saved.fairId)) setFairChoice(saved.fairId)
+      setBillBookChoice(saved.billBook); setDate(saved.date)
       setLines(keptLines); setPacks(keptPacks); setCombo(saved.combo); setCustomComboAllocation(saved.customComboAllocation)
       setPaymentMode(saved.paymentMode); setCash(saved.cash); setOnline(saved.online); setOnlineReference(saved.onlineReference); setCashReceived(saved.cashReceived)
       setRestored(true)

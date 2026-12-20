@@ -64,6 +64,15 @@ describe('The open fair is chosen for you', () => {
     await waitFor(async () => expect((await fairSelect('Active fair')).value).toBe(shop.fairAId))
   })
 
+  it('Sales does not open on a remembered fair that has since closed', async () => {
+    localStorage.setItem('onlycartoons.currentFair', shop.fairBId)
+    await closeFairB()
+    render(<Sales />)
+    const select = await fairSelect()
+    await waitFor(() => expect(select.value).toBe(shop.fairAId))
+    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).not.toContain('Fair B')
+  })
+
   it('a fair picked in Sales is kept for Inventory and the next visit to Sales', async () => {
     render(<Sales />)
     fireEvent.change(await fairSelect(), { target: { value: shop.fairBId } })

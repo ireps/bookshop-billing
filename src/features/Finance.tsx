@@ -69,7 +69,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
         <Tabs tabs={TABS} value={tab} onChange={setTab} label="Finance sections" />
       </div>
       <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-      {tab === 'summary' && <MoneyTab summary={data.summary} />}
+      {tab === 'summary' && <MoneyTab summary={data.summary} split={data.profitSplit} allFairs={!fairId} />}
       {tab === 'partners' && <PartnerBalancesTab partners={data.partners} balances={data.balances} />}
       {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
       {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} />}

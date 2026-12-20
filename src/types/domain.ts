@@ -6,7 +6,7 @@ export interface ComboPackItem { bookSupplyId: string; packShareBps: number; sto
 
 export type EntityEnvelope =
   | { type: 'Fair'; id: string; name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscountBps: number; billBooks: string[]; updatedAt: string }
-  | { type: 'Partner'; id: string; name: string; partnerType: 'creator' | 'publisher' | 'mixed'; contact: string; notes: string; defaultStoreShareBps: number; active: boolean; updatedAt: string }
+  | { type: 'Partner'; id: string; name: string; partnerType: 'creator' | 'publisher' | 'mixed'; contact: string; notes: string; defaultStoreShareBps: number; active: boolean; /** One of the OnlyCartoons members, who share its profit equally. */ member?: boolean; updatedAt: string }
   | { type: 'Book'; id: string; title: string; creatorPartnerId: string; isbn: string; edition: string; active: boolean; updatedAt: string }
   | { type: 'BookSupply'; id: string; bookId: string; settlementPartnerId: string; mrpPaise: number; salePricePaise?: number; priceHistory?: { effectiveDate: string; mrpPaise: number; salePricePaise: number }[]; /** Legacy: the share now comes from the settlement partner. */ storeShareBps?: number; effectiveDate: string; active: boolean; lowStockThreshold?: number; updatedAt: string }
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }

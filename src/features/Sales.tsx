@@ -1,5 +1,5 @@
-import { rememberFair, rememberedFair } from '../domain/currentFair'
-import { useCallback, useRef, useState } from 'react'
+import { rememberFair } from '../domain/currentFair'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { SalesService } from '../services/transactions'
@@ -18,12 +18,13 @@ import { useSaleDraft } from './sales/useSaleDraft'
 import { useSalesData } from './sales/useSalesData'
 
 export default function Sales() {
-  const [fairChoice, setFairChoiceState] = useState<string | undefined>(() => rememberedFair() || undefined)
+  const [fairChoice, setFairChoiceState] = useState<string | undefined>()
   // A fair picked here is remembered for the next visit and for the other screens.
   const setFairChoice = useCallback((fairId: string) => { rememberFair(fairId); setFairChoiceState(fairId) }, [])
   const data = useSalesData(fairChoice)
+  const openFairIds = useMemo(() => new Set(data.fairOptions.filter((fair) => fair.status === 'active').map((fair) => fair.id)), [data.fairOptions])
   const { fairId, activeFair, billBooks } = data
-  const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById, comboPacks: data.packs })
+  const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById, comboPacks: data.packs, openFairIds })
   const [view, setView] = useState<'catalog' | 'cart'>('catalog')
   const [checkout, setCheckout] = useState(false)
   const [creatingBillBook, setCreatingBillBook] = useState(false)
