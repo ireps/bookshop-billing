@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { changeDue } from '../../domain/cash'
 import { quickCashAmounts } from '../../domain/tileColors'
@@ -20,12 +21,16 @@ interface Props {
   onSave: () => void
   onCancelEdit: () => void
   onEditLastBill: (bill: SalesBill) => void
+  /** Name of the fair the bill is for. */
+  fairName: string
+  /** Fields for the fair, bill book, number and date: tucked under "Change", as they rarely change between bills. */
+  details: ReactNode
 }
 
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill, fairName, details }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -54,15 +59,28 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     if (mode === 'split' && cash === '' && online === '') draft.changeSplitCash(rupees(net))
   }
 
-  return <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs" aria-label="Bill">
+  // The lines scroll; the total, payment and Save below them always stay in view.
+  return <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card shadow-xs" aria-label="Bill">
+    <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="grid">
         <h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>
-        <p className="text-sm text-muted-foreground">{draft.date}{draft.receiptCount ? ` · ${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : ''}</p>
+        <p className="text-sm text-muted-foreground">{fairName || 'No fair chosen'} · {draft.date}{draft.receiptCount ? ` · ${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : ''}</p>
       </div>
-      {editingBillId && <Button size="sm" variant="outline" onClick={onCancelEdit}>Cancel edit</Button>}
+      {editingBillId && <Button variant="outline" onClick={onCancelEdit}>Cancel edit</Button>}
     </div>
+    <details className="group -mt-2" open={!fairId || undefined}>
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Change fair, bill book, number or date</summary>
+      <div className="pt-2">{details}</div>
+    </details>
 
+    {lastBill && !editingBillId && <div className="grid gap-1 rounded-lg bg-muted/60 px-3 py-2 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-muted-foreground tabular-nums">Last bill {lastBill.billBookCode} · {lastBill.billNumber} · {money(lastBill.netSalePaise)}</span>
+        <Button variant="outline" aria-label="Edit last bill" disabled={!empty} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
+      </div>
+      {!empty && <p className="text-xs text-muted-foreground">Save or clear this bill before editing another.</p>}
+    </div>}
     {empty && <p className="text-sm text-muted-foreground">Tap a book to add it to the bill.</p>}
 
     {!empty && <ul className="grid divide-y">
@@ -72,9 +90,9 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           <span className="font-medium tabular-nums">{money(quantity * pack.pricePaise)}</span>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon-sm" aria-label={`Fewer ${pack.name}`} onClick={() => draft.changePackQuantity(pack.id, -1)}>−</Button>
+          <Button variant="outline" size="icon" aria-label={`Fewer ${pack.name}`} onClick={() => draft.changePackQuantity(pack.id, -1)}>−</Button>
           <output aria-label={`Copies of ${pack.name}`} className="min-w-6 text-center font-medium tabular-nums">{quantity}</output>
-          <Button variant="outline" size="icon-sm" aria-label={`More ${pack.name}`} disabled={draft.packAtLimit(pack)} onClick={() => draft.changePackQuantity(pack.id, 1)}>+</Button>
+          <Button variant="outline" size="icon" aria-label={`More ${pack.name}`} disabled={draft.packAtLimit(pack)} onClick={() => draft.changePackQuantity(pack.id, 1)}>+</Button>
           <span className="text-sm text-muted-foreground tabular-nums">× {money(pack.pricePaise)}</span>
         </div>
       </li>)}
@@ -87,23 +105,23 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
             <div className="grid min-w-0"><strong className="font-medium">{bookTitle}</strong><small className="text-xs text-muted-foreground">MRP {money(line.mrpUnitPaise)}</small></div>
             <div className="flex items-center gap-1">
               <span className="font-medium tabular-nums">{money(line.quantity * line.saleUnitPaise)}</span>
-              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove ${bookTitle} from the bill`} onClick={() => draft.removeLine(line.supply.id)}><X /></Button>
+              <Button variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Remove ${bookTitle} from the bill`} onClick={() => draft.removeLine(line.supply.id)}><X /></Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="icon-sm" aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</Button>
+            <Button variant="outline" size="icon" aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</Button>
             <output aria-label={`Copies of ${bookTitle}`} className="min-w-6 text-center font-medium tabular-nums">{line.quantity}</output>
-            <Button variant="outline" size="icon-sm" aria-label={`Add one ${bookTitle}`} disabled={draft.usedInCart(line.supply.id) >= draft.limitFor(line.supply.id)} onClick={() => draft.changeQuantity(line.supply.id, 1)}>+</Button>
+            <Button variant="outline" size="icon" aria-label={`Add one ${bookTitle}`} disabled={draft.usedInCart(line.supply.id) >= draft.limitFor(line.supply.id)} onClick={() => draft.changeQuantity(line.supply.id, 1)}>+</Button>
             <span className="text-sm text-muted-foreground">×</span>
             <span className="relative">
               <span aria-hidden className="pointer-events-none absolute inset-y-0 left-2.5 grid place-items-center text-sm text-muted-foreground">₹</span>
               <Input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Price of ${bookTitle} (₹ each)`} aria-invalid={Boolean(problemText)}
-                className={cn('h-9 w-28 pl-6 text-right tabular-nums', line.customPrice && 'border-primary')}
+                className={cn('h-11 w-28 pl-6 text-right tabular-nums', line.customPrice && 'border-primary')}
                 value={line.priceText ?? rupees(line.saleUnitPaise)}
                 onChange={(event) => draft.setLinePrice(line.supply.id, event.target.value)} onBlur={() => draft.finishLinePrice(line.supply.id)} />
             </span>
           </div>
-          {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<button type="button" className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</button></p>}
+          {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<Button variant="outline" className="h-10" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</Button></p>}
           {problemText && <p className="text-xs text-destructive">{problemText}</p>}
           {combo !== '' && customComboAllocation && <Field label={`${bookTitle} pack share (%)`}><input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></Field>}
         </li>
@@ -111,7 +129,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     </ul>}
 
     {!empty && packs.length === 0 && lines.length > 1 && <details className="group text-sm" open={combo !== ''}>
-      <summary className="cursor-pointer font-medium text-primary">One price for these books (combo)</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">One price for these books (combo)</summary>
       <div className="mt-2 grid gap-2">
         <Field label="Combo pack price (optional)"><input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => draft.setCombo(event.target.value)} placeholder="Leave blank for the prices above" /></Field>
         {combo !== '' && <Field label="Pack allocation"><select value={customComboAllocation ? 'custom' : 'mrp'} onChange={(event) => draft.setCustomAllocation(event.target.value === 'custom')}>
@@ -124,22 +142,24 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     </details>}
     {packs.length > 0 && <p className="text-xs text-muted-foreground">Each combo pack’s price is split between its books as set up in Partners → Combo packs, and OnlyCartoons keeps its share of each book’s part.</p>}
 
-    {!empty && <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t pt-3 text-sm">
-      <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right tabular-nums">{money(gross)}</dd>
-      {gross > net && <><dt className="text-muted-foreground">Customer saves</dt><dd className="text-right text-success tabular-nums">{money(gross - net)}</dd></>}
-      <dt className="text-base font-semibold">Customer pays</dt><dd className="text-right text-base font-semibold tabular-nums">{money(net)}</dd>
-    </dl>}
 
     {editingBillId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></Field>}
 
-    {!empty && <div className="grid gap-3">
+    </div>
+
+    {!empty && <div className="grid gap-3 border-t bg-card p-4 shadow-[0_-4px_8px_-6px_rgb(0_0_0/0.15)]">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="grid"><strong className="text-base font-semibold">Customer pays</strong>
+          <small className="text-xs text-muted-foreground tabular-nums">MRP {money(gross)}{gross > net && <> · <span className="text-success">saves {money(gross - net)}</span></>}</small></span>
+        <strong className="text-xl font-semibold tabular-nums">{money(net)}</strong>
+      </div>
       <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="group" aria-label="Payment">
-        {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-9 cursor-pointer rounded-md px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
+        {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-11 cursor-pointer rounded-md px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
       </div>
       {paymentMode === 'cash' && <div className="grid gap-1">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Quick cash">
-          <Button size="sm" variant={cashReceived === rupees(net) ? 'default' : 'outline'} onClick={() => draft.setCashReceived(rupees(net))}>Exact</Button>
-          {quickCashAmounts(net).map((amount) => <Button key={amount} size="sm" variant={cashReceived === rupees(amount) ? 'default' : 'outline'} className="tabular-nums" onClick={() => draft.setCashReceived(rupees(amount))}>₹{amount / 100}</Button>)}
+          <Button variant={cashReceived === rupees(net) ? 'default' : 'outline'} onClick={() => draft.setCashReceived(rupees(net))}>Exact</Button>
+          {quickCashAmounts(net).map((amount) => <Button key={amount} variant={cashReceived === rupees(amount) ? 'default' : 'outline'} className="tabular-nums" onClick={() => draft.setCashReceived(rupees(amount))}>₹{amount / 100}</Button>)}
         </div>
         <Field label="Customer gave (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={cashReceived} onChange={(event) => draft.setCashReceived(event.target.value)} placeholder={`Optional, for change`} /></Field>
         {tendered && <strong className={cn('text-sm tabular-nums', tendered.shortPaise ? 'text-destructive' : 'text-success')}>{tendered.shortPaise ? `${money(tendered.shortPaise)} short` : `Change due ${money(tendered.changePaise)}`}</strong>}
@@ -149,21 +169,13 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
         <Field label="Online part (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={online} onChange={(event) => draft.changeSplitOnline(event.target.value)} /></Field>
       </div>}
       {paymentMode !== 'cash' && <Field label="Online reference (optional)"><input value={draft.onlineReference} onChange={(event) => draft.setOnlineReference(event.target.value)} /></Field>}
-    </div>}
-
-    {!empty && <div className="grid gap-1">
+      <div className="grid gap-1">
       <Button className="h-12 text-base" disabled={saving || Boolean(problem)} onClick={onSave}>
         {saving ? 'Saving…' : editingBillId ? 'Save bill changes' : `Save bill · ${money(net)}`}
       </Button>
       {problem && <p className="text-sm text-destructive">{problem}</p>}
+      </div>
     </div>}
 
-    {lastBill && !editingBillId && <div className="grid gap-1 border-t pt-3 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-muted-foreground tabular-nums">Last bill {lastBill.billBookCode} · {lastBill.billNumber} · {money(lastBill.netSalePaise)}</span>
-        <Button size="sm" variant="outline" aria-label="Edit last bill" disabled={!empty} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
-      </div>
-      {!empty && <p className="text-xs text-muted-foreground">Save or clear this bill before editing another.</p>}
-    </div>}
   </section>
 }

@@ -158,26 +158,27 @@ export default function Sales() {
         </div>
       </Alert>}
       {creatingBillBook && <NewBillBookForm onCreate={createBillBook} onCancel={() => setCreatingBillBook(false)} />}
-      <SaleDetails
-        fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
-        onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
-      />
+      {/* On the iPad the books and the bill each fill the screen and scroll on their own, so Save never scrolls away. */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 side:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 side:h-[calc(100dvh-9rem)] side:overflow-y-auto side:pr-1">
           <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} date={draft.date}
             usedInCart={draft.usedInCart} onAdd={draft.addLine}
             packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
-            packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} />
+            packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold} />
           <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(
-          'side:sticky side:top-4 side:block side:max-h-[calc(100dvh-2rem)] side:overflow-y-auto',
-          billOpen ? 'fixed inset-0 z-50 overflow-y-auto bg-background p-3 pb-24 side:static side:bg-transparent side:p-0' : 'hidden',
+          'side:flex side:h-[calc(100dvh-9rem)] side:flex-col',
+          billOpen ? 'fixed inset-0 z-50 flex flex-col bg-background p-3 side:static side:bg-transparent side:p-0' : 'hidden',
         )}>
-          {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" size="sm" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
+          {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
           <BillPanel draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} partnersById={data.partnersById} fairId={fairId}
-            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onEditLastBill={(bill) => void startEdit(bill)} />
+            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onEditLastBill={(bill) => void startEdit(bill)}
+            fairName={activeFair?.name ?? ''} details={<SaleDetails
+        fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
+        onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
+      />} />
         </div>
       </div>
     </div>

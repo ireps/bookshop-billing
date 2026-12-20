@@ -7,6 +7,7 @@ import { supplyPriceAtDate } from '../../domain/pricing'
 import { matchesSearch } from '../../domain/search'
 import { cn } from '../../lib/utils'
 import { TILE_COLORS, artistColors, tileColorOf } from '../../domain/tileColors'
+import type { SoldCounts } from './useSalesData'
 import { money, type Book, type BookSupply, type ComboPack, type Partner } from './types'
 
 interface Props {
@@ -25,15 +26,18 @@ interface Props {
   /** How many of a pack are in the bill. */
   packsInBill: (packId: string) => number
   onAddPack: (pack: ComboPack) => void
+  /** Copies sold per price line, at this fair and at all fairs: best sellers come first. */
+  sold: SoldCounts
 }
 
 const COMBOS = '__combos__'
 const tileClass = 'relative flex min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Every book as a tile, narrowed by search or one tap on an artist. Combo packs are tiles too. */
-export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack }: Props) {
+export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack, sold }: Props) {
   const [search, setSearch] = useState('')
   const [artist, setArtist] = useState('')
+  const [order, setOrder] = useState<'best' | 'name'>('best')
   // Colours follow every partner in name order, so an artist keeps their colour whatever is filtered.
   const colorByArtist = useMemo(() => artistColors(sortByName([...partnersById.values()], (partner) => partner.name).map((partner) => partner.id)), [partnersById])
   const creators = useMemo(() => sortByName(catalogGroups.map((group) => group.creator), (creator) => creator.name), [catalogGroups])
@@ -45,19 +49,29 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
       .flatMap((group) => group.books.flatMap((entry) => entry.supplies
         .filter((supply) => matchesSearch(search, entry.book.title, group.creator.name, supplierName(supply)))
         .map((supply) => ({ book: entry.book, creator: group.creator, supply, supplier: supplierName(supply), shared: entry.supplies.length > 1 }))))
-      .sort((a, b) => a.book.title.localeCompare(b.book.title, undefined, { sensitivity: 'base' }) || a.supplier.localeCompare(b.supplier))
-  }, [catalogGroups, partnersById, search, artist])
+      .sort((a, b) => (order === 'best'
+        ? (sold.fair[b.supply.id] ?? 0) - (sold.fair[a.supply.id] ?? 0) || (sold.all[b.supply.id] ?? 0) - (sold.all[a.supply.id] ?? 0)
+        : 0)
+        || a.book.title.localeCompare(b.book.title, undefined, { sensitivity: 'base' }) || a.supplier.localeCompare(b.supplier))
+  }, [catalogGroups, partnersById, search, artist, order, sold])
 
   const titlesOf = (pack: ComboPack) => pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
   const shownPacks = artist && artist !== COMBOS ? [] : packs.filter((pack) => matchesSearch(search, pack.name, ...titlesOf(pack)))
   const showBooks = artist !== COMBOS
 
   const chip = (id: string, label: string) => <button key={id || 'all'} type="button" aria-pressed={artist === id}
-    className={cn('h-9 shrink-0 cursor-pointer rounded-full border px-3 text-sm font-medium transition-colors', artist === id ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}
+    className={cn('h-11 shrink-0 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors', artist === id ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}
     onClick={() => setArtist(id)}>{label}</button>
 
   return <section className="grid gap-3" aria-label="Books">
-    <SearchBox value={search} onChange={setSearch} />
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-48 flex-1 [&_input]:h-12"><SearchBox value={search} onChange={setSearch} /></div>
+      <div className="inline-flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Order">
+        {([['best', 'Best sellers'], ['name', 'A–Z']] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={order === key}
+          className={cn('h-10 cursor-pointer rounded-md px-4 text-sm font-medium text-muted-foreground', order === key && 'bg-card text-foreground shadow-xs')}
+          onClick={() => setOrder(key)}>{text}</button>)}
+      </div>
+    </div>
     <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Artists">
       {chip('', 'All')}
       {packs.length > 0 && chip(COMBOS, 'Combo packs')}

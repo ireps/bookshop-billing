@@ -207,3 +207,23 @@ describe('Quick checkout', () => {
     expect(within(bill()).getByText('Change due ₹2.00')).toBeTruthy()
   })
 })
+
+describe('Best sellers first', () => {
+  const order = () => screen.getAllByRole('button', { name: /^Add .* to the bill$/ }).map((button) => button.getAttribute('aria-label')!.replace(/^Add | to the bill$/g, ''))
+
+  it('puts the books sold most at this fair first, and A–Z on request', async () => {
+    await openTill()
+    await tile('Test Book')
+    // Test Book has sold one copy here; Publisher Book none, though it comes first by name.
+    expect(order()).toEqual(['Test Book', 'Publisher Book'])
+    fireEvent.click(screen.getByRole('button', { name: 'A–Z' }))
+    expect(order()).toEqual(['Publisher Book', 'Test Book'])
+    fireEvent.click(screen.getByRole('button', { name: 'Best sellers' }))
+    // Two copies of Publisher Book make it the best seller once the bill is saved.
+    fireEvent.click(await tile('Publisher Book'))
+    fireEvent.click(await tile('Publisher Book'))
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
+    await screen.findByText(/Bill 12 saved/)
+    await waitFor(() => expect(order()).toEqual(['Publisher Book', 'Test Book']))
+  })
+})

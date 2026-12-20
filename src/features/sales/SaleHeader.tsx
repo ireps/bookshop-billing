@@ -2,7 +2,6 @@ import { sortByName } from '../../domain/alphabetFilter'
 import PageHeader from '../../components/PageHeader'
 import Field from '../../components/Field'
 import { Button } from '../../components/ui/button'
-import { Card } from '../../components/ui/card'
 import type { Fair } from './types'
 
 interface PageHeaderProps {
@@ -37,10 +36,10 @@ interface DetailsProps {
 }
 
 export function SaleDetails({ fairId, fairOptions, billBook, billBooks, billNumber, date, onFairChange, onBillBookChange, onBillNumberChange, onDateChange }: DetailsProps) {
-  return <Card className="grid grid-cols-2 gap-3 py-3 md:grid-cols-4">
+  return <div className="grid grid-cols-2 gap-3">
     <Field label="Fair"><select value={fairId} onChange={(event) => onFairChange(event.target.value)}><option value="">Select fair</option>{fairOptions.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></Field>
     <Field label="Bill book"><select value={billBook} onChange={(event) => onBillBookChange(event.target.value)}>{sortByName(billBooks, (book) => book).map((book) => <option key={book} value={book}>{book}</option>)}</select></Field>
     <Field label="Bill number"><input inputMode="numeric" value={billNumber} onChange={(event) => onBillNumberChange(event.target.value)} /></Field>
     <Field label="Sale date"><input type="date" value={date} onChange={(event) => onDateChange(event.target.value)} /></Field>
-  </Card>
+  </div>
 }
