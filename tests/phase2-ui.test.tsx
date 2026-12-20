@@ -77,6 +77,23 @@ describe('Sales checkout', () => {
     expect(screen.queryByRole('button', { name: /View cart/ })).toBeNull()
   })
 
+  it('goes back to the current fair and today after saving an edit to an old bill', async () => {
+    await renderSalesForFairA()
+    fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairBId } })
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('23'))
+    fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairAId } })
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    const today = (screen.getByLabelText('Sale date') as HTMLInputElement).value
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(await screen.findByLabelText('Reason for correction'), { target: { value: 'Fixing payment' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save bill changes' }))
+    expect(await screen.findByText(/Bill 11 updated/)).toBeTruthy()
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    expect((screen.getByLabelText('Sale date') as HTMLInputElement).value).toBe(today)
+    expect(today).not.toBe('2026-12-19')
+  })
+
   it('shows change due for the cash received', async () => {
     await renderSalesForFairA()
     await goToCheckout()
@@ -218,8 +235,18 @@ describe('Invalid fields', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Amount'))
   })
 
-  it('does so when an error toast appears', () => {
-    render(<><input aria-label="Amount" required /><Toast message="" error="Enter an amount" onDismissMessage={() => undefined} onDismissError={() => undefined} /></>)
+  it('does so within the section whose button raised the error', () => {
+    const { rerender } = render(<>
+      <section><input aria-label="Other form field" required /></section>
+      <section><input aria-label="Amount" required /><button>Save</button></section>
+      <Toast message="" error="" onDismissMessage={() => undefined} onDismissError={() => undefined} />
+    </>)
+    screen.getByRole('button', { name: 'Save' }).focus()
+    rerender(<>
+      <section><input aria-label="Other form field" required /></section>
+      <section><input aria-label="Amount" required /><button>Save</button></section>
+      <Toast message="" error="Enter an amount" onDismissMessage={() => undefined} onDismissError={() => undefined} />
+    </>)
     expect(document.activeElement).toBe(screen.getByLabelText('Amount'))
     expect(screen.getByRole('alert').textContent).toContain('Enter an amount')
   })

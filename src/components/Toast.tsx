@@ -19,7 +19,9 @@ export default function Toast({ message, error, onDismissMessage, onDismissError
   }, [message, onDismissMessage])
 
   useEffect(() => {
-    if (error) focusFirstInvalid(document)
+    // Only look near the control that raised the error, so it never jumps to an unrelated form on the page.
+    const scope = error ? document.activeElement?.closest('form, section, [role="dialog"]') : null
+    if (scope) focusFirstInvalid(scope)
   }, [error])
 
   return <div className="toast-region">

@@ -246,9 +246,12 @@ export default function Inventory() {
     (movement) => bookForSupply(movement.bookSupplyId)?.title ?? '',
   ).filter((movement) => matchesAlphabetFilter(bookForSupply(movement.bookSupplyId)?.title ?? '', postingLetter))
   const receiveTotal = Object.values(receiveQuantities).reduce((sum, text) => sum + (wholeNumber(text) ?? 0), 0)
-  const changeQuantity = (supplyId: string, delta: number) => setReceiveQuantities((current) => ({
-    ...current, [supplyId]: String(Math.max(0, (wholeNumber(current[supplyId] ?? '0') ?? 0) + delta)),
-  }))
+  const changeQuantity = (supplyId: string, delta: number) => setReceiveQuantities((current) => {
+    const text = current[supplyId] ?? ''
+    const value = text.trim() === '' ? 0 : wholeNumber(text)
+    if (value === undefined) return current // leave an invalid typed value for the user to correct
+    return { ...current, [supplyId]: String(Math.max(0, value + delta)) }
+  })
   const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity" key={supply.id}>
     <span>{supplierFor(supply)} · stock {stock[supply.id] ?? 0}</span>
     <button className="quantity-button" aria-label={`Remove one ${book.title}`} onClick={() => changeQuantity(supply.id, -1)}>−</button>

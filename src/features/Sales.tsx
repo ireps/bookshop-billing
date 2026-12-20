@@ -60,6 +60,8 @@ export default function Sales() {
   const [cashReceived, setCashReceived] = useState('')
   const [voidingBill, setVoidingBill] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>>()
   const [voiding, setVoiding] = useState(false)
+  // Where the cashier was before editing an old bill, so finishing the edit returns there.
+  const [beforeEdit, setBeforeEdit] = useState<{ fairId: string; billBook: string; date: string }>()
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
 
@@ -130,6 +132,9 @@ export default function Sales() {
   }
 
   function startNewBill() {
+    if (beforeEdit) {
+      setFairId(beforeEdit.fairId); setBillBook(beforeEdit.billBook); setDate(beforeEdit.date); setBeforeEdit(undefined)
+    }
     setLines([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
     setCheckout(false); setEditingBillId(undefined); setBillCorrectionReason(''); setOriginalLineQuantities({}); setCashReceived(''); setError(''); setView('catalog')
   }
@@ -167,6 +172,7 @@ export default function Sales() {
       }] : []
     })
     setOriginalLineQuantities(Object.fromEntries(oldLines.map((line) => [line.bookSupplyId, line.quantity])))
+    if (!beforeEdit) setBeforeEdit({ fairId, billBook, date })
     setFairId(bill.fairId); setBillBook(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
     setLines(nextLines)
     const regular = nextLines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
@@ -211,12 +217,20 @@ export default function Sales() {
         editingBillId,
         correctionReason: editingBillId ? billCorrectionReason : undefined,
       })
-      // Save & next bill: keep the fair, bill book and date, clear the cart and move to the next bill number.
+      // Save & next bill: keep the fair, bill book and date (or go back to where the cashier was before editing
+      // an old bill), clear the cart and move to the next bill number.
+      const next = beforeEdit ?? { fairId, billBook, date }
       startNewBill()
-      const nextNumber = await new SalesService(repository).nextBillNumber(fairId, billBook)
-      setBillNumber(String(nextNumber))
-      setMessage(`Bill ${bill.billNumber} ${editingBillId ? 'updated' : 'saved'}. Next: bill ${billBook} · ${nextNumber}.`)
-      await refresh()
+      const savedText = `Bill ${bill.billNumber} ${editingBillId ? 'updated' : 'saved'}.`
+      setMessage(savedText)
+      try {
+        const nextNumber = await new SalesService(repository).nextBillNumber(next.fairId, next.billBook)
+        setBillNumber(String(nextNumber))
+        setMessage(`${savedText} Next: bill ${next.billBook} · ${nextNumber}.`)
+        await refresh()
+      } catch {
+        setError(`${savedText} The screen could not refresh; check the bill number before the next sale.`)
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Bill not saved')
     } finally {
