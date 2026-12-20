@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../src/db/database'
+import { ComboPackService } from '../src/services/comboPacks'
+import Sales from '../src/features/Sales'
+import { repository, seedShop, type SeededShop } from './uiSeed'
+import type { EntityEnvelope } from '../src/types/domain'
+
+let shop: SeededShop
+
+async function makePack(active: boolean) {
+  return new ComboPackService(repository).create({
+    name: 'Duo', pricePaise: 40000, active,
+    items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ],
+  })
+}
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+  window.location.hash = ''
+  shop = await seedShop()
+})
+
+afterEach(async () => {
+  cleanup()
+  vi.restoreAllMocks()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+
+async function renderSalesForFairA() {
+  render(<Sales />)
+  const fairSelect = await screen.findByLabelText('Fair') as HTMLSelectElement
+  await waitFor(() => expect(fairSelect.querySelectorAll('option').length).toBeGreaterThan(1))
+  fireEvent.change(fairSelect, { target: { value: shop.fairAId } })
+  await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+}
+
+async function saveTwoDuos() {
+  await renderSalesForFairA()
+  const tile = await screen.findByRole('button', { name: 'Add Duo combo pack' })
+  expect(tile.textContent).toContain('Save ₹120.00')
+  fireEvent.click(tile)
+  fireEvent.click(screen.getByRole('button', { name: 'Add Duo combo pack' }))
+  fireEvent.click(screen.getByRole('button', { name: /View cart/ }))
+  const row = screen.getByText('Duo').closest('tr') as HTMLElement
+  expect(within(row).getByRole('status').textContent).toBe('2')
+  expect(within(row).getByText('Test Book, Publisher Book')).toBeTruthy()
+  expect(screen.getAllByText('₹800.00', { selector: 'dd' }).length).toBeGreaterThan(0)
+  expect(screen.queryByLabelText('Combo pack price (optional)')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
+  await screen.findByText(/Bill 12 saved/)
+}
+
+describe('Sales combo packs', () => {
+  it('sells saved packs and stores them on the bill', async () => {
+    await makePack(true)
+    await saveTwoDuos()
+    const bills = (await repository.getAll('SalesBill')) as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
+    const bill = bills.find((entry) => entry.billNumber === '12')!
+    expect(bill.netSalePaise).toBe(80000)
+    const lines = ((await repository.getAll('SalesLine')) as Extract<EntityEnvelope, { type: 'SalesLine' }>[]).filter((line) => line.billId === bill.id)
+    expect(lines).toHaveLength(2)
+    expect(lines.every((line) => line.comboPackId)).toBe(true)
+  })
+
+  it('does not show an inactive pack', async () => {
+    await makePack(false)
+    await renderSalesForFairA()
+    expect(screen.queryByRole('button', { name: 'Add Duo combo pack' })).toBeNull()
+    expect(screen.queryByText('Combo packs')).toBeNull()
+  })
+
+  it('edits a saved pack bill with the pack in the cart, not the books', async () => {
+    await makePack(true)
+    await saveTwoDuos()
+    const row = await waitFor(() => {
+      const found = [...document.querySelectorAll('.bill-row')].find((entry) => entry.textContent?.includes('A · 12'))
+      expect(found).toBeTruthy()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+    const cartRow = (await screen.findByLabelText('More Duo')).closest('tr') as HTMLElement
+    expect(within(cartRow).getByRole('status').textContent).toBe('2')
+    expect(screen.getAllByRole('row')).toHaveLength(2)
+    expect(screen.queryByLabelText('Remove one Test Book')).toBeNull()
+    expect(screen.getByLabelText('More Duo')).toBeTruthy()
+  })
+})

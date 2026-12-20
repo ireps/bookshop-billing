@@ -6,6 +6,7 @@ export type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 export type Partner = Extract<EntityEnvelope, { type: 'Partner' }>
 export type SalesBill = Extract<EntityEnvelope, { type: 'SalesBill' }>
 export type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
+export type ComboPack = Extract<EntityEnvelope, { type: 'ComboPack' }>
 export type Payment = Extract<EntityEnvelope, { type: 'Payment' }>
 export type AuditLog = Extract<EntityEnvelope, { type: 'AuditLog' }>
 
@@ -15,6 +16,12 @@ export interface DraftLine {
   mrpUnitPaise: number
   saleUnitPaise: number
   bundleShareBps: number
+}
+
+/** A saved combo pack in the cart, and how many of it. */
+export interface DraftPack {
+  pack: ComboPack
+  quantity: number
 }
 
 export type PaymentMode = 'cash' | 'online' | 'split'

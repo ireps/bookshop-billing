@@ -145,9 +145,23 @@ export default function Bills() {
       </CardHeader>
       <Table aria-label="Books on this bill">
         <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
-        <TableBody>{detail.lines.map((item) => <TableRow key={item.line.id}>
-          <TableCell>{item.title}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
-        </TableRow>)}</TableBody>
+        <TableBody>{(() => {
+          const row = (item: BillDetail['lines'][number], indent = false) => <TableRow key={item.line.id}>
+            <TableCell className={indent ? 'pl-8' : undefined}>{item.title}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
+          </TableRow>
+          const packIds = [...new Set(detail.lines.flatMap((item) => item.line.comboPackId ? [item.line.comboPackId] : []))]
+          return [
+            ...detail.lines.filter((item) => !item.line.comboPackId).map((item) => row(item)),
+            ...packIds.flatMap((packId) => {
+              const members = detail.lines.filter((item) => item.line.comboPackId === packId)
+              const first = members[0].line
+              return [
+                <TableRow key={`pack-${packId}`} className="bg-muted/50"><TableCell colSpan={5} className="font-medium">{first.comboPackName ?? 'Combo pack'} × {first.quantity} · {money((first.comboPackPricePaise ?? 0) * first.quantity)}</TableCell></TableRow>,
+                ...members.map((item) => row(item, true)),
+              ]
+            }),
+          ]
+        })()}</TableBody>
       </Table>
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
         <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.grossMrpPaise)}</dd>

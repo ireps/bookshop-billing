@@ -80,6 +80,7 @@ export default function Sales() {
       const { combo, customComboAllocation, paymentMode, editingBillId } = draft
       const bill = await new SalesService(repository).saveSale({
         fairId, billBookCode: draft.billBook, billNumber: draft.billNumber, businessDate: draft.date,
+        packs: draft.packs.map(({ pack, quantity }) => ({ comboPackId: pack.id, quantity })),
         lines: draft.lines.map((line) => ({
           bookSupplyId: line.supply.id,
           quantity: line.quantity,
@@ -152,15 +153,16 @@ export default function Sales() {
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
         onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
       />
-      <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} lines={draft.lines} date={draft.date} onAdd={draft.addLine} />
+      <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} lines={draft.lines} date={draft.date} onAdd={draft.addLine}
+        packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit} onAddPack={draft.addPack} />
       <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} />
     </>}
 
-    {view === 'cart' && <Cart draft={draft} booksById={data.booksById} fairId={fairId} onBackToCatalog={() => setView('catalog')} onCheckout={() => setCheckout(true)} />}
+    {view === 'cart' && <Cart draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} fairId={fairId} onBackToCatalog={() => setView('catalog')} onCheckout={() => setCheckout(true)} />}
 
-    {checkout && view === 'cart' && draft.lines.length > 0 && <Checkout draft={draft} saving={saving} onBack={() => setCheckout(false)} onSave={() => void save()} />}
+    {checkout && view === 'cart' && (draft.lines.length > 0 || draft.packs.length > 0) && <Checkout draft={draft} saving={saving} onBack={() => setCheckout(false)} onSave={() => void save()} />}
   </div>
-    {view === 'catalog' && draft.lines.length > 0 && <div className="sticky bottom-20 z-30 mt-6 md:bottom-4">
+    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 md:bottom-4">
       <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={openCart}>
         <span className="grid text-left"><strong>Cart</strong><small className="text-sm font-normal opacity-90">{draft.receiptCount} {draft.receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong className="tabular-nums">{money(draft.net)} · View cart →</strong>
       </Button>

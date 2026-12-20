@@ -3,22 +3,22 @@ import { repository } from '../../db/localRepository'
 import { InventoryService } from '../../services/transactions'
 import { salesCatalog } from '../../domain/catalog'
 import { sortByName } from '../../domain/alphabetFilter'
-import type { AuditLog, Book, BookSupply, Fair, Partner, SalesBill } from './types'
+import type { AuditLog, Book, ComboPack, BookSupply, Fair, Partner, SalesBill } from './types'
 
-interface BaseData { fairs: Fair[]; books: Book[]; supplies: BookSupply[]; partners: Partner[]; audits: AuditLog[] }
+interface BaseData { fairs: Fair[]; books: Book[]; supplies: BookSupply[]; partners: Partner[]; audits: AuditLog[]; packs: ComboPack[] }
 interface FairData { fairId: string; bills: SalesBill[]; stock: Record<string, number> }
 
-const emptyBase: BaseData = { fairs: [], books: [], supplies: [], partners: [], audits: [] }
+const emptyBase: BaseData = { fairs: [], books: [], supplies: [], partners: [], audits: [], packs: [] }
 const emptyFair: FairData = { fairId: '', bills: [], stock: {} }
 
 async function loadBase(): Promise<BaseData> {
-  const [fairs, books, supplies, partners, audits] = await Promise.all([
+  const [fairs, books, supplies, partners, audits, packs] = await Promise.all([
     repository.getAll('Fair'), repository.getAll('Book'), repository.getAll('BookSupply'),
-    repository.getAll('Partner'), repository.getAll('AuditLog'),
+    repository.getAll('Partner'), repository.getAll('AuditLog'), repository.getAll('ComboPack'),
   ])
   return {
     fairs: fairs as Fair[], books: books as Book[], supplies: supplies as BookSupply[],
-    partners: partners as Partner[], audits: audits as AuditLog[],
+    partners: partners as Partner[], audits: audits as AuditLog[], packs: packs as ComboPack[],
   }
 }
 
@@ -65,7 +65,8 @@ export function useSalesData(fairChoice: string | undefined) {
     setBase((current) => ({ ...current, fairs: current.fairs.map((fair) => fair.id === updated.id ? updated : fair) }))
   }, [])
 
-  const { fairs, books, supplies, partners, audits } = base
+  const { fairs, books, supplies, partners, audits, packs } = base
+  const activePacks = useMemo(() => sortByName(packs.filter((pack) => pack.active), (pack) => pack.name), [packs])
   const booksById = useMemo(() => new Map(books.map((book) => [book.id, book])), [books])
   const suppliesById = useMemo(() => new Map(supplies.map((supply) => [supply.id, supply])), [supplies])
   const partnersById = useMemo(() => new Map(partners.map((partner) => [partner.id, partner])), [partners])
@@ -84,6 +85,6 @@ export function useSalesData(fairChoice: string | undefined) {
 
   return {
     fairId, activeFair, billBooks, fairOptions, booksById, suppliesById, partnersById, catalogGroups,
-    audits, fairBills, stock: current.stock, reload, patchFair,
+    packs, activePacks, audits, fairBills, stock: current.stock, reload, patchFair,
   }
 }

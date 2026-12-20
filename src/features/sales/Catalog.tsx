@@ -6,10 +6,10 @@ import type { SalesCatalogGroup } from '../../domain/catalog'
 import { supplyPriceAtDate } from '../../domain/pricing'
 import { matchesSearch } from '../../domain/search'
 import { ChevronDown } from 'lucide-react'
-import { Card } from '../../components/ui/card'
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { FilterBar } from '../../components/SearchBox'
 import { cn } from '../../lib/utils'
-import { money, type BookSupply, type DraftLine, type Partner } from './types'
+import { money, type Book, type BookSupply, type ComboPack, type DraftLine, type Partner } from './types'
 
 interface Props {
   catalogGroups: SalesCatalogGroup[]
@@ -18,9 +18,15 @@ interface Props {
   lines: DraftLine[]
   date: string
   onAdd: (supply: BookSupply) => void
+  packs: ComboPack[]
+  booksById: Map<string, Book>
+  suppliesById: Map<string, BookSupply>
+  /** True when one more of the pack would need more copies of some book than the fair has. */
+  packAtLimit: (pack: ComboPack) => boolean
+  onAddPack: (pack: ComboPack) => void
 }
 
-export default function Catalog({ catalogGroups, partnersById, stock, lines, date, onAdd }: Props) {
+export default function Catalog({ catalogGroups, partnersById, stock, lines, date, onAdd, packs, booksById, suppliesById, packAtLimit, onAddPack }: Props) {
   const [search, setSearch] = useState('')
   const [creatorLetter, setCreatorLetter] = useState('')
   const [expandedCreator, setExpandedCreator] = useState('')
@@ -50,6 +56,23 @@ export default function Catalog({ catalogGroups, partnersById, stock, lines, dat
       <SearchBox value={search} onChange={setSearch} />
       <AlphabetFilter label="Creator first letter" value={creatorLetter} onChange={setCreatorLetter} />
     </FilterBar>
+    {packs.length > 0 && <Card>
+      <CardHeader><div className="grid gap-1"><CardTitle>Combo packs</CardTitle><CardDescription>Books sold together for one price.</CardDescription></div></CardHeader>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {packs.map((pack) => {
+          const titles = pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
+          const mrp = pack.items.reduce((sum, item) => { const supply = suppliesById.get(item.bookSupplyId); return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0)
+          const soldOut = packAtLimit(pack)
+          return <button className="grid cursor-pointer content-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut} onClick={() => onAddPack(pack)}>
+            <strong className="font-medium">{pack.name}</strong>
+            <small className="text-sm text-muted-foreground">{titles.join(' + ')}</small>
+            <span className="tabular-nums">Pack {money(pack.pricePaise)}</span>
+            {mrp > pack.pricePaise && <small className="text-sm text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}
+            <span className="text-sm font-medium text-primary">{soldOut ? 'Out of stock' : '+ Add to cart'}</span>
+          </button>
+        })}
+      </div>
+    </Card>}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {cards.map(({ creator, books }) => {
         const open = searching || expandedCreator === creator.id

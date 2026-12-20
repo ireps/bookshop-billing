@@ -12,9 +12,10 @@ import CreatorsTab from './CreatorsTab'
 import PartnersTab from './PartnersTab'
 import BooksTab from './BooksTab'
 import SuppliesTab from './SuppliesTab'
+import ComboPacksTab from './ComboPacksTab'
 
-type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'supplies'
-const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books'], ['supplies', 'Prices']]
+type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'supplies' | 'combos'
+const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books'], ['supplies', 'Prices'], ['combos', 'Combo packs']]
 
 function Partners() {
   const { data, defaults, refresh } = usePartnersData()
@@ -48,6 +49,7 @@ function Partners() {
       {tab === 'partners' && <PartnersTab {...tabProps} />}
       {tab === 'books' && <BooksTab {...tabProps} />}
       {tab === 'supplies' && <SuppliesTab {...tabProps} initialEditId={supplyToEdit} />}
+      {tab === 'combos' && <ComboPacksTab {...tabProps} />}
     </div>
   </>
 }

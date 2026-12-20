@@ -3,7 +3,8 @@ import { repository } from '../../db/localRepository'
 import { SalesService } from '../../services/transactions'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
-import type { BookSupply, DraftLine, Payment, PaymentMode, SalesBill, SalesLine } from './types'
+import { packsOnBill } from '../../services/comboPacks'
+import type { BookSupply, ComboPack, DraftLine, DraftPack, Payment, PaymentMode, SalesBill, SalesLine } from './types'
 
 interface Options {
   fairId: string
@@ -19,6 +20,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const [billNumber, setBillNumber] = useState('')
   const [date, setDate] = useState(todayLocal)
   const [lines, setLines] = useState<DraftLine[]>([])
+  const [packs, setPacks] = useState<DraftPack[]>([])
   const [combo, setCombo] = useState('')
   const [customComboAllocation, setCustomComboAllocation] = useState(false)
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash')
@@ -42,20 +44,29 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     return () => { cancelled = true }
   }, [fairId, billBook, editingBillId])
 
-  const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
+  const packBooks = packs.reduce((sum, { pack, quantity }) => sum + pack.items.length * quantity, 0)
+  const packsMrp = packs.reduce((sum, { pack, quantity }) => sum + quantity * pack.items.reduce(
+    (inner, item) => { const supply = suppliesById.get(item.bookSupplyId); return inner + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0), 0)
+  const packsTotal = packs.reduce((sum, { pack, quantity }) => sum + pack.pricePaise * quantity, 0)
+  const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0) + packsMrp
   const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-  const net = combo !== '' ? Math.round(Number(combo) * 100) : regularTotal
+  const net = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
   const bundleShareTotalBps = lines.reduce((sum, line) => sum + line.bundleShareBps, 0)
-  const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0) + packBooks
 
   const limitFor = useCallback(
     (supplyId: string) => (stock[supplyId] ?? 0) + (originalQuantities[supplyId] ?? 0),
     [stock, originalQuantities],
   )
 
+  /** Copies of a book already in the cart, as ordinary lines and inside packs. */
+  const usedInCart = useCallback((supplyId: string) =>
+    (lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0)
+    + packs.reduce((sum, { pack, quantity }) => sum + (pack.items.some((item) => item.bookSupplyId === supplyId) ? quantity : 0), 0),
+  [lines, packs])
+
   const addLine = useCallback((supply: BookSupply) => {
-    const inCart = lines.find((line) => line.supply.id === supply.id)?.quantity ?? 0
-    if (inCart >= limitFor(supply.id)) return
+    if (usedInCart(supply.id) >= limitFor(supply.id)) return
     const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
@@ -63,15 +74,41 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
         : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
-  }, [lines, limitFor, date])
+  }, [usedInCart, limitFor, date])
 
   const changeQuantity = useCallback((supplyId: string, delta: number) => {
+    const others = usedInCart(supplyId) - (lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0)
     setLines((current) => current.flatMap((line) => {
       if (line.supply.id !== supplyId) return [line]
       const quantity = line.quantity + delta
-      return quantity <= 0 ? [] : quantity <= limitFor(supplyId) ? [{ ...line, quantity }] : [line]
+      return quantity <= 0 ? [] : quantity + others <= limitFor(supplyId) ? [{ ...line, quantity }] : [line]
     }))
-  }, [limitFor])
+  }, [limitFor, usedInCart, lines])
+
+  /** True when one more of the pack would need more copies of a book than the fair has. */
+  const packAtLimit = useCallback((pack: ComboPack) => {
+    return pack.items.some((item) => usedInCart(item.bookSupplyId) + 1 > limitFor(item.bookSupplyId))
+  }, [usedInCart, limitFor])
+
+  const addPack = useCallback((pack: ComboPack) => {
+    if (packAtLimit(pack)) return
+    // The service refuses a typed combo price together with packs, so the typed price goes.
+    setCombo(''); setCustomComboAllocation(false)
+    setPacks((current) => current.some((entry) => entry.pack.id === pack.id)
+      ? current.map((entry) => entry.pack.id === pack.id ? { ...entry, quantity: entry.quantity + 1 } : entry)
+      : [...current, { pack, quantity: 1 }])
+  }, [packAtLimit])
+
+  const changePackQuantity = useCallback((packId: string, delta: number) => {
+    const entry = packs.find((item) => item.pack.id === packId)
+    if (!entry) return
+    if (delta > 0 && packAtLimit(entry.pack)) return
+    setPacks((current) => current.flatMap((item) => {
+      if (item.pack.id !== packId) return [item]
+      const quantity = item.quantity + delta
+      return quantity <= 0 ? [] : [{ ...item, quantity }]
+    }))
+  }, [packs, packAtLimit])
 
   const removeLine = useCallback((supplyId: string) => {
     setLines((current) => current.filter((line) => line.supply.id !== supplyId))
@@ -118,7 +155,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (beforeEdit) {
       setFairChoice(beforeEdit.fairId); setBillBookChoice(beforeEdit.billBook); setDate(beforeEdit.date); setBeforeEdit(undefined)
     }
-    setLines([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
+    setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
     setEditingBillId(undefined); setCorrectionReason(''); setOriginalQuantities({}); setCashReceived('')
   }, [beforeEdit, setFairChoice])
 
@@ -128,7 +165,23 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     const payments = (allPayments as Payment[]).filter((payment) => payment.billId === bill.id)
     const paymentCash = payments.filter((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash').reduce((sum, payment) => sum + payment.amountPaise, 0)
     const paymentOnline = payments.filter((payment) => payment.paymentMode === 'online' || payment.paymentMode === 'split-online').reduce((sum, payment) => sum + payment.amountPaise, 0)
-    const nextLines: DraftLine[] = oldLines.flatMap((line) => {
+    const onBill = packsOnBill(oldLines)
+    const records = new Map(((await repository.getAll('ComboPack')) as ComboPack[]).map((pack) => [pack.id, pack]))
+    const nextPacks: DraftPack[] = onBill.packs.map(({ comboPackId, quantity }) => {
+      const record = records.get(comboPackId)
+      if (record) return { pack: record, quantity }
+      // The pack record is gone: rebuild a stand-in from what the bill saved.
+      const packLines = oldLines.filter((line) => line.comboPackId === comboPackId)
+      return {
+        quantity,
+        pack: {
+          type: 'ComboPack' as const, id: comboPackId, name: packLines[0]?.comboPackName ?? 'Combo pack', pricePaise: packLines[0]?.comboPackPricePaise ?? 0,
+          active: false, updatedAt: bill.updatedAt,
+          items: packLines.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot })),
+        },
+      }
+    })
+    const nextLines: DraftLine[] = onBill.otherLines.flatMap((line) => {
       const supply = suppliesById.get(line.bookSupplyId)
       return supply ? [{
         supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise,
@@ -136,13 +189,16 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         bundleShareBps: line.bundleShareBpsSnapshot ?? 0,
       }] : []
     })
-    setOriginalQuantities(Object.fromEntries(oldLines.map((line) => [line.bookSupplyId, line.quantity])))
+    const originals: Record<string, number> = {}
+    for (const line of oldLines) originals[line.bookSupplyId] = (originals[line.bookSupplyId] ?? 0) + line.quantity
+    setOriginalQuantities(originals)
     if (!beforeEdit) setBeforeEdit({ fairId, billBook, date })
     setFairChoice(bill.fairId); setBillBookChoice(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
-    setLines(nextLines)
+    setLines(nextLines); setPacks(nextPacks)
     const regular = nextLines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-    setCombo(regular === bill.netSalePaise && !bill.bundleAllocationType ? '' : (bill.netSalePaise / 100).toFixed(2))
-    setCustomComboAllocation(bill.bundleAllocationType === 'custom')
+    const typedCombo = nextPacks.length === 0 && !(regular === bill.netSalePaise && !bill.bundleAllocationType)
+    setCombo(typedCombo ? (bill.netSalePaise / 100).toFixed(2) : '')
+    setCustomComboAllocation(typedCombo && bill.bundleAllocationType === 'custom')
     setPaymentMode(paymentCash && paymentOnline ? 'split' : paymentOnline ? 'online' : 'cash')
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
@@ -152,11 +208,11 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   return {
     billBook, setBillBook: setBillBookChoice, billNumber, setBillNumber, date, changeDate, changeFair,
-    lines, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
+    lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, onlineReference, setOnlineReference,
     cashReceived, setCashReceived, editingBillId, correctionReason, setCorrectionReason,
-    beforeEdit, gross, regularTotal, net, bundleShareTotalBps, receiptCount,
-    limitFor, addLine, changeQuantity, removeLine, reset, editBill,
+    beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
+    limitFor, packAtLimit, addLine, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
   }
 }
 
