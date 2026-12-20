@@ -144,4 +144,57 @@ describe('Books & prices', () => {
     const entry = await bookEntry('Test Book')
     expect((within(entry).getByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')
   })
+
+  it('can move a price line to another book', async () => {
+    await new BookService(repository).createBook({ title: 'Moon Comics', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
+    await openBooks()
+    const entry = await bookEntry('Test Book')
+    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    await pick(entry, 'Book', 'Moon Comics')
+    fireEvent.change(within(entry).getByLabelText('Reason for correction'), { target: { value: 'Entered on the wrong book' } })
+    fireEvent.click(within(entry).getByRole('button', { name: 'Save price' }))
+    expect(await screen.findByText('Price line updated.')).toBeTruthy()
+    await waitFor(async () => expect((await suppliesOf('Moon Comics')).map((supply) => supply.id)).toEqual([shop.supplyId]))
+  })
+
+  it('closes the editor of a line that is merged away', async () => {
+    const duplicate: Rec<'BookSupply'> = {
+      type: 'BookSupply', id: 'dup', bookId: shop.bookId, settlementPartnerId: shop.creatorId, mrpPaise: 24000, salePricePaise: 21600,
+      priceHistory: [{ effectiveDate: '2026-12-01', mrpPaise: 24000, salePricePaise: 21600 }], effectiveDate: '2026-12-01', active: true, updatedAt: '',
+    }
+    await repository.put(duplicate, duplicate.id)
+    await openBooks()
+    const entry = await bookEntry('Test Book')
+    const lines = within(entry).getAllByRole('button', { name: 'Edit price' })
+    fireEvent.click(lines[1])
+    expect(within(entry).getByLabelText('Reason for correction')).toBeTruthy()
+    fireEvent.click(within(entry).getAllByRole('button', { name: 'Merge the other Test Book · Creator One line into this one' })[0])
+    await screen.findByText('Price lines merged.')
+    await waitFor(() => expect(within(entry).queryByLabelText('Reason for correction')).toBeNull())
+  })
+
+  it('finds a book by the first letter of its supplier', async () => {
+    await openBooks()
+    await bookEntry('Test Book')
+    fireEvent.click(screen.getByRole('button', { name: 'C' }))
+    expect(await bookEntry('Test Book')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Publisher Book', level: 3 })).toBeNull()
+  })
+
+  it('clears the form when the book is saved but its price is not, so it is not added twice', async () => {
+    const service = BookService.prototype as unknown as { createSupply: (...args: unknown[]) => Promise<unknown> }
+    const original = service.createSupply
+    service.createSupply = () => Promise.reject(new Error('Disk full'))
+    try {
+      await openBooks()
+      const form = addForm()
+      fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Moon Comics' } })
+      await pick(form, 'Creator', 'Creator One')
+      fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '200' } })
+      fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+      expect(await screen.findByText('Moon Comics was saved, but its price was not: Disk full. Add the price from the book’s entry below.')).toBeTruthy()
+      expect((within(form).getByLabelText('Title') as HTMLInputElement).value).toBe('')
+    } finally { service.createSupply = original }
+  })
 })
+

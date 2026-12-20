@@ -6,7 +6,7 @@ import type { Supply } from './usePartnersData'
 export const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 
 export interface SupplyDraft {
-  settlementPartnerId: string; mrp: string; salePrice: string
+  bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
   effectiveDate: string; active: boolean; lowStockThreshold: string; correctionReason: string
 }
 
@@ -14,6 +14,7 @@ export function draftFor(supply: Supply): SupplyDraft {
   const today = todayLocal()
   const prices = supplyPriceAtDate(supply, today)
   return {
+    bookId: supply.bookId,
     settlementPartnerId: supply.settlementPartnerId,
     mrp: (prices.mrpPaise / 100).toFixed(2),
     salePrice: (prices.salePricePaise / 100).toFixed(2),

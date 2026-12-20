@@ -18,9 +18,11 @@ import { money, priceErrors, type SupplyDraft } from './priceDraft'
 type Messages = Pick<TabProps, 'refresh' | 'setMessage' | 'setError'>
 
 /** One supplier's price line for a book: its dated prices, status, edit panel, merge offer and delete. */
-export function PriceLine({ supply, book, partners, supplies, audits, editing, draft, onEdit, onCancel, onDraft, refresh, setMessage, setError }: Messages & {
-  supply: Supply; book: Book; partners: Partner[]; supplies: Supply[]; audits: TabProps['data']['audits']
+export function PriceLine({ supply, book, books, partners, supplies, audits, editing, draft, onEdit, onCancel, onDraft, onMerged, refresh, setMessage, setError }: Messages & {
+  supply: Supply; book: Book; books: Book[]; partners: Partner[]; supplies: Supply[]; audits: TabProps['data']['audits']
   editing: boolean; draft?: SupplyDraft; onEdit: () => void; onCancel: () => void; onDraft: (patch: Partial<SupplyDraft>) => void
+  /** Called with the id of the line merged away, so an editor open on it can close. */
+  onMerged: (mergedId: string) => void
 }) {
   const partner = partners.find((item) => item.id === supply.settlementPartnerId)
   const prices = supplyPriceAtDate(supply, todayLocal())
@@ -34,7 +36,7 @@ export function PriceLine({ supply, book, partners, supplies, audits, editing, d
     try {
       await new BookService(repository).updateSupply({
         supplyId: supply.id,
-        bookId: supply.bookId,
+        bookId: draft.bookId,
         settlementPartnerId: draft.settlementPartnerId,
         mrpPaise: Math.round(Number(draft.mrp) * 100),
         salePricePaise: Math.round(Number(draft.salePrice) * 100),
@@ -53,6 +55,7 @@ export function PriceLine({ supply, book, partners, supplies, audits, editing, d
     setError(''); setMessage('')
     try {
       await new BookService(repository).mergeSupplies(supply.id, other.id)
+      onMerged(other.id)
       setMessage('Price lines merged.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Price lines could not be merged') }
@@ -83,6 +86,7 @@ export function PriceLine({ supply, book, partners, supplies, audits, editing, d
     <EditHistory audits={audits} entityType="BookSupply" entityId={supply.id} />
     {editing && draft && <div className="supply-editor grid gap-4 rounded-lg border bg-card p-4">
       <FormGrid>
+        <Field label="Book"><select value={draft.bookId} onChange={(event) => onDraft({ bookId: event.target.value })}>{sortByName(books, (item) => item.title).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></Field>
         <Field label="Supplier (who is paid)"><select value={draft.settlementPartnerId} onChange={(event) => onDraft({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
         <Field label="MRP (₹)"><input type="number" min="0" step="0.01" value={draft.mrp} onChange={(event) => onDraft({ mrp: event.target.value })} /></Field>
         <Field label="Sale price (₹)"><input type="number" min="0" step="0.01" value={draft.salePrice} onChange={(event) => onDraft({ salePrice: event.target.value })} /></Field>

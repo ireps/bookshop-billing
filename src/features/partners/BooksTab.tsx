@@ -52,8 +52,13 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
   const creatorName = (book: Book) => partnerName(book.creatorPartnerId)
   const linesOf = (book: Book) => sortByName(supplies.filter((supply) => supply.bookId === book.id), (supply) => partnerName(supply.settlementPartnerId))
   const unpriced = books.filter((book) => !supplies.some((supply) => supply.bookId === book.id))
+  // The letter bar and search match the title, the creator or any supplier of the book.
+  const matches = (book: Book) => {
+    const suppliers = linesOf(book).map((supply) => partnerName(supply.settlementPartnerId))
+    return [book.title, creatorName(book), ...suppliers].some((name, index, names) => shown(name, ...names.filter((_, other) => other !== index)))
+  }
   const visibleBooks = sortByName(books, (book) => book.title)
-    .filter((book) => shown(book.title, creatorName(book), ...linesOf(book).map((supply) => partnerName(supply.settlementPartnerId))))
+    .filter(matches)
     .filter((book) => !onlyUnpriced || !supplies.some((supply) => supply.bookId === book.id) || book.id === addingPriceFor)
     // A line opened from the Creator catalogue stays visible whatever the filters.
     .concat(books.filter((book) => supplies.some((supply) => supply.id === editingSupplyId && supply.bookId === book.id)))
@@ -87,7 +92,16 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
       if (existing) await service.updateBook({ ...existing, ...values }, correctionReason)
       else {
         const book = await service.createBook(values)
-        if (checked?.values) await service.createSupply({ ...checked.values, bookId: book.id, active: true })
+        if (checked?.values) {
+          try { await service.createSupply({ ...checked.values, bookId: book.id, active: true }) } catch (caught) {
+            // The book exists now: clear the form so saving again does not add it twice.
+            reset({ ...EMPTY_BOOK, creatorPartnerId: values.creatorPartnerId })
+            setPrice({ ...emptyPrice(), settlementPartnerId: price.settlementPartnerId })
+            setError(`${book.title} was saved, but its price was not: ${caught instanceof Error ? caught.message : 'unknown error'}. Add the price from the book’s entry below.`)
+            await refresh()
+            return
+          }
+        }
       }
       // The creator and supplier stay selected after saving, ready for the next book.
       reset({ ...EMPTY_BOOK, creatorPartnerId: values.creatorPartnerId })
@@ -171,11 +185,12 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
               </RowMenu>
             </div>
           </div>
-          {lines.map((supply) => <PriceLine key={supply.id} supply={supply} book={book} partners={partners} supplies={supplies} audits={audits}
+          {lines.map((supply) => <PriceLine key={supply.id} supply={supply} book={book} books={books} partners={partners} supplies={supplies} audits={audits}
             editing={editingSupplyId === supply.id} draft={editingSupplyId === supply.id ? supplyDraft : undefined}
             onEdit={() => { setEditingSupplyId(supply.id); setEditedDraft(draftFor(supply)); setError('') }}
             onCancel={() => { setEditingSupplyId(''); setEditedDraft(undefined) }}
             onDraft={(patch) => setEditedDraft((draft) => ({ ...(draft ?? supplyDraft!), ...patch }))}
+            onMerged={(mergedId) => { if (editingSupplyId === mergedId) { setEditingSupplyId(''); setEditedDraft(undefined) } }}
             refresh={refresh} setMessage={setMessage} setError={setError} />)}
           {addingPriceFor === book.id && <AddPriceForm book={book} partners={partners} supplies={supplies} onDone={() => setAddingPriceFor('')}
             refresh={refresh} setMessage={setMessage} setError={setError} />}
