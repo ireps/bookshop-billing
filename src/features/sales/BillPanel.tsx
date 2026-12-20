@@ -28,6 +28,8 @@ interface Props {
   onAddBooks: () => void
   onEditLastBill: (bill: SalesBill) => void
   onRepeatLastBill: (bill: SalesBill) => void
+  /** Edits already made to the bill being edited, newest first. */
+  edits?: { id: string; createdAt: string; reason: string }[]
   /** Name of the fair the bill is for. */
   fairName: string
   /** Fields for the fair, bill book, number and date: tucked under "Change", as they rarely change between bills. */
@@ -37,7 +39,7 @@ interface Props {
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onAddBooks, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onAddBooks, onEditLastBill, onRepeatLastBill, fairName, details, edits = [] }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -80,6 +82,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           <Button variant="outline" disabled={saving || !fairId || !draft.billNumber} onClick={onPark}>Park bill</Button>
         </div>}
     </div>
+    {editingBillId && edits.length > 0 && <ul aria-label="Earlier edits" className="-mt-2 grid gap-0.5 text-xs text-muted-foreground">{edits.map((audit) => <li key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</li>)}</ul>}
     {/* Always in view: bills are often entered later, so the date and number must be easy to check and change. */}
     <div className="-mt-1">{details}</div>
 

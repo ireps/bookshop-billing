@@ -247,7 +247,7 @@ export default function Sales() {
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
             onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
           <ParkedBills parked={data.parked} onResume={resume} onDiscard={setDiscarding} resumeBlocked={hasItems || Boolean(draft.editingBillId)} openId={draft.parkedBillId} />
-          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
+          <RecentBills bills={data.fairBills} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(
@@ -256,7 +256,8 @@ export default function Sales() {
         )}>
           {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
           <BillPanel draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} partnersById={data.partnersById} fairId={fairId}
-            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onAddBooks={() => setBillOpen(false)} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
+            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onAddBooks={() => setBillOpen(false)}
+            edits={data.audits.filter((audit) => audit.entityId === draft.editingBillId && audit.operation === 'sales-bill-edited').sort((left, right) => right.createdAt.localeCompare(left.createdAt))} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
             fairName={activeFair?.name ?? ''} details={<SaleDetails
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
         onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate} locked={Boolean(draft.parkedBillId)}
