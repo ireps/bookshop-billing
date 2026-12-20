@@ -1,0 +1,69 @@
+import type { LocalRepository } from '../db/localRepository'
+import { toLocalRecord } from '../db/localRepository'
+import { supplyPriceAtDate } from '../domain/pricing'
+import { todayLocal } from '../domain/dates'
+import type { ComboPackItem, EntityEnvelope } from '../types/domain'
+
+export type ComboPack = Extract<EntityEnvelope, { type: 'ComboPack' }>
+type Supply = Extract<EntityEnvelope, { type: 'BookSupply' }>
+type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
+
+/** Checks a pack against its books' current MRPs. Throws a message for the screen. */
+export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal()) {
+  if (!pack.name.trim()) throw new Error('Pack name is required')
+  if (pack.items.length < 2) throw new Error('A combo pack needs at least two books')
+  if (new Set(pack.items.map((item) => item.bookSupplyId)).size !== pack.items.length) throw new Error('A book is in the pack twice')
+  let totalMrp = 0
+  for (const item of pack.items) {
+    const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
+    if (!supply) throw new Error('A book in the pack was not found')
+    totalMrp += supplyPriceAtDate(supply, date).mrpPaise
+    if (!Number.isInteger(item.packShareBps) || item.packShareBps < 0 || item.packShareBps > 10_000) throw new Error('Each book’s part of the pack price must be between 0% and 100%')
+    if (!Number.isInteger(item.storeShareBps) || item.storeShareBps < 0 || item.storeShareBps > 10_000) throw new Error('OnlyCartoons share must be between 0% and 100%')
+  }
+  if (pack.items.reduce((sum, item) => sum + item.packShareBps, 0) !== 10_000) throw new Error('The books’ parts of the pack price must add up to 100%')
+  if (!Number.isSafeInteger(pack.pricePaise) || pack.pricePaise <= 0) throw new Error('Pack price must be more than zero')
+  if (pack.pricePaise > totalMrp) throw new Error('Pack price cannot be more than the books’ total MRP')
+}
+
+/** Splits a bill's lines into the packs sold on it (for editing the bill) and its ordinary lines. */
+export function packsOnBill(lines: SalesLine[]) {
+  const packs = new Map<string, number>()
+  const otherLines: SalesLine[] = []
+  for (const line of lines) {
+    // Every book of a pack is on the bill once per pack sold, so any one of its lines gives the pack count.
+    if (line.comboPackId) packs.set(line.comboPackId, line.quantity)
+    else otherLines.push(line)
+  }
+  return { packs: [...packs].map(([comboPackId, quantity]) => ({ comboPackId, quantity })), otherLines }
+}
+
+/** Combo packs: books from any creators sold together for one price, each book with its own OnlyCartoons share. */
+export class ComboPackService {
+  private repository: LocalRepository
+  constructor(repository: LocalRepository) { this.repository = repository }
+
+  list() { return this.repository.getAll('ComboPack') as Promise<ComboPack[]> }
+
+  async create(input: { name: string; pricePaise: number; items: ComboPackItem[]; active: boolean }) {
+    validatePack(input, await this.supplies())
+    const pack: ComboPack = { type: 'ComboPack', id: crypto.randomUUID(), ...input, name: input.name.trim(), updatedAt: new Date().toISOString() }
+    await this.repository.put(pack, pack.id)
+    return pack
+  }
+
+  async update(pack: ComboPack, reason: string) {
+    if (!reason.trim()) throw new Error('A reason for editing the pack is required')
+    validatePack(pack, await this.supplies())
+    const previous = (await this.list()).find((item) => item.id === pack.id)
+    if (!previous) throw new Error('Combo pack not found')
+    const updated: ComboPack = { ...pack, name: pack.name.trim(), updatedAt: new Date().toISOString() }
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ComboPack', entityId: pack.id, operation: 'combopack-edited',
+      beforeSnapshot: previous, afterSnapshot: updated, reason: reason.trim(), createdAt: updated.updatedAt,
+    }
+    await this.repository.applyChanges([updated, audit].map((payload) => toLocalRecord(payload, payload.id)), [])
+  }
+
+  private supplies() { return this.repository.getAll('BookSupply') as Promise<Supply[]> }
+}

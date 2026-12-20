@@ -7,7 +7,7 @@ type Of<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
 /** What can be erased. StockCount is one posted stock-count line (its InventoryMovement id). */
 export type DeletableType =
   | 'SalesBill' | 'SalesReturn' | 'Expense' | 'PartnerSettlement' | 'DailyClosing' | 'InventoryReceipt' | 'StockCount' | 'FairClosing'
-  | 'Fair' | 'Partner' | 'Book' | 'BookSupply'
+  | 'Fair' | 'Partner' | 'Book' | 'BookSupply' | 'ComboPack'
 
 export interface DeletePlan {
   /** The record in words, for the confirmation, e.g. "Bill A · 11 (Fair A, 2026-12-19, ₹198.00)". */
@@ -25,7 +25,7 @@ interface Snapshot {
   bills: Of<'SalesBill'>[]; lines: Of<'SalesLine'>[]; payments: Of<'Payment'>[]; returns: Of<'SalesReturn'>[]
   receipts: Of<'InventoryReceipt'>[]; movements: Of<'InventoryMovement'>[]; ledger: Of<'PartnerLedgerEntry'>[]
   expenses: Of<'Expense'>[]; settlements: Of<'PartnerSettlement'>[]; closings: Of<'DailyClosing'>[]
-  fairCloses: Of<'FairClosing'>[]; counters: Of<'BillBookCounter'>[]; audits: Of<'AuditLog'>[]
+  fairCloses: Of<'FairClosing'>[]; counters: Of<'BillBookCounter'>[]; audits: Of<'AuditLog'>[]; packs: Of<'ComboPack'>[]
 }
 
 interface Erasure { plan: DeletePlan; deleteIds: string[]; updates: EntityEnvelope[] }
@@ -56,9 +56,9 @@ export class DeletionService {
   }
 
   /** Marks a partner, book or price line inactive, which hides it from Sales and Receive but keeps its history. */
-  async deactivate(type: 'Partner' | 'Book' | 'BookSupply', id: string): Promise<void> {
+  async deactivate(type: 'Partner' | 'Book' | 'BookSupply' | 'ComboPack', id: string): Promise<void> {
     await this.repository.transaction(async () => {
-      const record = (await this.repository.getAll(type)).find((item) => item.id === id) as Of<'Partner'> | Of<'Book'> | Of<'BookSupply'> | undefined
+      const record = (await this.repository.getAll(type)).find((item) => item.id === id) as Of<'Partner'> | Of<'Book'> | Of<'BookSupply'> | Of<'ComboPack'> | undefined
       if (!record) throw new Error('Record not found')
       this.repository.requireTransaction()
       await this.repository.applyChanges([toLocalRecord({ ...record, active: false, updatedAt: new Date().toISOString() }, id)], [])
@@ -72,9 +72,9 @@ export class DeletionService {
     return Promise.all([
       get('Fair'), get('Partner'), get('Book'), get('BookSupply'), get('SalesBill'), get('SalesLine'), get('Payment'), get('SalesReturn'),
       get('InventoryReceipt'), get('InventoryMovement'), get('PartnerLedgerEntry'), get('Expense'), get('PartnerSettlement'),
-      get('DailyClosing'), get('FairClosing'), get('BillBookCounter'), get('AuditLog'),
-    ]).then(([fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits]) => ({
-      fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits,
+      get('DailyClosing'), get('FairClosing'), get('BillBookCounter'), get('AuditLog'), get('ComboPack'),
+    ]).then(([fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits, packs]) => ({
+      packs, fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits,
     }))
   }
 }
@@ -284,8 +284,19 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
       const supply = data.supplies.find((entry) => entry.id === id)
       if (!supply) return missing()
       const used = data.movements.some((entry) => entry.bookSupplyId === id) || data.lines.some((entry) => entry.bookSupplyId === id)
+      const inPacks = data.packs.filter((pack) => pack.items.some((item) => item.bookSupplyId === id)).map((pack) => pack.name)
       return result(`Price line ${supplyTitle(id)}`, [], [id, ...auditsOf(new Set([id]))], {
-        blocked: used ? `${supplyTitle(id)} has stock or sales. Mark the price line Inactive instead.` : undefined,
+        blocked: used ? `${supplyTitle(id)} has stock or sales. Mark the price line Inactive instead.`
+          : inPacks.length ? `${supplyTitle(id)} is in the combo pack ${inPacks.join(', ')}. Take it out of the pack first.` : undefined,
+        canDeactivate: true,
+      })
+    }
+    case 'ComboPack': {
+      const pack = data.packs.find((entry) => entry.id === id)
+      if (!pack) return missing()
+      const sold = data.lines.some((entry) => entry.comboPackId === id)
+      return result(`Combo pack ${pack.name}`, [], [id, ...auditsOf(new Set([id]))], {
+        blocked: sold ? `${pack.name} has been sold, so past bills need it. Mark the pack Inactive instead.` : undefined,
         canDeactivate: true,
       })
     }
