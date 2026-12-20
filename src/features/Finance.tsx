@@ -1,3 +1,5 @@
+import { defaultFair, rememberFair } from '../domain/currentFair'
+import type { EntityEnvelope } from '../types/domain'
 import { useCallback, useEffect, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { SettingsService } from '../services/settings'
@@ -17,6 +19,8 @@ import SettlementsTab from './finance/SettlementsTab'
 import FairCloseTab from './finance/FairCloseTab'
 import BackupTab from './finance/BackupTab'
 
+type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
+
 type Tab = 'summary' | 'partners' | 'expenses' | 'settlements' | 'reports' | 'close' | 'backup'
 const TABS: readonly (readonly [Tab, string])[] = [['summary', 'Money'], ['partners', 'Partner balances'], ['expenses', 'Expenses'], ['settlements', 'Settlements'], ['reports', 'Reports'], ['close', 'Fair close'], ['backup', 'Backup']]
 
@@ -30,7 +34,16 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     return () => { cancelled = true }
   }, [])
   const [tab, setTab] = useState<Tab>('summary')
-  const [fairId, setFairId] = useState('')
+  // Opens on the remembered or newest open fair; "All fairs" is the empty choice.
+  const [fairChoice, setFairChoice] = useState<string>()
+  const [fairList, setFairList] = useState<Fair[]>()
+  useEffect(() => {
+    let cancelled = false
+    void repository.getAll('Fair').then((fairs) => { if (!cancelled) setFairList(fairs as Fair[]) })
+    return () => { cancelled = true }
+  }, [])
+  const fairId = fairChoice ?? (fairList ? defaultFair(fairList) : '')
+  const setFairId = useCallback((next: string) => { rememberFair(next); setFairChoice(next) }, [])
   const data = useFinanceData(fairId)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

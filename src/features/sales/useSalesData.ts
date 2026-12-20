@@ -1,3 +1,4 @@
+import { defaultFair } from '../../domain/currentFair'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { InventoryService } from '../../services/transactions'
@@ -38,7 +39,8 @@ export function useSalesData(fairChoice: string | undefined) {
   const [base, setBase] = useState<BaseData>(emptyBase)
   const [fairData, setFairData] = useState<FairData>(emptyFair)
 
-  const fairId = fairChoice ?? base.fairs.find((fair) => fair.status === 'active')?.id ?? ''
+  // The picked fair if it exists, else the remembered or newest open fair.
+  const fairId = fairChoice && base.fairs.some((fair) => fair.id === fairChoice) ? fairChoice : defaultFair(base.fairs)
   // reload() can be called from a handler that closed over an older fair, so it reads the fair shown now.
   const fairIdRef = useRef(fairId)
   useEffect(() => { fairIdRef.current = fairId }, [fairId])

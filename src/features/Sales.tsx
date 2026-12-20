@@ -1,3 +1,4 @@
+import { rememberFair, rememberedFair } from '../domain/currentFair'
 import { useCallback, useRef, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
@@ -17,7 +18,9 @@ import { useSaleDraft } from './sales/useSaleDraft'
 import { useSalesData } from './sales/useSalesData'
 
 export default function Sales() {
-  const [fairChoice, setFairChoice] = useState<string>()
+  const [fairChoice, setFairChoiceState] = useState<string | undefined>(() => rememberedFair() || undefined)
+  // A fair picked here is remembered for the next visit and for the other screens.
+  const setFairChoice = useCallback((fairId: string) => { rememberFair(fairId); setFairChoiceState(fairId) }, [])
   const data = useSalesData(fairChoice)
   const { fairId, activeFair, billBooks } = data
   const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById, comboPacks: data.packs })

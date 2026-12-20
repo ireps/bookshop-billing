@@ -1,3 +1,4 @@
+import { defaultFair, rememberFair } from '../domain/currentFair'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { repository } from '../db/localRepository'
 import { InventoryService } from '../services/transactions'
@@ -71,9 +72,11 @@ const EMPTY: InventoryData = {
 export default function Inventory() {
   const tab = useAppStore((state) => state.inventoryTab)
   const setTab = useAppStore((state) => state.openInventory)
-  const [fairId, setFairId] = useState('')
+  const [fairChoice, setFairId] = useState<string>()
   const [data, setData] = useState<InventoryData>(EMPTY)
   const { fairs, partners, books, supplies, receipts, movements, audits, stock, creators, publishers, activeBookIds, activeSupplyIds } = data
+  // Opens on the remembered or newest open fair until another is picked.
+  const fairId = fairChoice ?? defaultFair(fairs)
   const [date, setDate] = useState(todayLocal)
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({})
   const [counts, setCounts] = useState<Record<string, string>>({})
@@ -142,7 +145,7 @@ export default function Inventory() {
 
   function chooseFair(nextFairId: string) {
     // Typed quantities and counts belong to the fair they were entered for.
-    setFairId(nextFairId); setReceiveQuantities({}); setCounts({})
+    rememberFair(nextFairId); setFairId(nextFairId); setReceiveQuantities({}); setCounts({})
   }
 
   function startReceiptEdit(receipt: InventoryReceipt) {
