@@ -12,6 +12,8 @@ describe('Form value helpers', () => {
     expect(rupeesToPaise('12.5')).toBe(1250)
     expect(rupeesToPaise(' 199.99 ')).toBe(19999)
     expect(rupeesToPaise('0.1')).toBe(10)
+    expect(rupeesToPaise('.5')).toBe(50)
+    expect(rupeesToPaise('.')).toBeUndefined()
     expect(rupeesToPaise('12.345')).toBeUndefined()
     expect(rupeesToPaise('-1')).toBeUndefined()
     expect(rupeesToPaise('')).toBeUndefined()
@@ -106,8 +108,12 @@ describe('Money forms', () => {
   it('validates the daily cash check, allowing zero cash', () => {
     expect(cashCheckFormSchema.parse({ businessDate: '2026-12-01', openingFloat: '0', physicalCash: '180' }))
       .toEqual({ businessDate: '2026-12-01', openingFloatPaise: 0, physicalClosingCashPaise: 18000 })
-    expect(errors(cashCheckFormSchema.safeParse({ businessDate: '2026-12-01', openingFloat: '', physicalCash: '-5' })))
+    expect(errors(cashCheckFormSchema.safeParse({ businessDate: '2026-12-01', openingFloat: '-1', physicalCash: '-5' })))
       .toEqual({ openingFloat: 'Enter an amount in rupees (0 or more)', physicalCash: 'Enter an amount in rupees (0 or more)' })
+    // A blank opening float means no float, as before; the counted cash must always be entered.
+    expect(cashCheckFormSchema.parse({ businessDate: '2026-12-01', openingFloat: ' ', physicalCash: '180' }).openingFloatPaise).toBe(0)
+    expect(errors(cashCheckFormSchema.safeParse({ businessDate: '2026-12-01', openingFloat: '', physicalCash: '' })))
+      .toEqual({ physicalCash: 'Enter an amount in rupees (0 or more)' })
   })
 })
 
