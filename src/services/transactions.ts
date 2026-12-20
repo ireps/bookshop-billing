@@ -268,7 +268,8 @@ export interface SaleInput {
   fairId: string; billBookCode: string; billNumber: string; businessDate: string;
   lines: SaleLineInput[]; comboPricePaise?: number;
   /** Combo packs on the bill; each adds one copy of every book in the pack per pack sold. */
-  packs?: { comboPackId: string; quantity: number }[]; paymentMode: 'cash' | 'online' | 'split';
+  /** pricePaise sells one pack at another price on this bill (the saved pack keeps its price). */
+  packs?: { comboPackId: string; quantity: number; pricePaise?: number }[]; paymentMode: 'cash' | 'online' | 'split';
   cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
   /** The parked bill this sale finishes; it is removed in the same transaction. */
   parkedBillId?: string;
@@ -325,7 +326,7 @@ export class SalesService {
     const packs = input.packs ?? []
     return this.repository.getAll('ComboPack').then((all) => {
     const definitions = all as Extract<EntityEnvelope, { type: 'ComboPack' }>[]
-    return packs.flatMap(({ comboPackId, quantity }) => {
+    return packs.flatMap(({ comboPackId, quantity, pricePaise }) => {
       if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Pack quantity must be a positive whole number')
       const sold = oldLines.filter((line) => line.comboPackId === comboPackId)
       const pack = definitions.find((item) => item.id === comboPackId)
@@ -339,6 +340,15 @@ export class SalesService {
         const inactive = inactiveBooksInPack(pack, supplies, books)
         if (inactive.length) throw new Error(inactivePackMessage(pack.name, inactive))
         terms = pack
+      }
+      if (pricePaise !== undefined) {
+        if (!Number.isSafeInteger(pricePaise) || pricePaise < 0) throw new Error(`Enter a valid price for ${terms.name}`)
+        const mrp = terms.items.reduce((sum, item) => {
+          const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
+          return sum + (supply ? supplyPriceAtDate(supply, input.businessDate).mrpPaise : 0)
+        }, 0)
+        if (pricePaise > mrp) throw new Error(`${terms.name} can’t be sold for more than its books’ MRP (₹${(mrp / 100).toFixed(2)})`)
+        terms = { ...terms, pricePaise }
       }
       const parts = largestRemainderAllocation(terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)
       return terms.items.map((item, index) => {

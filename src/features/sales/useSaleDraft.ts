@@ -5,6 +5,7 @@ import { SalesService } from '../../services/transactions'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
 import { packsOnBill } from '../../services/comboPacks'
+import { packUnitPrice } from './types'
 import type { BookSupply, ComboPack, DraftLine, DraftPack, ParkedBill, Payment, PaymentMode, SalesBill, SalesLine } from './types'
 import type { ParkedDraft } from '../../types/domain'
 
@@ -55,7 +56,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     }),
     keptPacks: saved.packs.flatMap((entry): DraftPack[] => {
       const pack = comboPacks.find((item) => item.id === entry.packId)
-      return pack?.active ? [{ pack, quantity: entry.quantity }] : []
+      return pack?.active ? [{ pack, quantity: entry.quantity, ...(entry.pricePaise !== undefined && entry.pricePaise !== pack.pricePaise ? { pricePaise: entry.pricePaise } : {}) }] : []
     }),
   }), [suppliesById, comboPacks])
 
@@ -95,7 +96,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const packBooks = packs.reduce((sum, { pack, quantity }) => sum + pack.items.length * quantity, 0)
   const packsMrp = packs.reduce((sum, { pack, quantity }) => sum + quantity * pack.items.reduce(
     (inner, item) => { const supply = suppliesById.get(item.bookSupplyId); return inner + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0), 0)
-  const packsTotal = packs.reduce((sum, { pack, quantity }) => sum + pack.pricePaise * quantity, 0)
+  const packsTotal = packs.reduce((sum, entry) => sum + packUnitPrice(entry) * entry.quantity, 0)
   const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0) + packsMrp
   const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
   const net = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
@@ -264,6 +265,34 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     }))
   }, [date])
 
+  /** MRP of one pack's books on the sale date: a pack can't be sold for more. */
+  const packMrp = useCallback((entry: DraftPack) => entry.pack.items.reduce((sum, item) => {
+    const supply = suppliesById.get(item.bookSupplyId)
+    return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0)
+  }, 0), [suppliesById, date])
+
+  /** Sets this bill's price for one pack (in rupees, as typed). The saved pack keeps its own price. */
+  const setPackPrice = useCallback((packId: string, text: string) => {
+    setPacks((current) => current.map((entry) => {
+      if (entry.pack.id !== packId) return entry
+      if (!validPrice(text)) return { ...entry, priceText: text }
+      const pricePaise = Math.round(Number(text) * 100)
+      return pricePaise === entry.pack.pricePaise ? { pack: entry.pack, quantity: entry.quantity, priceText: text } : { ...entry, pricePaise, priceText: text }
+    }))
+  }, [])
+  const finishPackPrice = useCallback((packId: string) => {
+    setPacks((current) => current.map((entry) => entry.pack.id === packId && entry.priceText !== undefined && validPrice(entry.priceText) ? { ...entry, priceText: undefined } : entry))
+  }, [])
+  const resetPackPrice = useCallback((packId: string) => {
+    setPacks((current) => current.map((entry) => entry.pack.id === packId ? { pack: entry.pack, quantity: entry.quantity } : entry))
+  }, [])
+  const packPriceProblem = useCallback((entry: DraftPack) => {
+    if (entry.priceText !== undefined && !validPrice(entry.priceText)) return 'Enter the price in rupees'
+    const mrp = packMrp(entry)
+    if (packUnitPrice(entry) > mrp) return `Price can’t be more than the books’ MRP (₹${(mrp / 100).toFixed(2)})`
+    return ''
+  }, [packMrp])
+
   /** Tidies the price box once the cashier leaves it (a valid price is then shown as rupees and paise). */
   const finishLinePrice = useCallback((supplyId: string) => {
     setLines((current) => current.map((line) => line.supply.id === supplyId && line.priceText !== undefined && validPrice(line.priceText) ? { ...line, priceText: undefined } : line))
@@ -356,7 +385,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const toParkedDraft = useCallback((): ParkedDraft => ({
     combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
     lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice) })),
-    packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity })),
+    packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity, ...(entry.pricePaise !== undefined ? { pricePaise: entry.pricePaise } : {}) })),
   }), [combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived, lines, packs])
 
   // Keep the new bill in the browser on every change; forget it once the cart is empty (saved, cleared or reset).
@@ -372,6 +401,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
+    setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem,
     cashReceived, setCashReceived, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addCopies, repeatBill, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,

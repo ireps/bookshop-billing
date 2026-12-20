@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
 import { Input } from '../../components/ui/input'
 import { cn } from '../../lib/utils'
-import { money, type Book, type BookSupply, type Partner, type SalesBill } from './types'
+import { money, packUnitPrice, type Book, type BookSupply, type Partner, type SalesBill } from './types'
 import type { SaleDraft } from './useSaleDraft'
 
 interface Props {
@@ -48,7 +48,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
   const problem = empty ? ''
     : !fairId ? 'Choose a fair.'
     : !draft.billNumber ? 'Enter the bill number.'
-    : lines.some((line) => draft.linePriceProblem(line)) ? 'Fix the price marked in red.'
+    : lines.some((line) => draft.linePriceProblem(line)) || packs.some((entry) => draft.packPriceProblem(entry)) ? 'Fix the price marked in red.'
     : !Number.isSafeInteger(net) || net < 0 ? 'The total is not a valid amount.'
     : combo !== '' && net > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
     : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
@@ -95,18 +95,30 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     {empty && <p className="text-sm text-muted-foreground">Tap a book to add it to the bill.</p>}
 
     {!empty && <ul className="grid divide-y">
-      {packs.map(({ pack, quantity }) => <li className="grid gap-1 py-2 first:pt-0" key={pack.id}>
+      {packs.map((entry) => { const { pack, quantity } = entry
+        const unit = packUnitPrice(entry)
+        const packProblem = draft.packPriceProblem(entry)
+        return <li className="grid gap-1.5 py-2 first:pt-0" key={pack.id}>
         <div className="flex items-start justify-between gap-2">
           <div className="grid min-w-0"><strong className="font-medium">{pack.name}</strong><small className="text-xs text-muted-foreground">{pack.items.map((item) => title(suppliesById.get(item.bookSupplyId)?.bookId ?? '')).join(', ')}</small></div>
-          <span className="font-medium tabular-nums">{money(quantity * pack.pricePaise)}</span>
+          <span className="font-medium tabular-nums">{money(quantity * unit)}</span>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="icon" aria-label={`Fewer ${pack.name}`} onClick={() => draft.changePackQuantity(pack.id, -1)}>−</Button>
           <output aria-label={`Copies of ${pack.name}`} className="min-w-6 text-center font-medium tabular-nums">{quantity}</output>
           <Button variant="outline" size="icon" aria-label={`More ${pack.name}`} disabled={draft.packAtLimit(pack)} onClick={() => draft.changePackQuantity(pack.id, 1)}>+</Button>
-          <span className="text-sm text-muted-foreground tabular-nums">× {money(pack.pricePaise)}</span>
+          <span className="text-sm text-muted-foreground">×</span>
+          <span className="relative">
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-2.5 grid place-items-center text-sm text-muted-foreground">₹</span>
+            <Input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Price of ${pack.name} (₹ each)`} aria-invalid={Boolean(packProblem)}
+              className={cn('h-11 w-28 pl-6 text-right tabular-nums', entry.pricePaise !== undefined && 'border-primary')}
+              value={entry.priceText ?? rupees(unit)}
+              onChange={(event) => draft.setPackPrice(pack.id, event.target.value)} onBlur={() => draft.finishPackPrice(pack.id)} />
+          </span>
         </div>
-      </li>)}
+        {entry.pricePaise !== undefined && !packProblem && <p className="flex items-center gap-2 text-xs text-muted-foreground">Pack price {money(pack.pricePaise)}<Button variant="outline" className="h-10" onClick={() => draft.resetPackPrice(pack.id)}>Use pack price</Button></p>}
+        {packProblem && <p className="text-xs text-destructive">{packProblem}</p>}
+      </li> })}
       {sortByName(lines, (line) => title(line.supply.bookId)).map((line) => {
         const bookTitle = title(line.supply.bookId)
         const problemText = draft.linePriceProblem(line)

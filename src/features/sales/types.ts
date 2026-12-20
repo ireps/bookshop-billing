@@ -27,7 +27,14 @@ export interface DraftLine {
 export interface DraftPack {
   pack: ComboPack
   quantity: number
+  /** This bill's price for one pack, when it differs from the pack's own price. */
+  pricePaise?: number
+  /** The price box's text while it is being typed. */
+  priceText?: string
 }
+
+/** One pack's price on this bill. */
+export const packUnitPrice = (entry: DraftPack) => entry.pricePaise ?? entry.pack.pricePaise
 
 export type PaymentMode = 'cash' | 'online' | 'split'
 

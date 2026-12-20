@@ -8,7 +8,7 @@ export interface ComboPackItem { bookSupplyId: string; packShareBps: number; sto
 /** The unsaved contents of a parked bill: books, packs and payment as typed at the till. */
 export interface ParkedDraft {
   lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number; customPrice?: boolean }[]
-  packs: { packId: string; quantity: number }[]
+  packs: { packId: string; quantity: number; pricePaise?: number }[]
   combo: string
   customComboAllocation: boolean
   paymentMode: 'cash' | 'online' | 'split'

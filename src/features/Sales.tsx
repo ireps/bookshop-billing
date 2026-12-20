@@ -87,7 +87,7 @@ export default function Sales() {
       const { combo, customComboAllocation, paymentMode, editingBillId } = draft
       const bill = await new SalesService(repository).saveSale({
         fairId, billBookCode: draft.billBook, billNumber: draft.billNumber, businessDate: draft.date,
-        packs: draft.packs.map(({ pack, quantity }) => ({ comboPackId: pack.id, quantity })),
+        packs: draft.packs.map(({ pack, quantity, pricePaise }) => ({ comboPackId: pack.id, quantity, ...(pricePaise !== undefined ? { pricePaise } : {}) })),
         lines: draft.lines.map((line) => ({
           bookSupplyId: line.supply.id,
           quantity: line.quantity,
