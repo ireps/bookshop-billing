@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 183 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 188 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.

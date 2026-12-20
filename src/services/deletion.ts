@@ -91,6 +91,12 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
     const fair = data.fairs.find((item) => item.id === fairId)
     return fair?.status === 'closed' ? `${fair.name} is closed. Erase its fair close first (Finance → Fair close), or set it back to Active.` : undefined
   }
+  /** The first closed fair among these, as a reason to refuse. */
+  const closedAny = (fairIds: string[]) => [...new Set(fairIds)].map(closedFair).find(Boolean)
+  /** A saved daily cash check already counts the cash of this day, so erasing would leave it wrong. */
+  const cashChecked = (fairId: string, businessDate: string) => data.closings.some((entry) => entry.fairId === fairId && entry.businessDate === businessDate)
+    ? `The daily cash check for ${fairName(fairId)} on ${businessDate} already counts this. Delete that cash check first (Finance → Settlements), then this, then do the cash check again.`
+    : undefined
   const auditsOf = (ids: Set<string>) => data.audits.filter((audit) => ids.has(audit.entityId)).map((audit) => audit.id)
   const movementsFrom = (sourceIds: Set<string>) => data.movements.filter((movement) => sourceIds.has(movement.sourceId))
   const ledgerFrom = (sourceIds: Set<string>) => data.ledger.filter((entry) => sourceIds.has(entry.sourceId))
@@ -134,7 +140,12 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
           ...(returns.length ? [count(returns.length, 'return', 'returns')] : []),
           'its stock movements (the books go back into stock)', 'its partner earnings'],
         [...ids, ...movements.map((item) => item.id), ...ledger.map((item) => item.id), ...auditsOf(new Set(ids))],
-        { blocked: closedFair(bill.fairId) ?? stockProblem(movements) },
+        {
+          blocked: closedAny([bill.fairId, ...returns.map((item) => item.fairId), ...movements.map((item) => item.fairId)])
+            ?? (payments.some((item) => item.paymentMode === 'cash' || item.paymentMode === 'split-cash') ? cashChecked(bill.fairId, bill.businessDate) : undefined)
+            ?? returns.filter((item) => item.refundMode === 'cash').map((item) => cashChecked(item.fairId, item.businessDate)).find(Boolean)
+            ?? stockProblem(movements),
+        },
       )
     }
     case 'SalesReturn': {
@@ -147,7 +158,11 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         `Return from bill ${bill ? `${bill.billBookCode} · ${bill.billNumber}` : '(unknown)'} (${item.businessDate}, refund ${money(item.refundPaise)})`,
         ['its stock movements (the books leave stock again)', 'its partner earnings reversal'],
         [id, ...movements.map((entry) => entry.id), ...ledger.map((entry) => entry.id), ...auditsOf(new Set([id]))],
-        { blocked: closedFair(item.fairId) ?? stockProblem(movements) },
+        {
+          blocked: closedAny([item.fairId, ...movements.map((entry) => entry.fairId)])
+            ?? (item.refundMode === 'cash' ? cashChecked(item.fairId, item.businessDate) : undefined)
+            ?? stockProblem(movements),
+        },
       )
     }
     case 'Expense': {
@@ -158,6 +173,7 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         `Expense ${expense.category || expense.reason} (${fairName(expense.fairId)}, ${expense.businessDate}, ${money(expense.amountPaise)})`,
         ledger.length ? [`the charge to ${partnerName(expense.partnerId)}`] : [],
         [id, ...ledger.map((entry) => entry.id), ...auditsOf(new Set([id]))],
+        { blocked: expense.paymentMode === 'cash' ? cashChecked(expense.fairId, expense.businessDate) : undefined },
       )
     }
     case 'PartnerSettlement': {
@@ -168,6 +184,7 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         `Settlement ${settlement.direction === 'paid-to-partner' ? 'paid to' : 'received from'} ${partnerName(settlement.partnerId)} (${settlement.businessDate}, ${money(settlement.amountPaise)})`,
         ['its entry in the partner balance'],
         [id, ...ledger.map((entry) => entry.id), ...auditsOf(new Set([id]))],
+        { blocked: settlement.paymentMode === 'cash' ? cashChecked(settlement.fairId, settlement.businessDate) : undefined },
       )
     }
     case 'DailyClosing': {
@@ -184,7 +201,7 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         `Stock receipt from ${partnerName(receipt.partnerId)} (${fairName(receipt.fairId)}, ${receipt.businessDate}, ${count(copies, 'copy', 'copies')})`,
         ['the received copies (they leave stock)'],
         [id, ...movements.map((entry) => entry.id), ...auditsOf(new Set([id]))],
-        { blocked: closedFair(receipt.fairId) ?? stockProblem(movements) },
+        { blocked: closedAny([receipt.fairId, ...movements.map((entry) => entry.fairId)]) ?? stockProblem(movements) },
       )
     }
     case 'StockCount': {
@@ -201,11 +218,14 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
     case 'FairClosing': {
       const close = data.fairCloses.find((entry) => entry.id === id)
       if (!close) return missing()
-      const movements = movementsFrom(new Set([id]))
       const fair = data.fairs.find((entry) => entry.id === close.fairId)
       const nextFairClosed = close.nextFairId ? closedFair(close.nextFairId) : undefined
       // The fair opens again unless another close of it remains.
       const otherClose = data.fairCloses.some((entry) => entry.id !== id && entry.fairId === close.fairId && entry.status === 'closed')
+      // Older closes stored their stock moves under the fair's id; those belong to this close when it is the fair's only one.
+      const onlyClose = !data.fairCloses.some((entry) => entry.id !== id && entry.fairId === close.fairId)
+      const movements = data.movements.filter((movement) => movement.sourceId === id
+        || (onlyClose && movement.sourceType === 'FairClose' && movement.sourceId === close.fairId))
       const updates = fair && !otherClose ? [{ ...fair, status: 'active' as const, updatedAt: new Date().toISOString() }] : []
       return result(
         `Fair close of ${fairName(close.fairId)} (${close.businessDate})`,

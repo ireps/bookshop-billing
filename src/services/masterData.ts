@@ -118,11 +118,16 @@ export class BookService {
   async createSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }) {
     const salePricePaise = input.salePricePaise ?? Math.floor(input.mrpPaise * 0.9)
     this.validateSupplyPrices(input.mrpPaise, salePricePaise, input.effectiveDate)
+    return this.repository.transaction(() => this.writeSupply(input, salePricePaise))
+  }
+  private async writeSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }, salePricePaise: number) {
     const supplies = await this.repository.getAll('BookSupply') as Supply[]
     const existing = supplies.find((item) => item.bookId === input.bookId && item.settlementPartnerId === input.settlementPartnerId)
+    this.repository.requireTransaction()
     if (existing) {
-      const updated = withPrice(existing, { effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise })
-      await this.repository.put(updated, updated.id)
+      // A new price means the book is being sold again, so the line is active again.
+      const updated = { ...withPrice(existing, { effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }), active: true, updatedAt: new Date().toISOString() }
+      await this.repository.applyChanges([toLocalRecord(updated, updated.id)], [])
       return updated
     }
     const { storeShareBps: _ignored, ...fields } = input
@@ -135,7 +140,7 @@ export class BookService {
       salePricePaise,
       priceHistory: [{ effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }],
     }
-    await this.repository.put(supply, supply.id)
+    await this.repository.applyChanges([toLocalRecord(supply, supply.id)], [])
     return supply
   }
   async updateSupply(input: {
@@ -191,11 +196,12 @@ export class BookService {
   async mergeSupplies(keepId: string, mergeId: string) {
     if (keepId === mergeId) throw new Error('Choose two different price lines')
     return this.repository.transaction(async () => {
-      const [supplies, movements, lines, returns] = await Promise.all([
+      const [supplies, movements, lines, returns, audits] = await Promise.all([
         this.repository.getAll('BookSupply') as Promise<Supply[]>,
         this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
         this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
         this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
+        this.repository.getAll('AuditLog') as Promise<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>,
       ])
       const keep = supplies.find((item) => item.id === keepId)
       const merge = supplies.find((item) => item.id === mergeId)
@@ -207,6 +213,7 @@ export class BookService {
       const keptDates = new Set(historyOf(keep).map((price) => price.effectiveDate))
       for (const price of historyOf(merge)) if (!keptDates.has(price.effectiveDate)) merged = withPrice(merged, price)
       merged = { ...merged, active: keep.active || merge.active, updatedAt: new Date().toISOString() }
+      if (merged.lowStockThreshold === undefined && merge.lowStockThreshold !== undefined) merged.lowStockThreshold = merge.lowStockThreshold
       const changed: EntityEnvelope[] = [
         merged,
         ...movements.filter((item) => item.bookSupplyId === mergeId).map((item) => ({ ...item, bookSupplyId: keepId })),
@@ -215,7 +222,8 @@ export class BookService {
           .map((item) => ({ ...item, lines: item.lines.map((line) => line.bookSupplyId === mergeId ? { ...line, bookSupplyId: keepId } : line) })),
       ]
       this.repository.requireTransaction()
-      await this.repository.applyChanges(changed.map((payload) => toLocalRecord(payload, payload.id)), [mergeId])
+      const mergedAudits = audits.filter((audit) => audit.entityId === mergeId).map((audit) => audit.id)
+      await this.repository.applyChanges(changed.map((payload) => toLocalRecord(payload, payload.id)), [mergeId, ...mergedAudits])
     })
   }
   async list() {
