@@ -8,6 +8,9 @@ import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
 import DeleteButton from '../../components/DeleteButton'
 import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { cn } from '../../lib/utils'
+import { X } from 'lucide-react'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
 import { StatusBadge } from '../../components/ui/badge'
 import type { Supply, TabProps } from './usePartnersData'
@@ -102,21 +105,48 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
         <FormGrid>
           <Field label="Pack name"><input value={name} onChange={(event) => setName(event.target.value)} /></Field>
           <Field label="Pack price in rupees"><input type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} /></Field>
-          {editing && <Field label="Active"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /></Field>}
           {editing && <Field label="Reason for change"><input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>}
+          {editing && <label className="flex items-center gap-3 self-end pb-3 text-sm font-medium">
+            <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={active} onChange={(event) => setActive(event.target.checked)} />
+            Active (shown in Sales)
+          </label>}
         </FormGrid>
-        <div className="grid gap-3">
+
+        <div className="grid gap-2">
+          <h3 className="text-sm font-semibold">Books in the pack</h3>
+          {items.length === 0 && <p className="text-sm text-muted-foreground">Add at least two books. Each book gets a share of the pack price, and OnlyCartoons keeps its share of that.</p>}
+          {items.length > 0 && <div className="hidden grid-cols-[minmax(0,1fr)_8rem_8rem_minmax(0,14rem)_2.75rem] gap-3 px-3 text-xs font-medium text-muted-foreground sm:grid">
+            <span>Book</span><span>Share of pack price</span><span>OnlyCartoons share</span><span>Works out to</span><span className="sr-only">Remove</span>
+          </div>}
           {items.map((item) => {
             const supply = supplyOf(item.bookSupplyId)
             const title = titleOf(supply)
-            return <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" key={item.bookSupplyId}>
-              <div className="grid gap-1">
+            const part = Math.round(pricePaise * (Number(item.part) || 0) / 100)
+            const store = Math.round(part * (Number(item.share) || 0) / 100)
+            return <div className="relative grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_minmax(0,14rem)_2.75rem] sm:items-center" key={item.bookSupplyId}>
+              <div className="min-w-0 pr-10 sm:pr-0">
                 <p className="font-medium">{title}</p>
                 <p className="text-sm text-muted-foreground tabular-nums">{supplierOf(supply)} · MRP {money(mrpOf(item.bookSupplyId))}</p>
               </div>
-              <Field label={`${title} part of pack price (%)`}><input type="number" min="0" max="100" step="1" value={item.part} onChange={(event) => { setPartsTyped(true); patchItem(item.bookSupplyId, { part: event.target.value }) }} /></Field>
-              <Field label={`${title} OnlyCartoons share (%)`}><input type="number" min="0" max="100" step="0.01" value={item.share} onChange={(event) => patchItem(item.bookSupplyId, { share: event.target.value })} /></Field>
-              <Button variant="outline" aria-label={`Remove ${title}`} onClick={() => setItems((list) => { const next = list.filter((entry) => entry.bookSupplyId !== item.bookSupplyId); return partsTyped ? next : spread(next) })}>Remove</Button>
+              <label className="grid gap-1 text-sm">
+                <span className="text-muted-foreground sm:sr-only">Share of pack price</span>
+                <span className="relative">
+                  <Input type="number" min="0" max="100" step="1" className="pr-8 text-right tabular-nums" aria-label={`Share of pack price for ${title} (%)`} value={item.part}
+                    onChange={(event) => { setPartsTyped(true); patchItem(item.bookSupplyId, { part: event.target.value }) }} />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-muted-foreground" aria-hidden>%</span>
+                </span>
+              </label>
+              <label className="grid gap-1 text-sm">
+                <span className="text-muted-foreground sm:sr-only">OnlyCartoons share</span>
+                <span className="relative">
+                  <Input type="number" min="0" max="100" step="0.01" className="pr-8 text-right tabular-nums" aria-label={`OnlyCartoons share for ${title} (%)`} value={item.share}
+                    onChange={(event) => patchItem(item.bookSupplyId, { share: event.target.value })} />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-muted-foreground" aria-hidden>%</span>
+                </span>
+              </label>
+              <p className="text-sm tabular-nums"><span className="font-medium">{money(part)}</span><span className="text-muted-foreground">: OnlyCartoons {money(store)}, {supplierOf(supply)} {money(part - store)}</span></p>
+              <Button variant="ghost" size="icon" className="absolute top-1.5 right-1.5 text-muted-foreground hover:text-destructive sm:static sm:justify-self-end" aria-label={`Remove ${title}`}
+                onClick={() => setItems((list) => { const next = list.filter((entry) => entry.bookSupplyId !== item.bookSupplyId); return partsTyped ? next : spread(next) })}><X /></Button>
             </div>
           })}
           <Field label="Add book" className="sm:max-w-xl">
@@ -126,19 +156,19 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
             </select>
           </Field>
         </div>
-        {items.length > 0 && <div className="grid gap-1 text-sm tabular-nums">
-          <p>Total MRP of the books {money(totalMrp)} · Pack price {money(pricePaise)}</p>
-          <p>Extra discount {money(totalMrp - pricePaise)}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <p className={Math.round(partsTotal * 100) === 10_000 ? 'text-muted-foreground' : 'text-destructive'}>Parts total: {Math.round(partsTotal * 100) / 100}%</p>
-            {items.length > 0 && <Button size="sm" variant="outline" onClick={() => setItems((list) => spread(list))}>Spread by MRP</Button>}
+
+        {items.length > 0 && <div className="grid gap-3">
+          <dl className="grid grid-cols-3 gap-3 rounded-lg border p-3 text-sm tabular-nums">
+            <div><dt className="text-muted-foreground">Books' MRP</dt><dd className="text-base font-semibold">{money(totalMrp)}</dd></div>
+            <div><dt className="text-muted-foreground">Pack price</dt><dd className="text-base font-semibold">{money(pricePaise)}</dd></div>
+            <div><dt className="text-muted-foreground">Customer saves</dt><dd className={cn('text-base font-semibold', totalMrp - pricePaise >= 0 ? 'text-success' : 'text-destructive')}>{money(totalMrp - pricePaise)}</dd></div>
+          </dl>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {Math.round(partsTotal * 100) === 10_000
+              ? <p className="text-success">Shares add up to 100%</p>
+              : <p className="text-destructive">Shares add up to {Math.round(partsTotal * 100) / 100}%. They must add up to 100%.</p>}
+            <Button size="sm" variant="outline" onClick={() => setItems((list) => spread(list))}>Spread by MRP</Button>
           </div>
-          {items.map((item) => {
-            const supply = supplyOf(item.bookSupplyId)
-            const part = Math.round(pricePaise * (Number(item.part) || 0) / 100)
-            const store = Math.round(part * (Number(item.share) || 0) / 100)
-            return <p className="text-muted-foreground" key={item.bookSupplyId}>{titleOf(supply)}: {money(part)} · OnlyCartoons {money(store)} · {supplierOf(supply)} {money(part - store)}</p>
-          })}
         </div>}
       </CardContent>
       <CardFooter>

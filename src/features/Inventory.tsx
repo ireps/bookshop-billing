@@ -1,3 +1,4 @@
+import { cn } from '../lib/utils'
 import { defaultFair, rememberFair } from '../domain/currentFair'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { repository } from '../db/localRepository'
@@ -148,6 +149,15 @@ export default function Inventory() {
     rememberFair(nextFairId); setFairId(nextFairId); setReceiveQuantities({}); setCounts({})
   }
 
+  // The edit form offers the lines already on the receipt plus the partner's active lines.
+  const receiptEditSupplies = (receipt: InventoryReceipt) => {
+    const onReceipt = new Set(movements.filter((movement) => movement.sourceType === 'InventoryReceipt' && movement.sourceId === receipt.id).map((movement) => movement.bookSupplyId))
+    return sortByName(
+      suppliesForPartner(receipt.partnerId).filter((supply) => onReceipt.has(supply.id) || activeSupplyIds.has(supply.id)),
+      (supply) => `${bookForSupply(supply.id)?.title ?? ''} ${String(lineNumber(supply)?.index ?? 0).padStart(3, '0')}`,
+    )
+  }
+
   function startReceiptEdit(receipt: InventoryReceipt) {
     const receiptMovements = movements.filter((movement) => movement.sourceType === 'InventoryReceipt' && movement.sourceId === receipt.id)
     setEditingReceiptId(receipt.id)
@@ -161,7 +171,7 @@ export default function Inventory() {
     setError(''); setMessage('')
     const receipt = receipts.find((item) => item.id === editingReceiptId)
     if (!receipt) return setError('Receipt not found')
-    const lines = suppliesForPartner(receipt.partnerId).map((supply) => ({
+    const lines = receiptEditSupplies(receipt).map((supply) => ({
       bookSupplyId: supply.id, quantity: Number(receiptEditQuantities[supply.id] ?? 0),
     }))
     try {
@@ -219,6 +229,33 @@ export default function Inventory() {
   const supplierForSupplyId = (supplyId: string) => {
     const supply = supplies.find((item) => item.id === supplyId)
     return supply ? supplierFor(supply) : ''
+  }
+  // A book can have more than one price line with the same supplier (left over from before prices were dated).
+  // Number them by their first price date so every row and field says which line it is.
+  const lineNumber = (supply: BookSupply) => {
+    const firstDate = (item: BookSupply) => item.priceHistory?.length
+      ? [...item.priceHistory].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))[0].effectiveDate
+      : item.effectiveDate
+    const siblings = supplies.filter((item) => item.bookId === supply.bookId && item.settlementPartnerId === supply.settlementPartnerId)
+      .sort((a, b) => firstDate(a).localeCompare(firstDate(b)) || a.id.localeCompare(b.id))
+    return siblings.length > 1 ? { index: siblings.findIndex((item) => item.id === supply.id) + 1, of: siblings.length } : undefined
+  }
+  const lineDescription = (supply: BookSupply, onDate: string) => {
+    const line = lineNumber(supply)
+    return [`MRP ₹${(supplyPriceAtDate(supply, onDate).mrpPaise / 100).toFixed(2)}`, line && `price line ${line.index} of ${line.of}`].filter(Boolean)
+  }
+  const copies = (count: number) => `${count} ${count === 1 ? 'copy' : 'copies'}`
+  const receiptSummary = (receiptMovements: InventoryMovement[]) => {
+    const total = receiptMovements.reduce((sum, movement) => sum + movement.quantityDelta, 0)
+    return `${receiptMovements.length} ${receiptMovements.length === 1 ? 'line' : 'lines'} · ${copies(total)}`
+  }
+  const duplicateTitles = (lines: BookSupply[]) => {
+    const titles = lines.map((supply) => bookForSupply(supply.id)?.title ?? '')
+    return [...new Set(titles.filter((title, index) => title && titles.indexOf(title) !== index))]
+  }
+  const countLineLabel = (movement: InventoryMovement) => {
+    const supply = supplies.find((item) => item.id === movement.bookSupplyId)
+    return [supplierForSupplyId(movement.bookSupplyId), ...(supply ? lineDescription(supply, movement.businessDate) : [])].filter(Boolean).join(' · ')
   }
   const partnerName = (partnerId: string) => partners.find((partner) => partner.id === partnerId)?.name ?? ''
   const creatorName = (book: Book) => partnerName(book.creatorPartnerId)
@@ -278,7 +315,7 @@ export default function Inventory() {
     return { ...current, [supplyId]: String(Math.max(0, value + delta)) }
   })
   // Price lines of one book can differ only by price, so each row shows the MRP in effect on the chosen date.
-  const priceLabel = (supply: BookSupply) => `MRP ₹${(supplyPriceAtDate(supply, date).mrpPaise / 100).toFixed(2)}`
+  const priceLabel = (supply: BookSupply) => lineDescription(supply, date).join(' · ')
   const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity flex flex-wrap items-center justify-between gap-2" key={supply.id}>
     <span className="text-sm text-muted-foreground">{supplierFor(supply)} · {priceLabel(supply)} · stock {stock[supply.id] ?? 0}</span>
     <div className="flex items-center gap-2">
@@ -312,7 +349,9 @@ export default function Inventory() {
   const fairField = <Field label="Fair">
     <select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select>
   </Field>
-  const saveBar = (children: ReactNode) => <div className="sticky bottom-20 z-20 side:bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 px-1 py-3 backdrop-blur no-print">{children}</div>
+  // The save button floats above the list only once something is entered; before that it sits quietly at the end.
+  const saveBar = (children: ReactNode, floating: boolean) => <div className={cn('flex flex-wrap items-center justify-end gap-3 no-print',
+    floating && 'sticky bottom-20 z-20 mt-2 rounded-xl border bg-card p-3 shadow-lg side:bottom-4')}>{children}</div>
 
   return <>
     <PageHeader title="Inventory" />
@@ -335,7 +374,7 @@ export default function Inventory() {
           </FilterBar>
           {renderGroups(receiptRow, 'Show books')}
         </div>
-        {saveBar(<Button disabled={receiveTotal === 0} onClick={() => void receive()}>{receiveTotal ? `Save received books (${receiveTotal})` : 'Save received books'}</Button>)}
+        {saveBar(<Button disabled={receiveTotal === 0} onClick={() => void receive()}>{receiveTotal ? `Save received books (${receiveTotal})` : 'Save received books'}</Button>, receiveTotal > 0)}
       </div>
     ) : tab === 'count' ? (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -359,7 +398,7 @@ export default function Inventory() {
           <Button disabled={!reason.trim() || enteredCounts === 0} onClick={() => void postWholeCount()}>
             {enteredCounts ? `Post count (${enteredCounts} entered)` : 'Post count'}
           </Button>
-        </>)}
+        </>, enteredCounts > 0)}
       </div>
     ) : (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -378,16 +417,31 @@ export default function Inventory() {
                 .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
               if (editingReceiptId === receipt.id) return <TableRow key={receipt.id} className="hover:bg-transparent"><TableCell colSpan={4} className="py-4">
                 <div className="grid gap-4">
-                  <p className="text-sm"><strong>{partnerName(receipt.partnerId)}</strong> <span className="text-muted-foreground">· {receipt.businessDate} · {receiptMovements.length} supply lines</span></p>
+                  <p className="text-sm"><strong>{partnerName(receipt.partnerId)}</strong> <span className="text-muted-foreground">· {receipt.businessDate} · {receiptSummary(receiptMovements)}</span></p>
                   <FormGrid>
                     <Field label="Receipt date"><input type="date" value={receiptEditDate} onChange={(event) => setReceiptEditDate(event.target.value)} /></Field>
                     <Field label="Notes"><input value={receiptEditNotes} onChange={(event) => setReceiptEditNotes(event.target.value)} /></Field>
-                    {sortByName(suppliesForPartner(receipt.partnerId), (supply) => bookForSupply(supply.id)?.title ?? '').map((supply) => (
-                      <Field key={supply.id} label={`${bookForSupply(supply.id)?.title ?? 'Unknown book'} quantity`}>
-                        <input type="number" min="0" step="1" value={receiptEditQuantities[supply.id] ?? '0'}
+                  </FormGrid>
+                  <section className="grid gap-2" aria-label="Copies received">
+                    <h3 className="text-sm font-medium">Copies received</h3>
+                    {receiptEditSupplies(receipt).map((supply) => {
+                      const title = bookForSupply(supply.id)?.title ?? 'Unknown book'
+                      const details = lineDescription(supply, receiptEditDate || receipt.businessDate)
+                      return <div key={supply.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+                        <div className="grid min-w-0">
+                          <span className="font-medium">{title}</span>
+                          <span className="text-sm text-muted-foreground">{details.join(' · ')}{!activeSupplyIds.has(supply.id) && ' · inactive'}</span>
+                        </div>
+                        <Input className="w-24 text-center" type="number" inputMode="numeric" min="0" step="1" value={receiptEditQuantities[supply.id] ?? '0'}
+                          aria-label={`Copies of ${title}, ${details.join(', ')}`}
                           onChange={(event) => setReceiptEditQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
-                      </Field>
-                    ))}
+                      </div>
+                    })}
+                    {duplicateTitles(receiptEditSupplies(receipt)).map((title) => <p key={title} className="text-sm text-muted-foreground">
+                      {title} has {receiptEditSupplies(receipt).filter((supply) => bookForSupply(supply.id)?.title === title).length} price lines. Merge them in Partners → Prices so its stock and sales stay on one line.
+                    </p>)}
+                  </section>
+                  <FormGrid>
                     <Field label="Reason for correction" className="sm:col-span-2"><input value={receiptEditReason} onChange={(event) => setReceiptEditReason(event.target.value)} /></Field>
                   </FormGrid>
                   <CardFooter>
@@ -400,8 +454,11 @@ export default function Inventory() {
                 <TableCell className="font-medium">{partnerName(receipt.partnerId)}</TableCell>
                 <TableCell className="whitespace-nowrap">{receipt.businessDate}</TableCell>
                 <TableCell><div className="grid gap-0.5 text-sm">
-                  <span className="text-muted-foreground">{receiptMovements.length} supply lines</span>
-                  {receiptMovements.map((movement) => <p key={movement.id}>{bookForSupply(movement.bookSupplyId)?.title ?? 'Unknown book'} · {movement.quantityDelta}</p>)}
+                  <span className="text-muted-foreground">{receiptSummary(receiptMovements)}</span>
+                  {receiptMovements.map((movement) => {
+                    const supply = supplies.find((item) => item.id === movement.bookSupplyId)
+                    return <p key={movement.id}>{[bookForSupply(movement.bookSupplyId)?.title ?? 'Unknown book', ...(supply ? lineDescription(supply, receipt.businessDate) : []), copies(movement.quantityDelta)].join(' · ')}</p>
+                  })}
                   {receipt.notes && <small className="text-muted-foreground">{receipt.notes}</small>}
                   {receiptAudits.map((audit) => <p className="text-muted-foreground" key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}
                 </div></TableCell>
@@ -431,7 +488,7 @@ export default function Inventory() {
                 ?? snapshotNumber(baseAudit?.afterSnapshot, 'quantity')
               if (editingCountId === movement.id) return <TableRow key={movement.id} className="hover:bg-transparent"><TableCell colSpan={5} className="py-4">
                 <div className="grid gap-4">
-                  <p className="text-sm"><strong>{book?.title ?? 'Unknown book'}</strong> <span className="text-muted-foreground">· {supplierForSupplyId(movement.bookSupplyId)} · {movement.businessDate} · count {currentCount ?? 'unknown'}</span></p>
+                  <p className="text-sm"><strong>{book?.title ?? 'Unknown book'}</strong> <span className="text-muted-foreground">· {countLineLabel(movement)} · {movement.businessDate} · count {currentCount ?? 'unknown'}</span></p>
                   <FormGrid>
                     <Field label="Count date"><input type="date" value={countEditDate} onChange={(event) => setCountEditDate(event.target.value)} /></Field>
                     <Field label="Counted quantity"><input type="number" min="0" step="1" value={countEditQuantity} onChange={(event) => setCountEditQuantity(event.target.value)} /></Field>
@@ -444,7 +501,7 @@ export default function Inventory() {
                 </div>
               </TableCell></TableRow>
               return <TableRow key={movement.id}>
-                <TableCell><div className="grid"><span className="font-medium">{book?.title ?? 'Unknown book'}</span><span className="text-sm text-muted-foreground">{supplierForSupplyId(movement.bookSupplyId)}</span></div></TableCell>
+                <TableCell><div className="grid"><span className="font-medium">{book?.title ?? 'Unknown book'}</span><span className="text-sm text-muted-foreground">{countLineLabel(movement)}</span></div></TableCell>
                 <TableCell className="whitespace-nowrap">{movement.businessDate}</TableCell>
                 <TableCell className="text-right tabular-nums">count {currentCount ?? 'unknown'}</TableCell>
                 <TableCell><div className="grid gap-0.5 text-sm text-muted-foreground">

@@ -37,7 +37,8 @@ export default function Checkout({ draft, saving, onBack, onSave }: Props) {
       <Field label="Cash amount (₹)"><input type="number" min="0" step="0.01" value={cash} onChange={(event) => draft.changeSplitCash(event.target.value)} /></Field>
       <Field label="Online remainder (₹)"><input type="number" min="0" step="0.01" value={online} onChange={(event) => draft.setOnline(event.target.value)} /></Field>
     </FormGrid>}
-    <p className="text-sm text-muted-foreground">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Partner earnings then follow each supplier’s OnlyCartoons share.' : 'The combo price is allocated by each book’s share of total MRP. Partner earnings follow each supplier’s OnlyCartoons share.'}</p>
+    {draft.packs.length > 0 && <p className="text-sm text-muted-foreground">Each combo pack’s price is split between its books as set up in Partners → Combo packs, and OnlyCartoons keeps its share of each book’s part.</p>}
+    {draft.combo !== '' && <p className="text-sm text-muted-foreground">{customComboAllocation ? 'The combo price is split between the books by the percentages entered. Each supplier then gets their book’s part minus the OnlyCartoons share.' : 'The combo price is split between the books by MRP. Each supplier then gets their book’s part minus the OnlyCartoons share.'}</p>}
     <CardFooter>
       <Button variant="outline" onClick={onBack}>Back to cart</Button>
       <Button disabled={saving || (Boolean(editingBillId) && !correctionReason.trim())} onClick={onSave}>{saving ? 'Saving…' : editingBillId ? 'Save bill changes' : 'Save & next bill'}</Button>

@@ -30,7 +30,7 @@ export default function Cart({ draft, booksById, suppliesById, fairId, onBackToC
     </CardHeader>
     {lines.length === 0 && packs.length === 0 ? <div className="grid justify-items-start gap-3"><p className="text-sm text-muted-foreground">Your cart is empty.</p><Button variant="outline" onClick={onBackToCatalog}>Back to books</Button></div> : <>
       <Table>
-        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead className="text-right">Price</TableHead><TableHead className="text-center">Copies</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead className="hidden text-right sm:table-cell">Price</TableHead><TableHead className="text-center">Copies</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>
         {packs.map(({ pack, quantity }) => {
           const bookTitles = pack.items.map((item) => title(suppliesById.get(item.bookSupplyId)?.bookId ?? '') ?? 'Book')
@@ -38,8 +38,9 @@ export default function Cart({ draft, booksById, suppliesById, fairId, onBackToC
             <TableCell className="whitespace-normal">
               <strong className="font-medium">{pack.name}</strong>
               <div className="text-sm text-muted-foreground">{bookTitles.join(', ')}</div>
+              <div className="text-sm text-muted-foreground tabular-nums sm:hidden">{money(pack.pricePaise)} each</div>
             </TableCell>
-            <TableCell className="text-right tabular-nums">{money(pack.pricePaise)} each</TableCell>
+            <TableCell className="hidden text-right tabular-nums sm:table-cell">{money(pack.pricePaise)} each</TableCell>
             <TableCell><div className="flex items-center justify-center gap-2">
               <Button variant="outline" size="icon-sm" aria-label={`Fewer ${pack.name}`} onClick={() => draft.changePackQuantity(pack.id, -1)}>−</Button>
               <output className="min-w-6 text-center font-medium tabular-nums">{quantity}</output>
@@ -54,9 +55,10 @@ export default function Cart({ draft, booksById, suppliesById, fairId, onBackToC
           return <TableRow key={line.supply.id}>
             <TableCell className="whitespace-normal">
               <strong className="font-medium">{bookTitle ?? 'Book'}</strong>
+              <div className="text-sm text-muted-foreground tabular-nums sm:hidden">{money(line.saleUnitPaise)} each</div>
               {combo !== '' && customComboAllocation && <div className="mt-2 max-w-48"><Field label={`${bookTitle ?? 'Book'} pack share (%)`}><input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></Field></div>}
             </TableCell>
-            <TableCell className="text-right tabular-nums">{money(line.saleUnitPaise)} each</TableCell>
+            <TableCell className="hidden text-right tabular-nums sm:table-cell">{money(line.saleUnitPaise)} each</TableCell>
             <TableCell><div className="flex items-center justify-center gap-2">
               <Button variant="outline" size="icon-sm" aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</Button>
               <output className="min-w-6 text-center font-medium tabular-nums">{line.quantity}</output>

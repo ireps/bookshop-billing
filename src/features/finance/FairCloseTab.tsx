@@ -1,3 +1,4 @@
+import { supplyPriceAtDate } from '../../domain/pricing'
 import { useMemo, useState } from 'react'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import DeleteButton from '../../components/DeleteButton'
@@ -93,7 +94,7 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
         {editingId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
       </FormGrid>
       <div className="grid gap-3">
-        <h3 className="text-sm font-semibold">Physical inventory classification</h3>
+        <div className="grid gap-1"><h3 className="text-sm font-semibold">Where every copy went</h3><p className="text-sm text-muted-foreground">For each book, split the copies left at the fair into returned, carried to the next fair, damaged and missing. They must add up to the copies left.</p></div>
         {unlinkedCount > 0 && <Alert variant="warning">{unlinkedCount} supply record(s) have no matching book record. They are labeled Unlinked book supply below.</Alert>}
         <FilterBar><AlphabetFilter label="Book first letter" value={letter} onChange={setLetter} /></FilterBar>
         {visibleSupplies.length > 0 && <Table>
@@ -102,11 +103,14 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
             const count = closeCounts[supply.id] ?? { returned: 0, carried: stockRemaining[supply.id] ?? 0, damaged: 0, missing: 0 }
             const update = (field: CountField, value: number) => setCloseCounts((current) => ({ ...current, [supply.id]: { ...(current[supply.id] ?? count), [field]: Math.max(0, value) } }))
             const bookTitle = titleFor(supply)
+            const mrp = `MRP ₹${(supplyPriceAtDate(supply, fairCloseDate).mrpPaise / 100).toFixed(2)}`
+            const duplicate = visibleSupplies.some((other) => other.id !== supply.id && other.bookId === supply.bookId)
+            const name = duplicate ? `${bookTitle ?? UNLINKED} (${mrp})` : bookTitle ?? UNLINKED
             return <TableRow className="close-row" key={supply.id}>
-              <TableCell><span className="font-medium">{bookTitle ?? UNLINKED} · calculated {stockRemaining[supply.id] ?? 0}</span>
+              <TableCell><span className="font-medium">{bookTitle ?? UNLINKED} <span className="font-normal text-muted-foreground">· {mrp} · {stockRemaining[supply.id] ?? 0} left</span></span>
                 {!bookTitle && <span className="block text-xs text-muted-foreground">Book record unavailable · supply ID {supply.id}</span>}</TableCell>
               {countFields.map(([field, label]) => <TableCell key={field} className="text-right">
-                <Input type="number" min="0" aria-label={`${label}: ${bookTitle ?? UNLINKED}`} className="ml-auto w-24 text-right tabular-nums" value={count[field]} onChange={(event) => update(field, Number(event.target.value) || 0)} />
+                <Input type="number" min="0" aria-label={`${label}: ${name}`} className="ml-auto w-24 text-right tabular-nums" value={count[field]} onChange={(event) => update(field, Number(event.target.value) || 0)} />
               </TableCell>)}
             </TableRow>
           })}</TableBody>

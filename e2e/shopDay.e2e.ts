@@ -77,7 +77,7 @@ test('a day at the fair: sale, void, daily cash check and fair close', async ({ 
   await page.getByRole('button', { name: 'Fair close', exact: true }).click()
   await page.getByLabel('Closing reason').fill('Fair over')
   const row = page.locator('.close-row', { hasText: 'Moon Comics' })
-  await expect(row).toContainText('calculated 4')
+  await expect(row).toContainText('4 left')
   await row.getByLabel('Carry forward').fill('0')
   await row.getByLabel('Returned').fill('4')
   await page.getByRole('button', { name: 'Post fair close' }).click()

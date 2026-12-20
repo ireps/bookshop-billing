@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 220 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 227 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -113,3 +113,7 @@ Status: complete by explicit owner authorization.
 - Each part of the app has its own colour (Sales orange, Bills sky, Inventory amber, Partners violet, Finance emerald, Settings slate, Home teal): menu icons, the page title's bar, Home's shortcut tiles. Finance totals and Home fair cards have coloured tops; creators in Sales have coloured initials. Colours live in `src/lib/sections.ts`.
 - A new bill in progress is kept in the browser (localStorage). If the app or tab closes before it is saved, Sales brings it back with a notice and Start over. Saved records were already kept in IndexedDB.
 - The combo pack form keeps typed parts when books are added or removed; Spread by MRP spreads them on request.
+- Every screen opens on the open fair picked last (remembered in localStorage), or else the newest open fair (`src/domain/currentFair.ts`).
+- The combo pack form is laid out in rows per book (share of pack price, OnlyCartoons share, what it works out to) with a summary of MRP, pack price and saving.
+- Inventory's save bar floats only when something has been entered, on a solid panel. On phones the cart hides the Price column and shows the price under the book.
+- Where a book has more than one price line with the same supplier, received stock, its edit form, count adjustments and fair close show the MRP and "price line N of M". The receipt edit form offers only the receipt's lines and active lines, and suggests merging duplicates in Partners → Prices.
