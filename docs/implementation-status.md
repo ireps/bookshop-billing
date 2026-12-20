@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 227 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 244 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -117,3 +117,9 @@ Status: complete by explicit owner authorization.
 - The combo pack form is laid out in rows per book (share of pack price, OnlyCartoons share, what it works out to) with a summary of MRP, pack price and saving.
 - Inventory's save bar floats only when something has been entered, on a solid panel. On phones the cart hides the Price column and shows the price under the book.
 - Where a book has more than one price line with the same supplier, received stock, its edit form, count adjustments and fair close show the MRP and "price line N of M". The receipt edit form offers only the receipt's lines and active lines, and suggests merging duplicates in Partners → Prices.
+
+## Duplicate price lines and the OnlyCartoons profit split
+
+- When the app starts it merges every set of price lines for the same book and supplier into the oldest one, moving stock, bills, returns and combo pack items onto it, and pointing an unsaved bill at the kept line. Lines with a different price on the same date are left for a manual merge in Partners → Prices.
+- A partner can be marked "OnlyCartoons member". Finance → Money shows the profit split for the chosen fair or all fairs: each member keeps the earnings from their own books, and the operating result (OnlyCartoons' share of sales less business expenses) is split equally, to the paisa. The split is a report; payouts are recorded as settlements as before.
+

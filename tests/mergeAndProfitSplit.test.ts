@@ -29,8 +29,8 @@ async function addLegacyDuplicate() {
 describe('merging duplicate price lines automatically', () => {
   it('keeps the oldest line, moves stock and prices onto it, and leaves other books alone', async () => {
     await addLegacyDuplicate()
-    const merged = await new BookService(repository).mergeAllDuplicateSupplies()
-    expect(merged).toBe(1)
+    const replaced = await new BookService(repository).mergeAllDuplicateSupplies()
+    expect(replaced).toEqual({ 'legacy-line': shop.supplyId })
     const supplies = await repository.getAll('BookSupply') as Rec<'BookSupply'>[]
     expect(supplies.map((supply) => supply.id).sort()).toEqual([shop.oldSupplyId, shop.publisherSupplyId, shop.supplyId].sort())
     const kept = supplies.find((supply) => supply.id === shop.supplyId)!
@@ -52,7 +52,20 @@ describe('merging duplicate price lines automatically', () => {
   })
 
   it('does nothing when there are no duplicates', async () => {
-    expect(await new BookService(repository).mergeAllDuplicateSupplies()).toBe(0)
+    expect(await new BookService(repository).mergeAllDuplicateSupplies()).toEqual({})
+  })
+
+  it('leaves lines alone when they have different prices on the same date, so no price is lost', async () => {
+    const original = (await repository.getAll('BookSupply') as Rec<'BookSupply'>[]).find((supply) => supply.id === shop.supplyId)!
+    await repository.put({ ...original, id: 'same-date', mrpPaise: 25000, salePricePaise: 22500, priceHistory: undefined, effectiveDate: '2026-01-01' }, 'same-date')
+    expect(await new BookService(repository).mergeAllDuplicateSupplies()).toEqual({})
+    expect((await repository.getAll('BookSupply') as Rec<'BookSupply'>[]).some((supply) => supply.id === 'same-date')).toBe(true)
+  })
+
+  it('merges lines whose prices on the same date are equal', async () => {
+    const original = (await repository.getAll('BookSupply') as Rec<'BookSupply'>[]).find((supply) => supply.id === shop.supplyId)!
+    await repository.put({ ...original, id: 'same-price', priceHistory: undefined }, 'same-price')
+    expect(await new BookService(repository).mergeAllDuplicateSupplies()).toEqual({ 'same-price': shop.supplyId })
   })
 })
 
