@@ -51,7 +51,16 @@ export class LocalRepository {
     return query.then((records) => records.map((record) => record.payload))
   }
 
+  /** Records of one type that belong to one fair (they have a fairId), read through the [type+payload.fairId] index. */
+  getByFair(type: EntityEnvelope['type'], fairId: string): Promise<EntityEnvelope[]> {
+    return db.records.where('[type+payload.fairId]').equals([type, fairId]).toArray()
+      .then((records) => records.map((record) => record.payload))
+  }
+
   async delete(id: string) {
     await db.records.delete(id)
   }
 }
+
+/** The one repository the screens share, instead of creating a new one on every render. */
+export const repository = new LocalRepository()

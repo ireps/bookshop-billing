@@ -222,3 +222,8 @@ button.danger { background: #b42318; border-color: #b42318; }
   .printable { border: 0; }
   .report-table { font-size: 12pt; }
 }
+
+/* Phase 4: form fields with their own error */
+.field { display: grid; gap: 4px; align-content: start; }
+.field-error { color: #b42318; font-size: 15px; font-weight: 600; }
+.field [aria-invalid='true'] { border-color: #b42318; outline-color: #b42318; }
