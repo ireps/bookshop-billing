@@ -2,6 +2,9 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss";
 
+/* The sidebar shows only on a wide screen held in landscape; phones and an iPad in portrait get the bottom bar. */
+@custom-variant side (@media (min-width: 1000px) and (orientation: landscape));
+
 @custom-variant dark (&:is(.dark *));
 
 /* shadcn/ui neutral theme, with the shop's teal as the one accent (primary). */
@@ -80,7 +83,16 @@
   .no-print, .toast-region { display: none !important; }
   body { background: white; }
   aside[aria-label="Primary navigation"] { display: none !important; }
-  .md\:pl-60 { padding-left: 0 !important; }
+  .side\:pl-60 { padding-left: 0 !important; }
   main { padding: 0 !important; margin: 0 !important; max-width: none !important; }
   .printable { border: 0; box-shadow: none; }
 }
+
+/* The colour of the part of the app on screen, used by the page title's bar (see src/lib/sections.ts). */
+[data-section="home"] { --section: var(--color-teal-500); }
+[data-section="sales"] { --section: var(--color-orange-500); }
+[data-section="bills"] { --section: var(--color-sky-500); }
+[data-section="inventory"] { --section: var(--color-amber-500); }
+[data-section="partners"] { --section: var(--color-violet-500); }
+[data-section="finance"] { --section: var(--color-emerald-500); }
+[data-section="settings"] { --section: var(--color-slate-500); }

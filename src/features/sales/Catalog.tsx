@@ -1,3 +1,4 @@
+import { avatarColour } from '../../lib/sections'
 import { inactiveBooksInPack } from '../../services/comboPacks'
 import { useMemo, useState } from 'react'
 import AlphabetFilter from '../../components/AlphabetFilter'
@@ -83,7 +84,7 @@ export default function Catalog({ catalogGroups, partnersById, stock, lines, dat
         const available = books.reduce((sum, entry) => sum + entry.supplies.reduce((inner, supply) => inner + (stock[supply.id] ?? 0), 0), 0)
         return <Card className="gap-3 p-0" key={creator.id}>
           <button className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-5 py-3 text-left hover:bg-accent/50" aria-expanded={open} onClick={() => setExpandedCreator(expandedCreator === creator.id ? '' : creator.id)}>
-            <span className="grid"><strong className="font-medium">{creator.name}</strong><small className="text-sm text-muted-foreground">{books.length} books · {available} available</small></span>
+            <span className="flex items-center gap-3"><span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold', avatarColour(creator.name))}>{creator.name.trim().charAt(0).toUpperCase()}</span><span className="grid"><strong className="font-medium">{creator.name}</strong><small className="text-sm text-muted-foreground">{books.length} books · {available} available</small></span></span>
             <span className="flex items-center gap-1 text-sm text-muted-foreground">{open ? 'Close' : 'Browse'}<ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden /></span>
           </button>
           {open && <div className="grid grid-cols-1 gap-3 px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">

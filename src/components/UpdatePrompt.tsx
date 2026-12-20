@@ -6,7 +6,7 @@ import { Button } from './ui/button'
 export default function UpdatePrompt() {
   const { ready, apply, dismiss } = useUpdateStore()
   if (!ready) return null
-  return <Alert role="status" className="no-print fixed right-4 bottom-20 left-4 z-50 md:bottom-4 flex max-w-md flex-wrap items-center gap-3 shadow-md sm:left-auto">
+  return <Alert role="status" className="no-print fixed right-4 bottom-20 left-4 z-50 side:bottom-4 flex max-w-md flex-wrap items-center gap-3 shadow-md sm:left-auto">
     <span className="flex-1">A new version of the app is ready.</span>
     <Button size="sm" variant="outline" onClick={dismiss}>Later</Button>
     <Button size="sm" onClick={apply}>Reload now</Button>

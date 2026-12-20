@@ -56,6 +56,8 @@ async function saveTwoDuos() {
   expect(screen.getAllByText('₹800.00', { selector: 'dd' }).length).toBeGreaterThan(0)
   expect(screen.queryByLabelText('Combo pack price (optional)')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
+  expect(screen.getByText(/Each combo pack’s price is split between its books/)).toBeTruthy()
+  expect(screen.queryByText(/The combo price is split/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
   await screen.findByText(/Bill 12 saved/)
 }
@@ -115,6 +117,6 @@ describe('Sales combo packs', () => {
     })
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
     const cartRow = (await screen.findByLabelText('More Duo')).closest('tr') as HTMLElement
-    expect(within(cartRow).getByText('₹400.00 each')).toBeTruthy()
+    expect(within(cartRow).getAllByText('₹400.00 each').length).toBeGreaterThan(0)
   })
 })

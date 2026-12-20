@@ -1,9 +1,11 @@
+import { rememberFair, rememberedFair } from '../domain/currentFair'
 import { useCallback, useRef, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { SalesService } from '../services/transactions'
 import { Button } from '../components/ui/button'
 import Toast from '../components/Toast'
+import { Alert, AlertDescription } from '../components/ui/alert'
 import VoidBillDialog from '../components/VoidBillDialog'
 import Cart from './sales/Cart'
 import Catalog from './sales/Catalog'
@@ -16,10 +18,12 @@ import { useSaleDraft } from './sales/useSaleDraft'
 import { useSalesData } from './sales/useSalesData'
 
 export default function Sales() {
-  const [fairChoice, setFairChoice] = useState<string>()
+  const [fairChoice, setFairChoiceState] = useState<string | undefined>(() => rememberedFair() || undefined)
+  // A fair picked here is remembered for the next visit and for the other screens.
+  const setFairChoice = useCallback((fairId: string) => { rememberFair(fairId); setFairChoiceState(fairId) }, [])
   const data = useSalesData(fairChoice)
   const { fairId, activeFair, billBooks } = data
-  const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById })
+  const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById, comboPacks: data.packs })
   const [view, setView] = useState<'catalog' | 'cart'>('catalog')
   const [checkout, setCheckout] = useState(false)
   const [creatingBillBook, setCreatingBillBook] = useState(false)
@@ -146,6 +150,13 @@ export default function Sales() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voidingBill && <VoidBillDialog billLabel={`${voidingBill.billBookCode} · ${voidingBill.billNumber}`} busy={voiding} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoidingBill(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    {draft.restored && <Alert variant="warning" className="flex flex-wrap items-center gap-3">
+      <AlertDescription className="flex-1">The app closed before this bill was saved, so we brought back the bill you hadn’t saved. Check it and carry on.</AlertDescription>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={startNewBill}>Start over</Button>
+        <Button size="sm" onClick={draft.dismissRestored}>OK</Button>
+      </div>
+    </Alert>}
     {creatingBillBook && <NewBillBookForm onCreate={createBillBook} onCancel={() => setCreatingBillBook(false)} />}
 
     {view === 'catalog' && <>
@@ -162,7 +173,7 @@ export default function Sales() {
 
     {checkout && view === 'cart' && (draft.lines.length > 0 || draft.packs.length > 0) && <Checkout draft={draft} saving={saving} onBack={() => setCheckout(false)} onSave={() => void save()} />}
   </div>
-    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 md:bottom-4">
+    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 side:bottom-4">
       <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={openCart}>
         <span className="grid text-left"><strong>Cart</strong><small className="text-sm font-normal opacity-90">{draft.receiptCount} {draft.receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong className="tabular-nums">{money(draft.net)} · View cart →</strong>
       </Button>

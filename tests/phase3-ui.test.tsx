@@ -157,6 +157,8 @@ describe('Reports', () => {
   it('shows a partner statement with a running balance', async () => {
     open('#/finance')
     fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    // Finance opens on one fair; the statement here covers every fair.
+    fireEvent.change(screen.getByLabelText('Active fair'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Partner statement' }))
     await screen.findByRole('option', { name: 'Creator One' })
     fireEvent.change(screen.getByLabelText('Partner'), { target: { value: shop.creatorId } })
@@ -181,6 +183,8 @@ describe('Reports', () => {
     Object.defineProperty(window, 'print', { value: print, configurable: true })
     open('#/finance')
     fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    await screen.findByRole('option', { name: 'Fair A' })
+    fireEvent.change(screen.getByLabelText('Active fair'), { target: { value: shop.fairAId } })
     fireEvent.click(screen.getByRole('button', { name: 'Fair close summary' }))
     const table = await screen.findByRole('table', { name: 'Fair close summary' })
     await waitFor(() => expect(within(table).getByText('Test Book')).toBeTruthy())
