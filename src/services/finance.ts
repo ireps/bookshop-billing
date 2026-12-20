@@ -1,5 +1,16 @@
-import { LocalRepository } from '../db/localRepository'
+import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
+
+function validateExpenseInput(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
+  const parsedDate = Date.parse(`${input.businessDate}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.businessDate) || !Number.isFinite(parsedDate)
+    || new Date(parsedDate).toISOString().slice(0, 10) !== input.businessDate) {
+    throw new Error('Enter a valid expense date')
+  }
+  if (!input.category.trim()) throw new Error('Enter an expense category')
+  if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
+  if (input.chargeType === 'partner' && (!input.partnerId || !input.reason.trim())) throw new Error('Partner charges require a partner and reason')
+}
 
 export class FinancialService {
   private repository: LocalRepository
@@ -48,8 +59,7 @@ export class ExpenseService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
   async create(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
-    if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new Error('Enter an amount greater than zero')
-    if (input.chargeType === 'partner' && (!input.partnerId || !input.reason.trim())) throw new Error('Partner charges require a partner and reason')
+    validateExpenseInput(input)
     const expense: Extract<EntityEnvelope, { type: 'Expense' }> = {
       type: 'Expense', id: crypto.randomUUID(), updatedAt: new Date().toISOString(), ...input,
     }
@@ -65,6 +75,45 @@ export class ExpenseService {
     }
     return expense
   }
+
+  async update(expenseId: string, input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>, correctionReason: string) {
+    if (!correctionReason.trim()) throw new Error('A reason for editing the expense is required')
+    validateExpenseInput(input)
+    const [expenses, ledgerEntries] = await Promise.all([
+      this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
+      this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+    ])
+    const expense = expenses.find((item) => item.id === expenseId)
+    if (!expense) throw new Error('Expense not found')
+    const relatedEntries = ledgerEntries.filter((entry) => entry.sourceType === 'Expense' && entry.sourceId === expense.id)
+    const now = new Date().toISOString()
+    const updatedExpense: Extract<EntityEnvelope, { type: 'Expense' }> = {
+      ...expense, ...input, partnerId: input.chargeType === 'partner' ? input.partnerId : null, updatedAt: now,
+    }
+    const ledger: Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[] = []
+    if (updatedExpense.chargeType === 'partner' && updatedExpense.partnerId) {
+      const existing = relatedEntries[0]
+      ledger.push({
+        type: 'PartnerLedgerEntry', id: existing?.id ?? crypto.randomUUID(), fairId: updatedExpense.fairId,
+        partnerId: updatedExpense.partnerId, transactionType: 'partner-charge',
+        signedAmountPaise: -updatedExpense.amountPaise, sourceType: 'Expense', sourceId: updatedExpense.id,
+        businessDate: updatedExpense.businessDate, updatedAt: now,
+      })
+    }
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'Expense', entityId: expense.id,
+      operation: 'expense-edited', beforeSnapshot: { expense, ledgerEntries: relatedEntries },
+      afterSnapshot: { expense: updatedExpense, ledgerEntries: ledger }, reason: correctionReason, createdAt: now,
+    }
+    const retainedLedgerIds = new Set(ledger.map((entry) => entry.id))
+    const deleteIds = relatedEntries.filter((entry) => !retainedLedgerIds.has(entry.id)).map((entry) => entry.id)
+    await this.repository.applyChanges(
+      [updatedExpense, ...ledger, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      deleteIds,
+    )
+    return updatedExpense
+  }
+
   list() { return this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]> }
 }
 

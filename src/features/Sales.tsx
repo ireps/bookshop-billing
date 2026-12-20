@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { InventoryService, SalesService } from '../services/transactions'
-import { supplyPriceAtDate } from '../domain/pricing'
+import { largestRemainderAllocation, supplyPriceAtDate } from '../domain/pricing'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
@@ -12,6 +12,7 @@ interface DraftLine {
   quantity: number
   mrpUnitPaise: number
   saleUnitPaise: number
+  bundleShareBps: number
 }
 
 export default function Sales() {
@@ -27,6 +28,7 @@ export default function Sales() {
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [lines, setLines] = useState<DraftLine[]>([])
   const [combo, setCombo] = useState('')
+  const [customComboAllocation, setCustomComboAllocation] = useState(false)
   const [paymentMode, setPaymentMode] = useState<'cash' | 'online' | 'split'>('cash')
   const [cash, setCash] = useState('')
   const [online, setOnline] = useState('')
@@ -76,6 +78,7 @@ export default function Sales() {
   const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
   const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
   const net = combo !== '' ? Math.round(Number(combo) * 100) : regularTotal
+  const bundleShareTotalBps = lines.reduce((sum, line) => sum + line.bundleShareBps, 0)
   const cartQuantity = (supplyId: string) => lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0
 
   function creatorBooks(creatorId: string) {
@@ -89,7 +92,7 @@ export default function Sales() {
       const existing = current.find((line) => line.supply.id === supply.id)
       return existing
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
-        : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise }]
+        : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
   }
 
@@ -102,7 +105,7 @@ export default function Sales() {
   }
 
   function startNewBill() {
-    setLines([]); setCombo(''); setCash(''); setOnline(''); setOnlineReference('')
+    setLines([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
     setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setCartLetter(''); setError(''); setView('catalog')
   }
 
@@ -132,13 +135,18 @@ export default function Sales() {
     const paymentOnline = payments.filter((payment) => payment.paymentMode === 'online' || payment.paymentMode === 'split-online').reduce((sum, payment) => sum + payment.amountPaise, 0)
     const nextLines: DraftLine[] = oldLines.flatMap((line) => {
       const supply = supplies.find((item) => item.id === line.bookSupplyId)
-      return supply ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }] : []
+      return supply ? [{
+        supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise,
+        saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9),
+        bundleShareBps: line.bundleShareBpsSnapshot ?? 0,
+      }] : []
     })
     setOriginalLineQuantities(Object.fromEntries(oldLines.map((line) => [line.bookSupplyId, line.quantity])))
     setFairId(bill.fairId); setBillBook(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
     setLines(nextLines)
     const regular = nextLines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-    setCombo(regular === bill.netSalePaise ? '' : (bill.netSalePaise / 100).toFixed(2))
+    setCombo(regular === bill.netSalePaise && !bill.bundleAllocationType ? '' : (bill.netSalePaise / 100).toFixed(2))
+    setCustomComboAllocation(bill.bundleAllocationType === 'custom')
     setPaymentMode(paymentCash && paymentOnline ? 'split' : paymentOnline ? 'online' : 'cash')
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
@@ -161,6 +169,7 @@ export default function Sales() {
             mrpUnitPaise: line.mrpUnitPaise,
             saleUnitPaise: line.saleUnitPaise,
             storeShareBps: line.supply.storeShareBps,
+            bundleShareBps: combo !== '' && customComboAllocation ? line.bundleShareBps : undefined,
             bookId: line.supply.bookId,
             creatorPartnerId: book?.creatorPartnerId ?? '',
             settlementPartnerId: line.supply.settlementPartnerId,
@@ -191,6 +200,23 @@ export default function Sales() {
 
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
   const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0)
+
+  function setCustomAllocation(enabled: boolean) {
+    setCustomComboAllocation(enabled)
+    if (enabled) {
+      const allocations = largestRemainderAllocation(
+        lines.map((line) => line.quantity * line.mrpUnitPaise),
+        10_000,
+      )
+      setLines((current) => current.map((line, index) => ({ ...line, bundleShareBps: allocations[index] })))
+    }
+  }
+
+  function setLineBundleShare(supplyId: string, value: string) {
+    const percent = Number(value)
+    const basisPoints = Number.isFinite(percent) ? Math.min(10_000, Math.max(0, Math.round(percent * 100))) : 0
+    setLines((current) => current.map((line) => line.supply.id === supplyId ? { ...line, bundleShareBps: basisPoints } : line))
+  }
 
   return <>
     <header className="page-header sale-page-header"><div><p className="eyebrow">{editingBillId ? 'Edit saved bill' : view === 'catalog' ? 'Tap a book tile to add it' : 'Review your selections'}</p><h1>{editingBillId ? `Bill ${billNumber}` : view === 'cart' ? 'Your cart' : 'New sale'}</h1></div><div className="sale-header-actions"><button className="secondary" onClick={startNewBill}>New bill</button><button className="secondary" disabled={!activeFair} onClick={() => { setCreatingBillBook((current) => !current); setNewBillBookCode(''); setError('') }}>New bill book</button></div></header>
@@ -274,19 +300,31 @@ export default function Sales() {
       {lines.length > 0 && <AlphabetFilter label="Book first letter" value={cartLetter} onChange={setCartLetter} />}
       {lines.length === 0 ? <div className="empty-cart"><p>Your cart is empty.</p><button className="secondary" onClick={() => setView('catalog')}>Back to books</button></div> : sortByName(lines.filter((line) => matchesAlphabetFilter(books.find((book) => book.id === line.supply.bookId)?.title ?? '', cartLetter)), (line) => books.find((book) => book.id === line.supply.bookId)?.title ?? '').map((line) => {
         const book = books.find((item) => item.id === line.supply.bookId)
-        return <div className="cart-row" key={line.supply.id}>
-          <div><strong>{book?.title ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
-          <div className="quantity-control"><button aria-label={`Remove one ${book?.title}`} onClick={() => changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${book?.title}`} disabled={line.quantity >= (stock[line.supply.id] ?? 0) + (originalLineQuantities[line.supply.id] ?? 0)} onClick={() => changeQuantity(line.supply.id, 1)}>+</button></div>
-          <button className="remove-link" onClick={() => setLines((current) => current.filter((item) => item.supply.id !== line.supply.id))}>Remove</button>
+        return <div className="cart-entry" key={line.supply.id}>
+          <div className="cart-row">
+            <div><strong>{book?.title ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
+            <div className="quantity-control"><button aria-label={`Remove one ${book?.title}`} onClick={() => changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${book?.title}`} disabled={line.quantity >= (stock[line.supply.id] ?? 0) + (originalLineQuantities[line.supply.id] ?? 0)} onClick={() => changeQuantity(line.supply.id, 1)}>+</button></div>
+            <button className="remove-link" onClick={() => setLines((current) => current.filter((item) => item.supply.id !== line.supply.id))}>Remove</button>
+          </div>
+          {combo !== '' && customComboAllocation && <div className="bundle-allocation-row">
+            <label>{book?.title ?? 'Book'} pack share (%)<input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => setLineBundleShare(line.supply.id, event.target.value)} /></label>
+          </div>}
         </div>
       })}
       {lines.length > 0 && !lines.some((line) => matchesAlphabetFilter(books.find((book) => book.id === line.supply.bookId)?.title ?? '', cartLetter)) && <p>No selected books match this letter.</p>}
       {lines.length > 0 && <>
-        <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
-        <label>Custom price for this whole bill (optional)<input type="number" min="0" max={gross / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
+        <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Regular sale total</span><strong>{money(regularTotal)}</strong>{combo !== '' && <><span>Extra pack discount</span><strong>{money(Math.max(0, regularTotal - net))}</strong></>}<span>Customer pays</span><strong>{money(net)}</strong></div>
+        <label>Combo pack price (optional)<input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
+        {combo !== '' && <>
+          <label>Pack allocation<select value={customComboAllocation ? 'custom' : 'mrp'} onChange={(event) => setCustomAllocation(event.target.value === 'custom')}>
+            <option value="mrp">Allocate by each book's MRP (default)</option>
+            <option value="custom">Set an agreed percentage per book</option>
+          </select></label>
+          {customComboAllocation && <p className={bundleShareTotalBps === 10_000 ? 'success' : 'error'}>Book percentages: {(bundleShareTotalBps / 100).toFixed(2)}% of 100%</p>}
+        </>}
         <div className="cart-screen-actions">
           <button className="secondary" onClick={() => setView('catalog')}>Add more books</button>
-          <button className="primary" disabled={!fairId || !billNumber || net < 0 || net > gross} onClick={() => setCheckout(true)}>Continue to checkout</button>
+          <button className="primary" disabled={!fairId || !billNumber || net < 0 || net > regularTotal || (combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000)} onClick={() => setCheckout(true)}>Continue to checkout</button>
         </div>
       </>}
     </section>}
@@ -305,7 +343,7 @@ export default function Sales() {
         <label>Cash amount (₹)<input type="number" min="0" step="0.01" value={cash} onChange={(event) => { setCash(event.target.value); setOnline((Math.max(0, net - Math.round(Number(event.target.value || 0) * 100)) / 100).toFixed(2)) }} /></label>
         <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => setOnline(event.target.value)} /></label>
       </div>}
-      <p className="checkout-note">If the bill includes books from different creators, the entered whole-bill price is allocated by each line’s share of total MRP.</p>
+      <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Creator earnings then follow each supply’s stored store-share percentage.' : 'The combo price is allocated by each book’s share of total MRP. Creator earnings follow each supply’s stored store-share percentage.'}</p>
       <div className="checkout-actions"><button className="secondary" onClick={() => setCheckout(false)}>Back to cart</button><button className="primary" onClick={save}>{editingBillId ? 'Save bill changes' : 'Save bill'}</button></div>
     </section>}
   </>

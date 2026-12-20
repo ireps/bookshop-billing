@@ -4,6 +4,25 @@ import { largestRemainderAllocation, mrpSaleLine } from '../domain/pricing'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
 
+function validateBusinessDate(date: string) {
+  const parsedDate = Date.parse(`${date}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsedDate) || new Date(parsedDate).toISOString().slice(0, 10) !== date) {
+    throw new Error('Enter a valid business date')
+  }
+}
+
+function snapshotQuantity(snapshot: unknown): number | undefined {
+  if (typeof snapshot !== 'object' || snapshot === null || !('quantity' in snapshot)) return undefined
+  const quantity = snapshot.quantity
+  return typeof quantity === 'number' ? quantity : undefined
+}
+
+function snapshotNumber(snapshot: unknown, key: string): number | undefined {
+  if (typeof snapshot !== 'object' || snapshot === null || !(key in snapshot)) return undefined
+  const value = snapshot[key as keyof typeof snapshot]
+  return typeof value === 'number' ? value : undefined
+}
+
 export class InventoryService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
@@ -50,22 +69,119 @@ export class InventoryService {
     return result
   }
 
+  async editReceipt(receiptId: string, businessDate: string, lines: ReceiptLineInput[], notes: string, reason: string) {
+    if (!reason.trim()) throw new Error('A reason for editing the receipt is required')
+    validateBusinessDate(businessDate)
+    if (lines.some((line) => !Number.isSafeInteger(line.quantity) || line.quantity < 0)) throw new Error('Receipt quantities must be non-negative whole numbers')
+    if (!lines.some((line) => line.quantity > 0)) throw new Error('A receipt must include at least one positive quantity')
+    if (new Set(lines.map((line) => line.bookSupplyId)).size !== lines.length) throw new Error('A supply can only appear once on a receipt')
+
+    const [receipts, existingMovements, supplies] = await Promise.all([
+      this.repository.getAll('InventoryReceipt') as Promise<Extract<EntityEnvelope, { type: 'InventoryReceipt' }>[]>,
+      this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
+      this.repository.getAll('BookSupply') as Promise<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>,
+    ])
+    const receipt = receipts.find((item) => item.id === receiptId)
+    if (!receipt || receipt.status !== 'posted') throw new Error('Only posted receipts can be edited')
+    const oldMovements = existingMovements.filter((movement) => movement.sourceType === 'InventoryReceipt' && movement.sourceId === receipt.id)
+    if (!oldMovements.length) throw new Error('No inventory movements were found for this receipt')
+
+    for (const movement of oldMovements) {
+      const supply = supplies.find((item) => item.id === movement.bookSupplyId)
+      if (!supply || supply.settlementPartnerId !== receipt.partnerId) {
+        throw new Error('A receipt supply no longer belongs to its original settlement partner')
+      }
+    }
+    const movementBySupply = new Map(oldMovements.map((movement) => [movement.bookSupplyId, movement]))
+    const movements: Extract<EntityEnvelope, { type: 'InventoryMovement' }>[] = []
+    const now = new Date().toISOString()
+    for (const line of lines.filter((item) => item.quantity > 0)) {
+      const supply = supplies.find((item) => item.id === line.bookSupplyId)
+      if (!supply) throw new Error('A selected book supply could not be found')
+      if (supply.settlementPartnerId !== receipt.partnerId) throw new Error('Receipt supplies must belong to the same settlement partner')
+      const existing = movementBySupply.get(line.bookSupplyId)
+      movements.push(existing
+        ? { ...existing, quantityDelta: line.quantity, businessDate, updatedAt: now }
+        : {
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: receipt.fairId, bookSupplyId: line.bookSupplyId,
+          movementType: 'receipt', quantityDelta: line.quantity, sourceType: 'InventoryReceipt',
+          sourceId: receipt.id, businessDate, reason: '', updatedAt: now,
+        })
+    }
+
+    const updatedReceipt = { ...receipt, businessDate, notes, updatedAt: now }
+    const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'InventoryReceipt', entityId: receipt.id,
+      operation: 'inventory-receipt-edited', beforeSnapshot: { receipt, movements: oldMovements },
+      afterSnapshot: { receipt: updatedReceipt, movements }, reason, createdAt: now,
+    }
+    const retainedIds = new Set(movements.map((movement) => movement.id))
+    const deleteIds = oldMovements.filter((movement) => !retainedIds.has(movement.id)).map((movement) => movement.id)
+    const records = [updatedReceipt, ...movements, audit].map((payload) => toLocalRecord(payload, payload.id))
+    await this.repository.applyChanges(records, deleteIds)
+  }
+
   async adjust(fairId: string, bookSupplyId: string, countedQuantity: number, reason: string, businessDate: string) {
     if (!reason.trim()) throw new Error('A reason is required')
+    if (!Number.isSafeInteger(countedQuantity) || countedQuantity < 0) throw new Error('Count must be a non-negative whole number')
+    validateBusinessDate(businessDate)
     const current = (await this.availableStock(fairId))[bookSupplyId] ?? 0
     const delta = countedQuantity - current
     if (delta === 0) return
     const now = new Date().toISOString()
+    const sourceId = crypto.randomUUID()
     const movement: Extract<EntityEnvelope, { type: 'InventoryMovement' }> = {
       type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId, movementType: 'adjustment',
-      quantityDelta: delta, sourceType: 'StockCount', sourceId: crypto.randomUUID(), businessDate, reason, updatedAt: now,
+      quantityDelta: delta, sourceType: 'StockCount', sourceId, businessDate, reason, updatedAt: now,
     }
     const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
-      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'BookSupply', entityId: bookSupplyId,
+      type: 'AuditLog', id: `stock-count-audit:${sourceId}`, entityType: 'BookSupply', entityId: bookSupplyId,
       operation: 'stock-adjustment', beforeSnapshot: { quantity: current }, afterSnapshot: { quantity: countedQuantity },
       reason, createdAt: now,
     }
     await this.repository.putMany([{ payload: movement, id: movement.id }, { payload: audit, id: audit.id }])
+  }
+
+  async editStockCount(movementId: string, countedQuantity: number, businessDate: string, reason: string) {
+    if (!reason.trim()) throw new Error('A reason for editing the stock count is required')
+    if (!Number.isSafeInteger(countedQuantity) || countedQuantity < 0) throw new Error('Count must be a non-negative whole number')
+    validateBusinessDate(businessDate)
+    const [movements, audits] = await Promise.all([
+      this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
+      this.repository.getAll('AuditLog') as Promise<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>,
+    ])
+    const movement = movements.find((item) => item.id === movementId)
+    if (!movement || movement.sourceType !== 'StockCount' || movement.movementType !== 'adjustment') {
+      throw new Error('Physical stock count posting not found')
+    }
+    const audit = audits.find((item) => item.id === `stock-count-audit:${movement.sourceId}`)
+      ?? audits.find((item) => item.entityType === 'BookSupply'
+        && item.entityId === movement.bookSupplyId
+        && item.operation === 'stock-adjustment'
+        && item.createdAt === movement.updatedAt)
+    const previousEdit = audits.filter((item) => item.entityType === 'InventoryMovement'
+      && item.entityId === movement.id && item.operation === 'stock-count-edited')
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
+    const previousCount = snapshotNumber(previousEdit?.beforeSnapshot, 'baselineQuantity')
+      ?? snapshotQuantity(audit?.beforeSnapshot)
+    if (previousCount === undefined) {
+      throw new Error('The original stock count audit could not be found')
+    }
+    if (!Number.isSafeInteger(previousCount) || previousCount < 0) throw new Error('The original stock count audit is invalid')
+
+    const now = new Date().toISOString()
+    const updatedMovement = { ...movement, quantityDelta: countedQuantity - previousCount, businessDate, updatedAt: now }
+    const editAudit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+      type: 'AuditLog', id: crypto.randomUUID(), entityType: 'InventoryMovement', entityId: movement.id,
+      operation: 'stock-count-edited',
+      beforeSnapshot: { movement, countedQuantity: previousCount + movement.quantityDelta, baselineQuantity: previousCount },
+      afterSnapshot: { movement: updatedMovement, countedQuantity },
+      reason, createdAt: now,
+    }
+    await this.repository.applyChanges(
+      [updatedMovement, editAudit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
   }
 
   async reverseOrVoidMovement(sourceId: string, fairId: string, businessDate: string, reason: string) {
@@ -98,6 +214,7 @@ export interface SaleLineInput {
   mrpUnitPaise: number
   saleUnitPaise: number
   storeShareBps: number
+  bundleShareBps?: number
   bookId: string
   creatorPartnerId: string
   settlementPartnerId: string
@@ -164,8 +281,21 @@ export class SalesService {
     if (!Number.isSafeInteger(grossMrpPaise) || !Number.isSafeInteger(regularSalePaise) || !Number.isSafeInteger(netSalePaise) || netSalePaise < 0 || netSalePaise > grossMrpPaise) {
       throw new Error('Invalid selling amount')
     }
+    if (isCombo && netSalePaise > regularSalePaise) throw new Error('Combo pack price cannot exceed the regular sale total')
+    const hasCustomBundleShares = input.lines.some((line) => line.bundleShareBps !== undefined)
+    if (hasCustomBundleShares && !isCombo) throw new Error('Custom book percentages require a combo pack price')
+    if (hasCustomBundleShares && (input.lines.some((line) => !Number.isSafeInteger(line.bundleShareBps)
+      || (line.bundleShareBps ?? -1) < 0 || (line.bundleShareBps ?? 10_001) > 10_000)
+      || input.lines.reduce((sum, line) => sum + (line.bundleShareBps ?? 0), 0) !== 10_000)) {
+      throw new Error('Combo book percentages must total 100%')
+    }
     const allocations = isCombo
-      ? largestRemainderAllocation(input.lines.map((line) => line.quantity * line.mrpUnitPaise), netSalePaise)
+      ? largestRemainderAllocation(
+        hasCustomBundleShares
+          ? input.lines.map((line) => line.bundleShareBps!)
+          : input.lines.map((line) => line.quantity * line.mrpUnitPaise),
+        netSalePaise,
+      )
       : input.lines.map((line) => line.quantity * line.saleUnitPaise)
     const cashPaise = input.paymentMode === 'cash' ? netSalePaise : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
     const onlinePaise = input.paymentMode === 'online' ? netSalePaise : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
@@ -176,7 +306,9 @@ export class SalesService {
     const bill: Extract<EntityEnvelope, { type: 'SalesBill' }> = {
       type: 'SalesBill', id: billId, fairId: input.fairId, billBookCode: input.billBookCode,
       billNumber: input.billNumber, businessDate: input.businessDate, enteredAt: previousBill?.enteredAt ?? now,
-      grossMrpPaise, discountPaise: grossMrpPaise - netSalePaise, netSalePaise, status: 'posted', updatedAt: now,
+      grossMrpPaise, discountPaise: grossMrpPaise - netSalePaise, netSalePaise,
+      bundleAllocationType: isCombo ? (hasCustomBundleShares ? 'custom' : 'mrp') : undefined,
+      status: 'posted', updatedAt: now,
     }
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
@@ -192,6 +324,7 @@ export class SalesService {
         bookId: line.bookId, creatorPartnerId: line.creatorPartnerId, settlementPartnerId: line.settlementPartnerId,
         quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, grossAmountPaise: lineGross,
         discountPaise: lineGross - lineNet, netSellingAmountPaise: lineNet,
+        bundleShareBpsSnapshot: isCombo && hasCustomBundleShares ? line.bundleShareBps : undefined,
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement,
         partnerEarningsPaise: partnerEarnings, discountShortfallPaise: calculation.discountShortfallPaise, updatedAt: now,
       }
