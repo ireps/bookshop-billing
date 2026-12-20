@@ -58,7 +58,8 @@ test('a day at the fair: sale, void, daily cash check and fair close', async ({ 
 
   // Void the first bill from the Recent bills list.
   const firstBill = page.locator('.bill-row', { hasText: 'A · 1' }).first()
-  await firstBill.getByRole('button', { name: 'Void' }).click()
+  await firstBill.getByRole('button', { name: /^More actions for bill A · 1$/ }).click()
+  await firstBill.getByRole('button', { name: 'Void', exact: true }).click()
   await page.getByRole('dialog').getByLabel('Duplicate entry').check()
   await page.getByRole('dialog').getByRole('button', { name: 'Void bill' }).click()
   await expect(toast(page)).toContainText('Bill voided: A · 1.')

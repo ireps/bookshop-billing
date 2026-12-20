@@ -1,7 +1,6 @@
 /* Order: Tailwind's base, then the old app CSS (being phased out), then shadcn components and utilities, which win. */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 @import "tailwindcss";
-@import "./legacy.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
 
@@ -74,4 +73,14 @@
 @layer components {
   .error { color: var(--destructive); font-weight: 500; }
   .success { color: var(--success); }
+}
+
+/* Printing: hide controls, plain white page. */
+@media print {
+  .no-print, .toast-region { display: none !important; }
+  body { background: white; }
+  aside[aria-label="Primary navigation"] { display: none !important; }
+  .md\:pl-60 { padding-left: 0 !important; }
+  main { padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .printable { border: 0; box-shadow: none; }
 }

@@ -8,7 +8,12 @@ import { settingsFormSchema } from '../forms/schemas'
 import { useAppStore } from '../stores/appStore'
 import { todayLocal } from '../domain/dates'
 import Toast from '../components/Toast'
-import Field from '../components/Field'
+import Field, { FormGrid } from '../components/Field'
+import PageHeader from '../components/PageHeader'
+import { ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Alert } from '../components/ui/alert'
+import { Button } from '../components/ui/button'
+import { Card, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
 import { storageClass, storageMessage } from '../components/storageMessage'
 
 const service = new SettingsService(repository)
@@ -75,32 +80,46 @@ export default function Settings() {
 
   const hasPin = Boolean(settings?.pinHash)
   const backupCurrent = settings ? !backupDue(lastBackupAt, openedAt, settings.backupReminderDays) : false
-  return <>
-    <header className="page-header"><div><p className="eyebrow">Shop set-up</p><h1>Settings</h1></div></header>
+  const warn = storageClass(storageProtection, backupCurrent) === 'error' || !lastBackupAt
+  return <div className="grid gap-6">
+    <PageHeader title="Settings" description="Shop set-up" />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-    <form className="panel form-grid" noValidate onSubmit={(event) => void save(event)}>
-      <h2>Shop</h2>
-      <Field label="Shop name" error={errors.shopName?.message}><input {...register('shopName')} /></Field>
-      <Field label="Default fair discount (%)" error={errors.discount?.message}><input type="number" min="0" max="100" step="0.01" {...register('discount')} /></Field>
-      <Field label="Default OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
-      <Field label="Backup reminder (days)" error={errors.reminderDays?.message}><input type="number" min="1" max="30" inputMode="numeric" {...register('reminderDays')} /></Field>
-      <Field label="Low-stock alert at (copies)" error={errors.lowStock?.message}><input type="number" min="0" inputMode="numeric" {...register('lowStock')} /></Field>
-      <p className="full-row hint">The discount and share fill in new fairs and partners. A book’s own alert level, set under Partners → Prices, wins over this one.</p>
-      <button type="submit" className="primary" disabled={!settings || isSubmitting}>Save settings</button>
-    </form>
-    <section className="panel form-grid">
-      <h2>Finance PIN</h2>
-      <p className="full-row">{hasPin ? 'Finance is locked with a PIN.' : 'No PIN yet: anyone using this iPad can open Finance.'} The PIN hides the screen from helpers; it does not encrypt the data.</p>
-      {settings?.pinResetAt && <p className="full-row error">The Finance PIN was reset without the old PIN on {todayLocal(new Date(settings.pinResetAt))}.</p>}
-      {hasPin && <label>Current PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, ''))} /></label>}
-      <label>New PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, ''))} placeholder="4 to 6 digits" /></label>
-      <button className="primary" disabled={newPin.length < 4 || (hasPin && currentPin.length < 4)} onClick={() => void changePin('set')}>{hasPin ? 'Change PIN' : 'Set PIN'}</button>
-      {hasPin && <button className="secondary" disabled={currentPin.length < 4} onClick={() => void changePin('remove')}>Remove PIN</button>}
-    </section>
-    <section className="panel">
-      <h2>Data safety</h2>
-      <p className={storageClass(storageProtection, backupCurrent)}>{storageMessage(storageProtection, backupCurrent)}</p>
-      <p className={lastBackupAt ? '' : 'error'}>{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup yet. Create one in Finance → Backup.'}</p>
-    </section>
-  </>
+    <Card>
+      <form className="grid gap-4" noValidate onSubmit={(event) => void save(event)}>
+        <CardHeader><CardTitle>Shop</CardTitle></CardHeader>
+        <FormGrid>
+          <Field label="Shop name" error={errors.shopName?.message}><input {...register('shopName')} /></Field>
+          <Field label="Default fair discount (%)" error={errors.discount?.message}><input type="number" min="0" max="100" step="0.01" {...register('discount')} /></Field>
+          <Field label="Default OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
+          <Field label="Backup reminder (days)" error={errors.reminderDays?.message}><input type="number" min="1" max="30" inputMode="numeric" {...register('reminderDays')} /></Field>
+          <Field label="Low-stock alert at (copies)" error={errors.lowStock?.message}><input type="number" min="0" inputMode="numeric" {...register('lowStock')} /></Field>
+        </FormGrid>
+        <p className="text-sm text-muted-foreground">The discount and share fill in new fairs and partners. A book’s own alert level, set under Partners → Prices, wins over this one.</p>
+        <CardFooter><Button type="submit" disabled={!settings || isSubmitting}>Save settings</Button></CardFooter>
+      </form>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Finance PIN</CardTitle></CardHeader>
+      <p className="text-sm text-muted-foreground">{hasPin ? 'Finance is locked with a PIN.' : 'No PIN yet: anyone using this iPad can open Finance.'} The PIN hides the screen from helpers; it does not encrypt the data.</p>
+      {settings?.pinResetAt && <Alert variant="warning">The Finance PIN was reset without the old PIN on {todayLocal(new Date(settings.pinResetAt))}.</Alert>}
+      <FormGrid>
+        {hasPin && <Field label="Current PIN"><input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, ''))} /></Field>}
+        <Field label="New PIN"><input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, ''))} placeholder="4 to 6 digits" /></Field>
+      </FormGrid>
+      <CardFooter>
+        {hasPin && <Button variant="outline" disabled={currentPin.length < 4} onClick={() => void changePin('remove')}>Remove PIN</Button>}
+        <Button disabled={newPin.length < 4 || (hasPin && currentPin.length < 4)} onClick={() => void changePin('set')}>{hasPin ? 'Change PIN' : 'Set PIN'}</Button>
+      </CardFooter>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Data safety</CardTitle></CardHeader>
+      <Alert variant={warn ? 'warning' : 'default'} className="grid-cols-[auto_1fr] gap-x-3">
+        {warn ? <ShieldAlert className="size-5 text-warning" aria-hidden /> : <ShieldCheck className="size-5 text-success" aria-hidden />}
+        <div className="grid gap-1">
+          <p>{storageMessage(storageProtection, backupCurrent)}</p>
+          <p className={lastBackupAt ? 'text-muted-foreground' : ''}>{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup yet. Create one in Finance → Backup.'}</p>
+        </div>
+      </Alert>
+    </Card>
+  </div>
 }

@@ -101,7 +101,7 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
             const count = closeCounts[supply.id] ?? { returned: 0, carried: stockRemaining[supply.id] ?? 0, damaged: 0, missing: 0 }
             const update = (field: CountField, value: number) => setCloseCounts((current) => ({ ...current, [supply.id]: { ...(current[supply.id] ?? count), [field]: Math.max(0, value) } }))
             const bookTitle = titleFor(supply)
-            return <TableRow className="close-row table-row!" key={supply.id}>
+            return <TableRow className="close-row" key={supply.id}>
               <TableCell><span className="font-medium">{bookTitle ?? UNLINKED} · calculated {stockRemaining[supply.id] ?? 0}</span>
                 {!bookTitle && <span className="block text-xs text-muted-foreground">Book record unavailable · supply ID {supply.id}</span>}</TableCell>
               {countFields.map(([field, label]) => <TableCell key={field} className="text-right">
