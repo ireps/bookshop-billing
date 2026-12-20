@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { LocalRepository } from '../db/localRepository'
+import { useEffect, useState } from 'react'
+import { repository } from '../db/localRepository'
 import {
   ReportService, billsCsv, booksSoldCsv, partnerStatementCsv, salesByDayCsv, stockCsv,
   type BookSoldRow, type FairCloseSummary, type PartnerStatement, type SalesDayRow, type StockRow,
@@ -27,9 +27,9 @@ interface Loaded { key: string; booksSold?: BookSoldRow[]; days?: SalesDayRow[];
 
 const REPORTS: [Report, string][] = [['books', 'Books sold'], ['days', 'Sales by day'], ['stock', 'Stock'], ['partner', 'Partner statement'], ['close', 'Fair close summary']]
 
+const service = new ReportService(repository)
+
 export default function Reports({ fairId, onMessage, onError }: Props) {
-  const repository = useMemo(() => new LocalRepository(), [])
-  const service = useMemo(() => new ReportService(repository), [repository])
   const [report, setReport] = useState<Report>('books')
   const [partners, setPartners] = useState<Partner[]>([])
   const [fairs, setFairs] = useState<Fair[]>([])
@@ -49,7 +49,7 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
       setFairs(nextFairs)
       setClosings(nextClosings.sort((left, right) => right.businessDate.localeCompare(left.businessDate)))
     })
-  }, [repository])
+  }, [])
 
   const fair = fairId || undefined
   const shownClosings = closings.filter((close) => !fair || close.fairId === fair)
@@ -69,7 +69,7 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
       .then((result) => { if (!cancelled) setLoaded({ key, ...result }) })
       .catch((caught) => onError(caught instanceof Error ? caught.message : 'Report could not be loaded'))
     return () => { cancelled = true }
-  }, [service, key, report, fair, partnerId, chosenCloseId, onError])
+  }, [key, report, fair, partnerId, chosenCloseId, onError])
   const current: Loaded = loaded.key === key ? loaded : { key }
   const { booksSold, days, stock, statement, closeSummary } = current
 

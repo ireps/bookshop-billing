@@ -66,6 +66,10 @@ export class AppDatabase extends Dexie {
         await records.put({ id: counter.id, type: counter.type, updatedAt: counter.updatedAt, payload: counter } satisfies LocalRecord)
       }
     })
+    // Lets screens read one fair's bills, movements and so on without loading every record.
+    this.version(4).stores({
+      records: 'id, type, updatedAt, [type+payload.fairId]',
+    })
   }
 }
 

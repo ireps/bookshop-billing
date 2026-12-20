@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { LocalRepository } from '../db/localRepository'
+import { useCallback, useEffect, useState } from 'react'
+import { repository } from '../db/localRepository'
 import { SalesService, type BillDetail } from '../services/transactions'
 import { filterBills } from '../domain/billSearch'
 import { sortByName } from '../domain/alphabetFilter'
@@ -16,9 +16,9 @@ const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 const billLabel = (bill: Bill) => `${bill.billBookCode} · ${bill.billNumber}`
 const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edited': 'Edited', void: 'Voided', 'sales-return': 'Books returned' }
 
+const sales = new SalesService(repository)
+
 export default function Bills() {
-  const repository = useMemo(() => new LocalRepository(), [])
-  const sales = useMemo(() => new SalesService(repository), [repository])
   const [fairs, setFairs] = useState<Fair[]>([])
   const [bills, setBills] = useState<Bill[]>([])
   const [fairId, setFairId] = useState('')
@@ -40,7 +40,7 @@ export default function Bills() {
   const load = useCallback(() => Promise.all([
     repository.getAll('Fair') as Promise<Fair[]>,
     repository.getAll('SalesBill') as Promise<Bill[]>,
-  ]), [repository])
+  ]), [])
   const refresh = async () => {
     const [nextFairs, nextBills] = await load()
     setFairs(nextFairs)

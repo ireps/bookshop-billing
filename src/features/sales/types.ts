@@ -1,0 +1,22 @@
+import type { EntityEnvelope } from '../../types/domain'
+
+export type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
+export type Book = Extract<EntityEnvelope, { type: 'Book' }>
+export type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
+export type Partner = Extract<EntityEnvelope, { type: 'Partner' }>
+export type SalesBill = Extract<EntityEnvelope, { type: 'SalesBill' }>
+export type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
+export type Payment = Extract<EntityEnvelope, { type: 'Payment' }>
+export type AuditLog = Extract<EntityEnvelope, { type: 'AuditLog' }>
+
+export interface DraftLine {
+  supply: BookSupply
+  quantity: number
+  mrpUnitPaise: number
+  saleUnitPaise: number
+  bundleShareBps: number
+}
+
+export type PaymentMode = 'cash' | 'online' | 'split'
+
+export const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`

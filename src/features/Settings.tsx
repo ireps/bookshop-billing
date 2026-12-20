@@ -1,63 +1,62 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { LocalRepository } from '../db/localRepository'
+import { useCallback, useEffect, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import type { z } from 'zod'
+import { repository } from '../db/localRepository'
 import { SettingsService, type AppSettings } from '../services/settings'
+import { settingsFormSchema } from '../forms/schemas'
 import { useAppStore } from '../stores/appStore'
 import { todayLocal } from '../domain/dates'
 import Toast from '../components/Toast'
+import Field from '../components/Field'
 import { storageClass, storageMessage } from '../components/storageMessage'
 
+const service = new SettingsService(repository)
 const percent = (bps: number) => String(bps / 100)
-const toBps = (value: string) => Math.round(Number(value) * 100)
+type SettingsForm = z.input<typeof settingsFormSchema>
+
+function formValues(settings: AppSettings): SettingsForm {
+  return {
+    shopName: settings.shopName, discount: percent(settings.defaultDiscountBps), share: percent(settings.defaultStoreShareBps),
+    reminderDays: String(settings.backupReminderDays), lowStock: String(settings.lowStockThreshold),
+  }
+}
 
 export default function Settings() {
-  const repository = useMemo(() => new LocalRepository(), [])
-  const service = useMemo(() => new SettingsService(repository), [repository])
   const { storageProtection, lastBackupAt, setShopName } = useAppStore()
   const [settings, setSettings] = useState<AppSettings>()
-  const [shopName, setShopNameDraft] = useState('')
-  const [discount, setDiscount] = useState('')
-  const [share, setShare] = useState('')
-  const [reminderDays, setReminderDays] = useState('')
-  const [lowStock, setLowStock] = useState('')
   const [currentPin, setCurrentPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<SettingsForm, unknown, z.output<typeof settingsFormSchema>>({
+    resolver: zodResolver(settingsFormSchema),
+  })
 
   useEffect(() => {
     let cancelled = false
     void service.get().then((loaded) => {
       if (cancelled) return
       setSettings(loaded)
-      setShopNameDraft(loaded.shopName)
-      setDiscount(percent(loaded.defaultDiscountBps))
-      setShare(percent(loaded.defaultStoreShareBps))
-      setReminderDays(String(loaded.backupReminderDays))
-      setLowStock(String(loaded.lowStockThreshold))
+      reset(formValues(loaded))
     })
     return () => { cancelled = true }
-  }, [service])
+  }, [reset])
 
-  async function save() {
+  const save = handleSubmit(async (values) => {
     setError(''); setMessage('')
-    // An emptied field would otherwise save as 0 (for example, turning low-stock alerts off without saying so).
-    if ([shopName, discount, share, reminderDays, lowStock].some((value) => value.trim() === '')) {
-      return setError('Fill in every setting before saving')
-    }
     try {
-      const saved = await service.save({
-        shopName, defaultDiscountBps: toBps(discount), defaultStoreShareBps: toBps(share),
-        backupReminderDays: Number(reminderDays), lowStockThreshold: Number(lowStock),
-      })
+      const saved = await service.save(values)
       setSettings(saved)
       setShopName(saved.shopName)
+      reset(formValues(saved))
       setMessage('Settings saved.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Settings not saved')
     }
-  }
+  })
 
   async function changePin(action: 'set' | 'remove') {
     setError(''); setMessage('')
@@ -76,16 +75,16 @@ export default function Settings() {
   return <>
     <header className="page-header"><div><p className="eyebrow">Shop set-up</p><h1>Settings</h1></div></header>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-    <section className="panel form-grid">
+    <form className="panel form-grid" noValidate onSubmit={(event) => void save(event)}>
       <h2>Shop</h2>
-      <label>Shop name<input required value={shopName} onChange={(event) => setShopNameDraft(event.target.value)} /></label>
-      <label>Default fair discount (%)<input type="number" min="0" max="100" step="0.01" value={discount} onChange={(event) => setDiscount(event.target.value)} /></label>
-      <label>Default OnlyCartoons share (%)<input type="number" min="0" max="100" step="0.01" value={share} onChange={(event) => setShare(event.target.value)} /></label>
-      <label>Backup reminder (days)<input type="number" min="1" max="30" inputMode="numeric" value={reminderDays} onChange={(event) => setReminderDays(event.target.value)} /></label>
-      <label>Low-stock alert at (copies)<input type="number" min="0" inputMode="numeric" value={lowStock} onChange={(event) => setLowStock(event.target.value)} /></label>
+      <Field label="Shop name" error={errors.shopName?.message}><input {...register('shopName')} /></Field>
+      <Field label="Default fair discount (%)" error={errors.discount?.message}><input type="number" min="0" max="100" step="0.01" {...register('discount')} /></Field>
+      <Field label="Default OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
+      <Field label="Backup reminder (days)" error={errors.reminderDays?.message}><input type="number" min="1" max="30" inputMode="numeric" {...register('reminderDays')} /></Field>
+      <Field label="Low-stock alert at (copies)" error={errors.lowStock?.message}><input type="number" min="0" inputMode="numeric" {...register('lowStock')} /></Field>
       <p className="full-row hint">The discount and share fill in new fairs and partners. A book’s own alert level, set under Partners → Supplies, wins over this one.</p>
-      <button className="primary" disabled={!settings} onClick={() => void save()}>Save settings</button>
-    </section>
+      <button type="submit" className="primary" disabled={!settings || isSubmitting}>Save settings</button>
+    </form>
     <section className="panel form-grid">
       <h2>Finance PIN</h2>
       <p className="full-row">{hasPin ? 'Finance is locked with a PIN.' : 'No PIN yet: anyone using this iPad can open Finance.'} The PIN hides the screen from helpers; it does not encrypt the data.</p>

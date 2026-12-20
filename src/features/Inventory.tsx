@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { LocalRepository } from '../db/localRepository'
+import { repository } from '../db/localRepository'
 import { InventoryService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
@@ -24,27 +24,48 @@ function snapshotNumber(snapshot: unknown, key: string): number | undefined {
   return typeof value === 'number' ? value : undefined
 }
 
+type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
+type Partner = Extract<EntityEnvelope, { type: 'Partner' }>
+
+/** Everything Inventory shows, read type by type (never the whole database). */
+async function loadInventory(fairId: string) {
+  const [fairs, partners, books, supplies, receipts, movements, audits, stock] = await Promise.all([
+    repository.getAll('Fair') as Promise<Fair[]>,
+    repository.getAll('Partner') as Promise<Partner[]>,
+    repository.getAll('Book') as Promise<Book[]>,
+    repository.getAll('BookSupply') as Promise<BookSupply[]>,
+    repository.getAll('InventoryReceipt') as Promise<InventoryReceipt[]>,
+    repository.getAll('InventoryMovement') as Promise<InventoryMovement[]>,
+    repository.getAll('AuditLog') as Promise<AuditLog[]>,
+    new InventoryService(repository).availableStock(fairId || undefined),
+  ])
+  // Names in postings use every record; the receive and count lists only offer active ones.
+  const visible = activeCatalog({ partners, books, supplies })
+  return {
+    fairs, partners, books, supplies, receipts, movements, audits, stock,
+    creators: visible.partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'),
+    publishers: visible.partners.filter((partner) => partner.partnerType === 'publisher' || partner.partnerType === 'mixed'),
+    activeBookIds: new Set(visible.books.map((book) => book.id)),
+    activeSupplyIds: new Set(visible.supplies.map((supply) => supply.id)),
+  }
+}
+
+type InventoryData = Awaited<ReturnType<typeof loadInventory>>
+const EMPTY: InventoryData = {
+  fairs: [], partners: [], books: [], supplies: [], receipts: [], movements: [], audits: [], stock: {},
+  creators: [], publishers: [], activeBookIds: new Set(), activeSupplyIds: new Set(),
+}
+
 export default function Inventory() {
-  const repository = new LocalRepository()
   const tab = useAppStore((state) => state.inventoryTab)
   const setTab = useAppStore((state) => state.openInventory)
-  const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
-  const [creators, setCreators] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
-  const [publishers, setPublishers] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
-  const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
-  const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
-  const [supplies, setSupplies] = useState<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>([])
-  const [activeBookIds, setActiveBookIds] = useState<Set<string>>(new Set())
-  const [activeSupplyIds, setActiveSupplyIds] = useState<Set<string>>(new Set())
-  const [receipts, setReceipts] = useState<InventoryReceipt[]>([])
-  const [movements, setMovements] = useState<InventoryMovement[]>([])
-  const [audits, setAudits] = useState<AuditLog[]>([])
+  const [data, setData] = useState<InventoryData>(EMPTY)
+  const { fairs, partners, books, supplies, receipts, movements, audits, stock, creators, publishers, activeBookIds, activeSupplyIds } = data
   const [date, setDate] = useState(todayLocal)
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({})
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [reason, setReason] = useState('')
-  const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const dismissMessage = useCallback(() => setMessage(''), [])
@@ -64,29 +85,14 @@ export default function Inventory() {
   const [countEditReason, setCountEditReason] = useState('')
 
   async function refresh() {
-    if (!repository) return
-    const all = await repository.getAll()
-    setFairs(all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair'))
-    const allPartners = all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner')
-    const allBooks = all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book')
-    const allSupplies = all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply')
-    // Names in postings use every record; the receive and count lists only offer active ones.
-    const visible = activeCatalog({ partners: allPartners, books: allBooks, supplies: allSupplies })
-    setPartners(allPartners)
-    setCreators(visible.partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'))
-    setPublishers(visible.partners.filter((partner) => partner.partnerType === 'publisher' || partner.partnerType === 'mixed'))
-    setBooks(allBooks)
-    setActiveBookIds(new Set(visible.books.map((book) => book.id)))
-    setSupplies(allSupplies)
-    setActiveSupplyIds(new Set(visible.supplies.map((supply) => supply.id)))
-    setReceipts(all.filter((item): item is InventoryReceipt => item.type === 'InventoryReceipt'))
-    setMovements(all.filter((item): item is InventoryMovement => item.type === 'InventoryMovement'))
-    setAudits(all.filter((item): item is AuditLog => item.type === 'AuditLog'))
-    const service = new InventoryService(repository)
-    setStock(await service.availableStock(fairId || undefined))
+    setData(await loadInventory(fairId))
   }
 
-  useEffect(() => { void refresh() }, [fairId])
+  useEffect(() => {
+    let cancelled = false
+    void loadInventory(fairId).then((loaded) => { if (!cancelled) setData(loaded) })
+    return () => { cancelled = true }
+  }, [fairId])
 
   function wholeNumber(text: string) {
     const value = Number(text)
