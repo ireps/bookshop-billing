@@ -1,3 +1,4 @@
+import { inactiveBooksInPack } from '../../services/comboPacks'
 import { useMemo, useState } from 'react'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import SearchBox from '../../components/SearchBox'
@@ -62,13 +63,16 @@ export default function Catalog({ catalogGroups, partnersById, stock, lines, dat
         {packs.map((pack) => {
           const titles = pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
           const mrp = pack.items.reduce((sum, item) => { const supply = suppliesById.get(item.bookSupplyId); return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0)
+          const inactive = inactiveBooksInPack(pack, [...suppliesById.values()], [...booksById.values()])
           const soldOut = packAtLimit(pack)
-          return <button className="grid cursor-pointer content-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut} onClick={() => onAddPack(pack)}>
+          return <button className="grid cursor-pointer content-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut || inactive.length > 0} onClick={() => onAddPack(pack)}>
             <strong className="font-medium">{pack.name}</strong>
             <small className="text-sm text-muted-foreground">{titles.join(' + ')}</small>
             <span className="tabular-nums">Pack {money(pack.pricePaise)}</span>
             {mrp > pack.pricePaise && <small className="text-sm text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}
-            <span className="text-sm font-medium text-primary">{soldOut ? 'Out of stock' : '+ Add to cart'}</span>
+            {inactive.length > 0
+              ? <span className="text-sm text-destructive">{inactive.join(', ')} {inactive.length === 1 ? 'is' : 'are'} inactive</span>
+              : <span className="text-sm font-medium text-primary">{soldOut ? 'Out of stock' : '+ Add to cart'}</span>}
           </button>
         })}
       </div>

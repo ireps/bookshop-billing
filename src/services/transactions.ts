@@ -1,5 +1,6 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
+import { inactiveBooksInPack, inactivePackMessage } from './comboPacks'
 import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
@@ -326,6 +327,8 @@ export class SalesService {
       } else {
         if (!pack) throw new Error('Combo pack not found')
         if (!pack.active) throw new Error(`${pack.name} is inactive. Make it active in Partners → Combo packs to sell it.`)
+        const inactive = inactiveBooksInPack(pack, supplies, books)
+        if (inactive.length) throw new Error(inactivePackMessage(pack.name, inactive))
         terms = pack
       }
       const parts = largestRemainderAllocation(terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)

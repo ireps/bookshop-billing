@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
 import { ComboPackService } from '../src/services/comboPacks'
+import { DeletionService } from '../src/services/deletion'
 import App from '../src/App'
 import { SalesService } from '../src/services/transactions'
 import { repository, seedShop, type SeededShop } from './uiSeed'
@@ -94,5 +95,15 @@ describe('Combo packs tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete Sold duo' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Mark inactive instead' }))
     await waitFor(async () => expect((await new ComboPackService(repository).list())[0].active).toBe(false))
+  })
+
+  it('warns on a pack that has an inactive book', async () => {
+    await new ComboPackService(repository).create({ name: 'Warn duo', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ] })
+    await new DeletionService(repository).deactivate('BookSupply', shop.publisherSupplyId)
+    await openTab()
+    expect(await screen.findByText(/Warn duo has an inactive book: Publisher Book/)).toBeTruthy()
   })
 })
