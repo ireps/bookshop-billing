@@ -25,7 +25,7 @@ export default function Toast({ message, error, onDismissMessage, onDismissError
   }, [error])
 
   const toast = 'toast flex items-start gap-3 rounded-lg border bg-card px-4 py-3 text-sm shadow-lg'
-  return <div className="toast-region pointer-events-none fixed inset-x-4 bottom-4 z-[60] grid justify-items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96">
+  return <div className="toast-region pointer-events-none fixed inset-x-4 bottom-20 z-[60] grid justify-items-end gap-2 sm:inset-x-auto sm:right-6 md:bottom-6 sm:w-96">
     {error && <div className={`${toast} toast-error pointer-events-auto w-full border-destructive/30`} role="alert">
       <span className="flex-1 text-destructive">{error}</span>
       <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" onClick={onDismissError}>Dismiss</button>

@@ -101,6 +101,18 @@ describe('Finance', () => {
   })
 })
 
+describe('Finance lists after the UI rework', () => {
+  it('filters settlements by partner and daily closings by fair separately, and names fair-close inputs by book', async () => {
+    render(<Finance onLock={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settlements' }))
+    expect(screen.getByRole('group', { name: 'Partner first letter' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Fair first letter' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fair close' }))
+    expect(screen.getByRole('group', { name: 'Fair first letter' })).toBeTruthy()
+    expect(await screen.findByLabelText('Returned: Test Book')).toBeTruthy()
+  })
+})
+
 describe('Partners prices', () => {
   it('shows the supplier\'s OnlyCartoons share instead of asking for one, and shows save errors', async () => {
     window.location.hash = '#/partners'

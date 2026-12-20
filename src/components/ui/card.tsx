@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import { cn } from '../../lib/utils'
 
 export function Card({ className, ...props }: ComponentProps<'section'>) {
-  return <section data-slot="card" className={cn('flex flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground shadow-xs', className)} {...props} />
+  return <section data-slot="card" className={cn('flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground shadow-xs', className)} {...props} />
 }
 export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return <div data-slot="card-header" className={cn('flex flex-wrap items-start justify-between gap-3', className)} {...props} />

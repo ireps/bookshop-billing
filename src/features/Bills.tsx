@@ -161,7 +161,7 @@ export default function Bills() {
       </div>
       {detail.returns.length > 0 && <div className="grid gap-1"><h3 className="text-sm font-medium">Returns</h3><ul className="grid gap-2 text-sm">{detail.returns.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-2">
         <span>{item.businessDate} · {item.lines.map((line) => `${detail.lines.find((entry) => entry.line.id === line.salesLineId)?.title ?? 'Book'} × ${line.quantity}`).join(', ')} · refund {money(item.refundPaise)} ({item.refundMode}) · {item.reason}</span>{' '}
-        <DeleteButton type="SalesReturn" id={item.id} name={`return from ${item.businessDate}`} onError={setError}
+        <DeleteButton as="button" type="SalesReturn" id={item.id} name={`return from ${item.businessDate}`} onError={setError}
           onDone={(done) => { setMessage(done); void openDetail(detail.bill.id).then(refresh) }} />
       </li>)}</ul></div>}
       <div className="grid gap-1">

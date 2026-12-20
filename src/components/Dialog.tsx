@@ -24,11 +24,24 @@ export function Dialog({ title, description, children, footer, onClose, classNam
     const previous = document.activeElement as HTMLElement | null
     // An autoFocus child has already taken focus; otherwise focus the first control.
     if (!panel.current?.contains(document.activeElement)) panel.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
-    return () => previous?.focus?.()
+    return () => {
+      // A Delete or Void item sits in a row menu that is hidden by now: give focus back to that menu's ⋯ button.
+      const target = previous?.closest('[hidden]') ? previous.closest('.row-menu')?.querySelector<HTMLElement>('button') : previous
+      target?.focus?.()
+    }
   }, [])
   return createPortal(<div className="dialog-backdrop fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
     onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
-    onKeyDown={(event) => { if (event.key === 'Escape') onClose() }}>
+    onKeyDown={(event) => {
+      if (event.key === 'Escape') { onClose(); return }
+      if (event.key !== 'Tab' || !panel.current) return
+      // Keep Tab inside the dialog (aria-modal).
+      const controls = [...panel.current.querySelectorAll<HTMLElement>('input, select, textarea, button, a[href]')].filter((element) => !element.hasAttribute('disabled'))
+      if (controls.length === 0) return
+      const first = controls[0], last = controls[controls.length - 1]
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+    }}>
     <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId}
       className={cn('dialog grid max-h-[90vh] w-full max-w-lg gap-4 overflow-y-auto rounded-xl border bg-card p-6 shadow-lg', className)}>
       <div className="grid gap-1.5">

@@ -6,7 +6,6 @@ import AlphabetFilter from '../../components/AlphabetFilter'
 import DeleteButton from '../../components/DeleteButton'
 import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
-import { FilterBar } from '../../components/SearchBox'
 import { Button } from '../../components/ui/button'
 import { Card, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
@@ -39,6 +38,7 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
   const [editingClosing, setEditingClosing] = useState<Rec<'DailyClosing'> | null>(null)
   const [closingResult, setClosingResult] = useState<Rec<'DailyClosing'> | null>(null)
   const [letter, setLetter] = useState('')
+  const [closingLetter, setClosingLetter] = useState('')
   const { register, handleSubmit, reset, getValues, formState: { errors } } = useForm<SettlementInput, unknown, SettlementOutput>({
     resolver: zodResolver(settlementFormSchema), defaultValues: blankSettlement(),
   })
@@ -87,10 +87,9 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
   const shownSettlements = settlements.filter((settlement) => !fairId || settlement.fairId === fairId)
   const shownClosings = dailyClosings.filter((closing) => !fairId || closing.fairId === fairId)
   const visibleSettlements = sortByName(shownSettlements, (settlement) => partnerName(settlement.partnerId)).filter((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter))
-  const visibleClosings = sortByName(shownClosings, (closing) => `${closingName(closing)} ${closing.businessDate}`).filter((closing) => matchesAlphabetFilter(closingName(closing), letter))
+  const visibleClosings = sortByName(shownClosings, (closing) => `${closingName(closing)} ${closing.businessDate}`).filter((closing) => matchesAlphabetFilter(closingName(closing), closingLetter))
   const actions = 'flex items-center justify-end gap-1'
   return <>
-    <FilterBar><AlphabetFilter label="Partner or fair first letter" value={letter} onChange={setLetter} /></FilterBar>
     <form noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
       <Card>
         <CardHeader><CardTitle>{editing ? 'Edit settlement' : 'Record settlement'}</CardTitle></CardHeader>
@@ -111,6 +110,7 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
     </form>
     <Card>
       <CardHeader><CardTitle>Settlement ledger</CardTitle></CardHeader>
+      <AlphabetFilter label="Partner first letter" value={letter} onChange={setLetter} />
       {visibleSettlements.length > 0 && <Table>
         <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead>Date</TableHead><TableHead>Direction</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>{visibleSettlements.map((settlement) => {
@@ -139,6 +139,7 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
       fairId={fairId} refresh={refresh} setMessage={setMessage} setError={setError} />
     <Card>
       <CardHeader><CardTitle>Daily closing records</CardTitle></CardHeader>
+      <AlphabetFilter label="Fair first letter" value={closingLetter} onChange={setClosingLetter} />
       {visibleClosings.length > 0 && <Table>
         <TableHeader><TableRow><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Expected</TableHead><TableHead className="text-right">Physical</TableHead><TableHead className="text-right">Difference</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>{visibleClosings.map((closing) => {

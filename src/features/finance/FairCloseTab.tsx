@@ -36,6 +36,7 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
   const [correctionReason, setCorrectionReason] = useState('')
   const [closeCounts, setCloseCounts] = useState<Record<string, Counts>>({})
   const [letter, setLetter] = useState('')
+  const [recordLetter, setRecordLetter] = useState('')
 
   const titleFor = (supply: Rec<'BookSupply'>) => bookTitles.get(supply.bookId)
   const unlinkedCount = useMemo(() => supplies.filter((supply) => !bookTitles.has(supply.bookId)).length, [supplies, bookTitles])
@@ -105,7 +106,7 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
               <TableCell><span className="font-medium">{bookTitle ?? UNLINKED} · calculated {stockRemaining[supply.id] ?? 0}</span>
                 {!bookTitle && <span className="block text-xs text-muted-foreground">Book record unavailable · supply ID {supply.id}</span>}</TableCell>
               {countFields.map(([field, label]) => <TableCell key={field} className="text-right">
-                <Input type="number" min="0" aria-label={label} className="ml-auto w-24 text-right tabular-nums" value={count[field]} onChange={(event) => update(field, Number(event.target.value) || 0)} />
+                <Input type="number" min="0" aria-label={`${label}: ${bookTitle ?? UNLINKED}`} className="ml-auto w-24 text-right tabular-nums" value={count[field]} onChange={(event) => update(field, Number(event.target.value) || 0)} />
               </TableCell>)}
             </TableRow>
           })}</TableBody>
@@ -120,9 +121,10 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
     </Card>
     <Card>
       <CardHeader><CardTitle>Fair closing records</CardTitle></CardHeader>
+      <AlphabetFilter label="Fair first letter" value={recordLetter} onChange={setRecordLetter} />
       {shownClosings.length > 0 && <Table>
         <TableHeader><TableRow><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead>Carried to</TableHead><TableHead>Reason</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-        <TableBody>{sortByName(shownClosings, fairName).map((close) => {
+        <TableBody>{sortByName(shownClosings, fairName).filter((close) => matchesAlphabetFilter(fairName(close), recordLetter)).map((close) => {
           const edits = auditsFor(auditLogs, 'FairClosing', close.id, ['fair-closing-edited', 'fair-closing-posted'])
           const name = `fair close of ${fairNames.get(close.fairId) ?? 'fair'}`
           return <TableRow key={close.id}>
