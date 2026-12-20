@@ -12,7 +12,9 @@ export default function BackupTab({ setMessage, setError }: Pick<TabProps, 'setM
   /** Creates a backup and hands it to the user. Returns how it was delivered; records the date unless cancelled. */
   async function saveBackup() {
     const blob = await new BackupService().createLocalPackage()
-    const result = await deliverBackup(blob, `onlycartoons-${todayLocal()}.ocbackup`)
+    const result = await deliverBackup(blob, `onlycartoons-${todayLocal()}.ocbackup`, {
+      confirmSaved: () => window.confirm('Was the backup file saved or sent? Press OK if you saved it (for example to Files), or Cancel if you closed without saving.'),
+    })
     if (result !== 'cancelled') recordBackup(new Date().toISOString())
     return result
   }

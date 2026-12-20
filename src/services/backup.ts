@@ -87,7 +87,12 @@ const REVOKE_DELAY_MS = 60_000
 export async function deliverBackup(
   blob: Blob,
   fileName: string,
-  env: { navigator?: Navigator; createLink?: () => DownloadLink } = {},
+  env: {
+    navigator?: Navigator
+    createLink?: () => DownloadLink
+    /** Asked when the share sheet reports cancel; iPad Safari can do that even after the file was saved to Files. */
+    confirmSaved?: () => boolean
+  } = {},
 ): Promise<BackupDelivery> {
   const nav = env.navigator ?? navigator
   const file = new File([blob], fileName, { type: blob.type || 'application/json' })
@@ -96,7 +101,7 @@ export async function deliverBackup(
       await nav.share({ files: [file], title: fileName })
       return 'shared'
     } catch (caught) {
-      if (caught instanceof DOMException && caught.name === 'AbortError') return 'cancelled'
+      if (caught instanceof DOMException && caught.name === 'AbortError') return env.confirmSaved?.() ? 'shared' : 'cancelled'
       // NotAllowedError (for example, no recent tap) and others: fall back to a download.
     }
   }

@@ -45,7 +45,7 @@ function Home() {
       {fairs?.length === 0 && <p className="panel">No open fair. Create one in Partners → Fairs.</p>}
     </section>
     <section className="panel data-safety">
-      <p className={storageClass(storageProtection)}>{storageMessage(storageProtection)}</p>
+      <p className={storageClass(storageProtection, !due)}>{storageMessage(storageProtection, !due)}</p>
       <p className={due ? 'error' : ''}>{backupText}</p>
     </section>
     <section className="action-grid">

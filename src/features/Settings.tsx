@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import { repository } from '../db/localRepository'
-import { SettingsService, type AppSettings } from '../services/settings'
+import { SettingsService, backupDue, type AppSettings } from '../services/settings'
 import { settingsFormSchema } from '../forms/schemas'
 import { useAppStore } from '../stores/appStore'
 import { todayLocal } from '../domain/dates'
@@ -25,6 +25,8 @@ function formValues(settings: AppSettings): SettingsForm {
 export default function Settings() {
   const { storageProtection, lastBackupAt, setShopName } = useAppStore()
   const [settings, setSettings] = useState<AppSettings>()
+  // Read the clock once, so rendering stays pure.
+  const [openedAt] = useState(() => new Date())
   const [currentPin, setCurrentPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [message, setMessage] = useState('')
@@ -72,6 +74,7 @@ export default function Settings() {
   }
 
   const hasPin = Boolean(settings?.pinHash)
+  const backupCurrent = settings ? !backupDue(lastBackupAt, openedAt, settings.backupReminderDays) : false
   return <>
     <header className="page-header"><div><p className="eyebrow">Shop set-up</p><h1>Settings</h1></div></header>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
@@ -96,7 +99,7 @@ export default function Settings() {
     </section>
     <section className="panel">
       <h2>Data safety</h2>
-      <p className={storageClass(storageProtection)}>{storageMessage(storageProtection)}</p>
+      <p className={storageClass(storageProtection, backupCurrent)}>{storageMessage(storageProtection, backupCurrent)}</p>
       <p className={lastBackupAt ? '' : 'error'}>{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup yet. Create one in Finance → Backup.'}</p>
     </section>
   </>
