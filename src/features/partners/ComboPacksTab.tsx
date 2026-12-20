@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { repository } from '../../db/localRepository'
-import { ComboPackService, type ComboPack } from '../../services/comboPacks'
+import { ComboPackService, inactiveBooksInPack, inactivePackMessage, type ComboPack } from '../../services/comboPacks'
 import { supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
@@ -148,6 +148,10 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
           <div className="grid gap-1">
             <p className="font-medium">{pack.name} <span className="tabular-nums text-muted-foreground">· {money(pack.pricePaise)}</span></p>
             <p className="text-sm text-muted-foreground">{pack.items.map((item) => `${titleOf(supplyOf(item.bookSupplyId))} · ${percent(item.packShareBps)}% · OnlyCartoons ${percent(item.storeShareBps)}%`).join(' | ')}</p>
+            {pack.active && (() => {
+              const inactive = inactiveBooksInPack(pack, supplies, books)
+              return inactive.length > 0 && <p className="text-sm text-destructive">{inactivePackMessage(pack.name, inactive)} Sales can't sell it until then.</p>
+            })()}
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={pack.active ? 'active' : 'inactive'} />

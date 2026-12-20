@@ -7,6 +7,26 @@ import type { ComboPackItem, EntityEnvelope } from '../types/domain'
 export type ComboPack = Extract<EntityEnvelope, { type: 'ComboPack' }>
 type Supply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
+type Book = Extract<EntityEnvelope, { type: 'Book' }>
+
+/** Titles of the pack's books that can't be sold: the price line or the book is inactive, or it is gone. */
+export function inactiveBooksInPack(pack: Pick<ComboPack, 'items'>, supplies: Supply[], books: Book[], only?: (bookSupplyId: string) => boolean) {
+  return pack.items.filter((item) => !only || only(item.bookSupplyId)).flatMap((item) => {
+    const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
+    const book = supply && books.find((entry) => entry.id === supply.bookId)
+    if (supply && book && supply.active !== false && book.active !== false) return []
+    return [book?.title ?? 'A deleted book']
+  })
+}
+
+/** The message shown when a pack can't be sold because of inactive books. */
+export function inactivePackMessage(packName: string, titles: string[]) {
+  return `${packName} has an inactive book: ${titles.join(', ')}. Make it active again in Partners, or take it out of the pack.`
+}
+
+function refuseInactive(titles: string[]) {
+  if (titles.length) throw new Error(`${titles.join(', ')} ${titles.length === 1 ? 'is' : 'are'} inactive. Make it active again in Partners, or choose another book.`)
+}
 
 /** Checks a pack against its books' current MRPs. Throws a message for the screen. */
 export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal(), checkMrp = true) {
@@ -46,7 +66,9 @@ export class ComboPackService {
   list() { return this.repository.getAll('ComboPack') as Promise<ComboPack[]> }
 
   async create(input: { name: string; pricePaise: number; items: ComboPackItem[]; active: boolean }) {
-    validatePack(input, await this.supplies())
+    const supplies = await this.supplies()
+    validatePack(input, supplies)
+    refuseInactive(inactiveBooksInPack(input, supplies, await this.books()))
     const pack: ComboPack = { type: 'ComboPack', id: crypto.randomUUID(), ...input, name: input.name.trim(), updatedAt: new Date().toISOString() }
     await this.repository.put(pack, pack.id)
     return pack
@@ -58,7 +80,11 @@ export class ComboPackService {
     if (!previous) throw new Error('Combo pack not found')
     // Only a new price or new books are checked against today's MRP, so an old pack can still be renamed or made inactive.
     const termsChanged = pack.pricePaise !== previous.pricePaise || JSON.stringify(pack.items) !== JSON.stringify(previous.items)
-    validatePack(pack, await this.supplies(), todayLocal(), termsChanged)
+    const supplies = await this.supplies()
+    validatePack(pack, supplies, todayLocal(), termsChanged)
+    // Books already in the pack may have gone inactive since; only books being added must be active.
+    const before = new Set(previous.items.map((item) => item.bookSupplyId))
+    refuseInactive(inactiveBooksInPack(pack, supplies, await this.books(), (id) => !before.has(id)))
     const updated: ComboPack = { ...pack, name: pack.name.trim(), updatedAt: new Date().toISOString() }
     const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
       type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ComboPack', entityId: pack.id, operation: 'combopack-edited',
@@ -68,4 +94,5 @@ export class ComboPackService {
   }
 
   private supplies() { return this.repository.getAll('BookSupply') as Promise<Supply[]> }
+  private books() { return this.repository.getAll('Book') as Promise<Book[]> }
 }

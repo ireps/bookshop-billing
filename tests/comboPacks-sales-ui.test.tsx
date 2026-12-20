@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../src/db/database'
 import { ComboPackService } from '../src/services/comboPacks'
+import { DeletionService } from '../src/services/deletion'
 import Sales from '../src/features/Sales'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 import type { EntityEnvelope } from '../src/types/domain'
@@ -69,6 +70,15 @@ describe('Sales combo packs', () => {
     const lines = ((await repository.getAll('SalesLine')) as Extract<EntityEnvelope, { type: 'SalesLine' }>[]).filter((line) => line.billId === bill.id)
     expect(lines).toHaveLength(2)
     expect(lines.every((line) => line.comboPackId)).toBe(true)
+  })
+
+  it('disables a pack whose book is inactive and says which book', async () => {
+    await makePack(true)
+    await new DeletionService(repository).deactivate('BookSupply', shop.publisherSupplyId)
+    await renderSalesForFairA()
+    const tile = await screen.findByRole('button', { name: 'Add Duo combo pack' }) as HTMLButtonElement
+    expect(tile.disabled).toBe(true)
+    expect(tile.textContent).toContain('Publisher Book is inactive')
   })
 
   it('does not show an inactive pack', async () => {

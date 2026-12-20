@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/database'
-import { ComboPackService } from '../src/services/comboPacks'
+import { ComboPackService, inactiveBooksInPack } from '../src/services/comboPacks'
 import { SalesService } from '../src/services/transactions'
 import { DeletionService } from '../src/services/deletion'
 import { stockFromMovements } from '../src/services/transactions'
@@ -153,6 +153,46 @@ describe('Selling a combo pack', () => {
     const { lines } = await billLines('93')
     const { packsOnBill } = await import('../src/services/comboPacks')
     expect(packsOnBill(lines)).toEqual({ packs: [{ comboPackId: pack.id, quantity: 2 }], otherLines: [] })
+  })
+})
+
+describe('Combo packs with an inactive book', () => {
+  async function deactivate(type: 'Book' | 'BookSupply', id: string) {
+    await new DeletionService(repository).deactivate(type, id)
+  }
+
+  it('refuses to sell a pack whose price line or book is inactive, naming the book', async () => {
+    const pack = await duo()
+    await deactivate('BookSupply', shop.publisherSupplyId)
+    await expect(sellPack(pack.id)).rejects.toThrow('Duo has an inactive book: Publisher Book')
+  })
+
+  it('refuses a pack whose book (not only its price line) is inactive', async () => {
+    const pack = await duo()
+    await deactivate('Book', shop.bookId)
+    await expect(sellPack(pack.id)).rejects.toThrow('Duo has an inactive book: Test Book')
+  })
+
+  it('refuses inactive books when a pack is set up or its books change', async () => {
+    await deactivate('BookSupply', shop.publisherSupplyId)
+    await expect(duo()).rejects.toThrow('Publisher Book is inactive')
+  })
+
+  it('still lets an already sold bill be edited, and the pack be made inactive', async () => {
+    const pack = await duo()
+    await sellPack(pack.id)
+    await deactivate('BookSupply', shop.publisherSupplyId)
+    const { bill } = await billLines('90')
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], paymentMode: 'online', editingBillId: bill.id, correctionReason: 'Paid online' })
+    await packs().update({ ...pack, active: false }, 'Book withdrawn')
+    expect((await packs().list())[0].active).toBe(false)
+  })
+
+  it('lists the inactive books in a pack', async () => {
+    const pack = await duo()
+    await deactivate('BookSupply', shop.publisherSupplyId)
+    const [supplies, books] = await Promise.all([repository.getAll('BookSupply'), repository.getAll('Book')])
+    expect(inactiveBooksInPack(pack, supplies as never, books as never)).toEqual(['Publisher Book'])
   })
 })
 
