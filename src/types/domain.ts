@@ -2,7 +2,7 @@ export type EntityEnvelope =
   | { type: 'Fair'; id: string; name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscountBps: number; billBooks: string[]; updatedAt: string }
   | { type: 'Partner'; id: string; name: string; partnerType: 'creator' | 'publisher' | 'mixed'; contact: string; notes: string; defaultStoreShareBps: number; active: boolean; updatedAt: string }
   | { type: 'Book'; id: string; title: string; creatorPartnerId: string; isbn: string; edition: string; active: boolean; updatedAt: string }
-  | { type: 'BookSupply'; id: string; bookId: string; settlementPartnerId: string; mrpPaise: number; salePricePaise?: number; storeShareBps: number; effectiveDate: string; active: boolean; updatedAt: string }
+  | { type: 'BookSupply'; id: string; bookId: string; settlementPartnerId: string; mrpPaise: number; salePricePaise?: number; priceHistory?: { effectiveDate: string; mrpPaise: number; salePricePaise: number }[]; storeShareBps: number; effectiveDate: string; active: boolean; updatedAt: string }
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }
   | { type: 'InventoryReceipt'; id: string; fairId: string; partnerId: string; receiptReference: string; businessDate: string; notes: string; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'InventoryMovement'; id: string; fairId: string; bookSupplyId: string; movementType: 'receipt' | 'sale' | 'return' | 'damage' | 'adjustment' | 'carry-forward'; quantityDelta: number; sourceType: string; sourceId: string; businessDate: string; reason: string; updatedAt: string }

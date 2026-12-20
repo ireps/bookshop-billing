@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { largestRemainderAllocation, mrpShare, mrpSaleLine } from '../src/domain/pricing'
+import { largestRemainderAllocation, mrpShare, mrpSaleLine, supplyPriceAtDate } from '../src/domain/pricing'
 
 describe('pricing domain', () => {
   it('calculates MRP share in paise at 50 percent', () => {
@@ -40,5 +40,20 @@ describe('pricing domain', () => {
       storeRetainedPaise: 5000,
       discountShortfallPaise: 5000,
     })
+  })
+
+  it('uses the latest MRP and sale price effective on the requested date', () => {
+    const supply = {
+      type: 'BookSupply' as const, id: 'supply', bookId: 'book', settlementPartnerId: 'partner',
+      mrpPaise: 25000, salePricePaise: 22500, storeShareBps: 5000,
+      effectiveDate: '2026-12-01', active: true, updatedAt: '',
+      priceHistory: [
+        { effectiveDate: '2026-12-01', mrpPaise: 20000, salePricePaise: 18000 },
+        { effectiveDate: '2026-12-15', mrpPaise: 25000, salePricePaise: 22500 },
+      ],
+    }
+
+    expect(supplyPriceAtDate(supply, '2026-12-14')).toEqual({ effectiveDate: '2026-12-01', mrpPaise: 20000, salePricePaise: 18000 })
+    expect(supplyPriceAtDate(supply, '2026-12-15')).toEqual({ effectiveDate: '2026-12-15', mrpPaise: 25000, salePricePaise: 22500 })
   })
 })

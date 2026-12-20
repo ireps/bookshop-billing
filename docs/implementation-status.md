@@ -14,9 +14,9 @@ Status: complete by explicit owner authorization.
 ## Implemented phases
 
 - Foundation: Vite, React, TypeScript, Dexie, responsive iPad navigation.
-- Master data: fairs, partners, books, and book supplies.
+- Master data: fairs, editable partner details, books, and book supplies with editable details and effective-dated MRP/sale-price history.
 - Inventory: receipts, sales movements, stock counts, adjustments, reversals.
-- Sales: creator-grouped touch catalogue, per-supply sale prices (default 10% off MRP), cart checkout, proportional combo pricing, independent bill-book counters, split payments, direct bill editing, duplicate validation, and voids.
+- Sales: creator-grouped touch catalogue with prices selected by the sale date, per-supply sale prices (default 10% off MRP), cart checkout, proportional combo pricing, independent bill-book counters, split payments, direct bill editing, duplicate validation, and voids.
 - Inventory UX: creator-grouped stock cards, tap-based receiving without receipt references, and physical stock counts by fair.
 - Finance: MRP shares, partner earnings and balances, settlements, expenses, reconciliation.
 - Reporting: sales-by-day, stock remaining, plain sales CSV, fair close.

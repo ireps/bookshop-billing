@@ -46,6 +46,40 @@ describe('sales and inventory services', () => {
     expect(supplies.find((supply) => supply.id === supplyId)?.salePricePaise).toBe(19800)
   })
 
+  it('updates partner details without changing its identity', async () => {
+    const partners = await new PartnerService(repository).list()
+    const creator = partners.find((partner) => partner.id === creatorId)!
+    await new PartnerService(repository).update({
+      ...creator, name: 'Updated Creator', contact: 'creator@example.test', notes: 'Updated details',
+      defaultStoreShareBps: 6000,
+    })
+
+    const updated = (await new PartnerService(repository).list()).find((partner) => partner.id === creatorId)
+    expect(updated).toMatchObject({
+      id: creatorId, name: 'Updated Creator', contact: 'creator@example.test',
+      notes: 'Updated details', defaultStoreShareBps: 6000,
+    })
+  })
+
+  it('edits supply details and keeps price changes date-effective', async () => {
+    const service = new BookService(repository)
+    await service.updateSupply({
+      supplyId, bookId, settlementPartnerId: creatorId,
+      mrpPaise: 25000, salePricePaise: 23000, storeShareBps: 6000,
+      priceEffectiveDate: '2026-12-20',
+    })
+
+    const supplies = await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
+    const supply = supplies.find((item) => item.id === supplyId)!
+    expect(supply.priceHistory).toEqual([
+      { effectiveDate: '2026-12-19', mrpPaise: 22000, salePricePaise: 19800 },
+      { effectiveDate: '2026-12-20', mrpPaise: 25000, salePricePaise: 23000 },
+    ])
+    expect(supply.mrpPaise).toBe(25000)
+    expect(supply.salePricePaise).toBe(23000)
+    expect(supply.storeShareBps).toBe(6000)
+  })
+
   it('keeps bill-book counters independent', async () => {
     const sales = new SalesService(repository)
     expect(await sales.nextBillNumber(fairId, 'A')).toBe(1)
