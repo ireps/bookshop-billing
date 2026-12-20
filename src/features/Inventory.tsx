@@ -309,7 +309,7 @@ export default function Inventory() {
   const fairField = <Field label="Fair">
     <select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select>
   </Field>
-  const saveBar = (children: ReactNode) => <div className="sticky bottom-20 z-20 md:bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 px-1 py-3 backdrop-blur no-print">{children}</div>
+  const saveBar = (children: ReactNode) => <div className="sticky bottom-20 z-20 side:bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 px-1 py-3 backdrop-blur no-print">{children}</div>
 
   return <>
     <PageHeader title="Inventory" />

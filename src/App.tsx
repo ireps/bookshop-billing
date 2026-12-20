@@ -15,6 +15,7 @@ import { SettingsService } from './services/settings'
 import type { Destination } from './domain/routes'
 import { House, Package, ReceiptText, Settings, ShoppingCart, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { cn } from './lib/utils'
+import { SECTION_COLOURS } from './lib/sections'
 
 const NAV: [Destination, string, LucideIcon][] = [
   ['home', 'Home', House],
@@ -50,24 +51,24 @@ function App() {
   }, [setStorageProtection, loadLastBackup])
 
   return (
-    <div className="min-h-screen md:pl-60">
+    <div className="min-h-screen side:pl-60">
       <aside aria-label="Primary navigation"
-        className="no-print fixed inset-x-0 bottom-0 z-30 border-t bg-card md:inset-y-0 md:right-auto md:left-0 md:w-60 md:border-t-0 md:border-r">
-        <div className="hidden px-5 pt-6 pb-4 md:block">
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t bg-card side:inset-y-0 side:right-auto side:left-0 side:w-60 side:border-t-0 side:border-r">
+        <div className="hidden px-5 pt-6 pb-4 side:block">
           <p className="text-lg font-semibold tracking-tight">{shopName}</p>
           <p className="text-xs text-muted-foreground">Bookshop billing</p>
         </div>
-        <nav className="grid grid-cols-7 md:grid-cols-1 md:gap-1 md:px-3">
+        <nav className="grid grid-cols-7 side:grid-cols-1 side:gap-1 side:px-3">
           {NAV.map(([key, label, Icon]) => (
             <button key={key} type="button" aria-current={destination === key ? 'page' : undefined} onClick={() => setDestination(key)}
-              className={cn('flex cursor-pointer flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-muted-foreground md:h-10 md:flex-row md:gap-3 md:rounded-md md:px-3 md:py-0 md:text-sm',
-                'hover:text-foreground md:hover:bg-accent', destination === key && 'active text-primary md:bg-accent md:text-accent-foreground')}>
-              <Icon className="size-5 md:size-4" aria-hidden />{label}
+              className={cn('flex cursor-pointer flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-muted-foreground side:h-10 side:flex-row side:gap-3 side:rounded-md side:px-3 side:py-0 side:text-sm',
+                'hover:text-foreground side:hover:bg-accent', destination === key && cn('active font-semibold', SECTION_COLOURS[key].active))}>
+              <Icon className={cn('size-5 side:size-4', SECTION_COLOURS[key].icon)} aria-hidden />{label}
             </button>
           ))}
         </nav>
       </aside>
-      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-12">
+      <main data-section={destination} className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 md:px-8 md:pt-8 side:pb-12">
         <UpdatePrompt />
         <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading…</p>}>
         {destination === 'home' && <Home />}

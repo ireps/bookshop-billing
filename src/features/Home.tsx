@@ -11,6 +11,8 @@ import { Card, CardTitle } from '../components/ui/card'
 import { Alert } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
 import { cn } from '../lib/utils'
+import { SECTION_COLOURS } from '../lib/sections'
+import type { Destination } from '../domain/routes'
 
 const LOW_STOCK_SHOWN = 8
 
@@ -40,11 +42,11 @@ function Home() {
     <PageHeader title={shopName} description={`Today · ${todayLocal()}`} />
     <div className="grid gap-6">
       <section className="grid gap-4 sm:grid-cols-2" aria-label="Open fairs">
-        {fairs?.map(({ fair, billsToday, booksToday, lowStock }) => <Card key={fair.id} className="fair-today" aria-label={`${fair.name} today`} role="article">
+        {fairs?.map(({ fair, billsToday, booksToday, lowStock }) => <Card key={fair.id} className="fair-today border-t-4 border-t-teal-500" aria-label={`${fair.name} today`} role="article">
           <CardTitle>{fair.name}</CardTitle>
           <div className="grid grid-cols-2 gap-4">
-            <div><div aria-hidden><p className="text-2xl font-semibold">{billsToday}</p><p className="text-sm text-muted-foreground">{billsToday === 1 ? 'bill' : 'bills'} today</p></div><span className="sr-only">{plural(billsToday, 'bill', 'bills')} today</span></div>
-            <div><div aria-hidden><p className="text-2xl font-semibold">{booksToday}</p><p className="text-sm text-muted-foreground">{booksToday === 1 ? 'book' : 'books'} sold today</p></div><span className="sr-only">{plural(booksToday, 'book', 'books')} sold today</span></div>
+            <div><div aria-hidden><p className="text-2xl font-semibold text-sky-700">{billsToday}</p><p className="text-sm text-muted-foreground">{billsToday === 1 ? 'bill' : 'bills'} today</p></div><span className="sr-only">{plural(billsToday, 'bill', 'bills')} today</span></div>
+            <div><div aria-hidden><p className="text-2xl font-semibold text-orange-700">{booksToday}</p><p className="text-sm text-muted-foreground">{booksToday === 1 ? 'book' : 'books'} sold today</p></div><span className="sr-only">{plural(booksToday, 'book', 'books')} sold today</span></div>
           </div>
           {lowStock.length === 0 ? <p className="text-sm text-muted-foreground">No books are low on stock.</p> : <div className="grid gap-2">
             <h3 className="text-sm font-medium">Low stock</h3>
@@ -66,14 +68,14 @@ function Home() {
       </Alert>
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Quick actions">
         {([
-          ['Record a sale', 'Enter a physical bill', ShoppingCart, () => setDestination('sales')],
-          ['Find a bill', 'Check, return books or void', ReceiptText, () => setDestination('bills')],
-          ['Receive books', 'Add supplied stock', PackagePlus, () => openInventory('receive')],
-          ['Add stock count', 'Correct an inventory count', ClipboardList, () => openInventory('count')],
-          ['Find a book', 'Search catalogue and stock', BookSearch, () => setDestination('partners')],
-        ] as [string, string, LucideIcon, () => void][]).map(([title, text, Icon, go]) => <button key={title} type="button" onClick={go}
+          ['Record a sale', 'Enter a physical bill', ShoppingCart, 'sales', () => setDestination('sales')],
+          ['Find a bill', 'Check, return books or void', ReceiptText, 'bills', () => setDestination('bills')],
+          ['Receive books', 'Add supplied stock', PackagePlus, 'inventory', () => openInventory('receive')],
+          ['Add stock count', 'Correct an inventory count', ClipboardList, 'inventory', () => openInventory('count')],
+          ['Find a book', 'Search catalogue and stock', BookSearch, 'partners', () => setDestination('partners')],
+        ] as [string, string, LucideIcon, Destination, () => void][]).map(([title, text, Icon, section, go]) => <button key={title} type="button" onClick={go}
           className="flex cursor-pointer items-center gap-4 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-accent">
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground"><Icon className="size-5" aria-hidden /></span>
+          <span className={cn('grid size-10 shrink-0 place-items-center rounded-lg', SECTION_COLOURS[section].soft)}><Icon className="size-5" aria-hidden /></span>
           <span className="grid gap-0.5"><strong className="font-medium">{title}</strong><span className="text-sm text-muted-foreground">{text}</span></span>
         </button>)}
       </section>

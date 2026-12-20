@@ -170,7 +170,7 @@ export default function Sales() {
 
     {checkout && view === 'cart' && (draft.lines.length > 0 || draft.packs.length > 0) && <Checkout draft={draft} saving={saving} onBack={() => setCheckout(false)} onSave={() => void save()} />}
   </div>
-    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 md:bottom-4">
+    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 side:bottom-4">
       <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={openCart}>
         <span className="grid text-left"><strong>Cart</strong><small className="text-sm font-normal opacity-90">{draft.receiptCount} {draft.receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong className="tabular-nums">{money(draft.net)} · View cart →</strong>
       </Button>

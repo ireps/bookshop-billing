@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 217 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 220 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -106,3 +106,10 @@ Status: complete by explicit owner authorization.
 ## Build
 
 - Screens other than Home load when first opened; React, Dexie, the form libraries and the UI helpers each have their own file. The largest file is 218 KB (was 696 KB). The service worker precaches every file, so all screens open offline.
+
+## Layout, colour and unsaved bills
+
+- The sidebar shows only on a wide screen in landscape (at least 1000px). Phones and an iPad in portrait get the bottom bar.
+- Each part of the app has its own colour (Sales orange, Bills sky, Inventory amber, Partners violet, Finance emerald, Settings slate, Home teal): menu icons, the page title's bar, Home's shortcut tiles. Finance totals and Home fair cards have coloured tops; creators in Sales have coloured initials. Colours live in `src/lib/sections.ts`.
+- A new bill in progress is kept in the browser (localStorage). If the app or tab closes before it is saved, Sales brings it back with a notice and Start over. Saved records were already kept in IndexedDB.
+- The combo pack form keeps typed parts when books are added or removed; Spread by MRP spreads them on request.
