@@ -6,14 +6,15 @@ import { z } from 'zod'
  *   useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({ resolver: zodResolver(schema), defaultValues })
  */
 
-const MONEY = /^\d+(\.\d{1,2})?$/
+// "12", "12.5", "12." and ".5" (number inputs can give any of these); not "." alone.
+const MONEY = /^(\d+\.?\d{0,2}|\.\d{1,2})$/
 
 /** "12.5" → 1250 paise; undefined for blank, negative, text or more than two decimals. */
 export function rupeesToPaise(value: string): number | undefined {
   const text = value.trim()
   if (!MONEY.test(text)) return undefined
   const [whole, fraction = ''] = text.split('.')
-  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  const paise = Number(whole || '0') * 100 + Number(fraction.padEnd(2, '0'))
   return Number.isSafeInteger(paise) ? paise : undefined
 }
 
@@ -37,6 +38,10 @@ const PERCENT_MESSAGE = 'Enter a percentage from 0 to 100'
 const percent = z.string().refine((value) => percentToBps(value) !== undefined, PERCENT_MESSAGE).transform((value) => percentToBps(value)!)
 const positiveRupees = z.string()
   .refine((value) => (rupeesToPaise(value) ?? 0) > 0, 'Enter an amount greater than zero')
+  .transform((value) => rupeesToPaise(value)!)
+const rupeesOrBlank = z.string()
+  .transform((value) => value.trim() === '' ? '0' : value)
+  .refine((value) => rupeesToPaise(value) !== undefined, 'Enter an amount in rupees (0 or more)')
   .transform((value) => rupeesToPaise(value)!)
 const rupeesOrZero = z.string()
   .refine((value) => rupeesToPaise(value) !== undefined, 'Enter an amount in rupees (0 or more)')
@@ -132,7 +137,7 @@ export const settlementFormSchema = z.object({
 
 export const cashCheckFormSchema = z.object({
   businessDate: date,
-  openingFloat: rupeesOrZero,
+  openingFloat: rupeesOrBlank,
   physicalCash: rupeesOrZero,
 }).transform(({ openingFloat, physicalCash, businessDate }) => ({ businessDate, openingFloatPaise: openingFloat, physicalClosingCashPaise: physicalCash }))
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { InventoryService } from '../../services/transactions'
 import { salesCatalog } from '../../domain/catalog'
@@ -6,10 +6,10 @@ import { sortByName } from '../../domain/alphabetFilter'
 import type { AuditLog, Book, BookSupply, Fair, Partner, SalesBill } from './types'
 
 interface BaseData { fairs: Fair[]; books: Book[]; supplies: BookSupply[]; partners: Partner[]; audits: AuditLog[] }
-interface FairData { bills: SalesBill[]; stock: Record<string, number> }
+interface FairData { fairId: string; bills: SalesBill[]; stock: Record<string, number> }
 
 const emptyBase: BaseData = { fairs: [], books: [], supplies: [], partners: [], audits: [] }
-const emptyFair: FairData = { bills: [], stock: {} }
+const emptyFair: FairData = { fairId: '', bills: [], stock: {} }
 
 async function loadBase(): Promise<BaseData> {
   const [fairs, books, supplies, partners, audits] = await Promise.all([
@@ -27,7 +27,7 @@ async function loadFairData(fairId: string): Promise<FairData> {
     fairId ? repository.getByFair('SalesBill', fairId) : Promise.resolve([]),
     new InventoryService(repository).availableStock(fairId || undefined),
   ])
-  return { bills: (bills as SalesBill[]).sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)), stock }
+  return { fairId, bills: (bills as SalesBill[]).sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)), stock }
 }
 
 /**
@@ -39,6 +39,9 @@ export function useSalesData(fairChoice: string | undefined) {
   const [fairData, setFairData] = useState<FairData>(emptyFair)
 
   const fairId = fairChoice ?? base.fairs.find((fair) => fair.status === 'active')?.id ?? ''
+  // reload() can be called from a handler that closed over an older fair, so it reads the fair shown now.
+  const fairIdRef = useRef(fairId)
+  useEffect(() => { fairIdRef.current = fairId }, [fairId])
 
   useEffect(() => {
     let cancelled = false
@@ -53,10 +56,10 @@ export function useSalesData(fairChoice: string | undefined) {
 
   /** Reloads everything after a save or void. Rejects if the database cannot be read. */
   const reload = useCallback(async () => {
-    const [nextBase, nextFair] = await Promise.all([loadBase(), loadFairData(fairId)])
+    const [nextBase, nextFair] = await Promise.all([loadBase(), loadFairData(fairIdRef.current)])
     setBase(nextBase)
-    setFairData(nextFair)
-  }, [fairId])
+    setFairData((current) => nextFair.fairId === fairIdRef.current ? nextFair : current)
+  }, [])
 
   const patchFair = useCallback((updated: Fair) => {
     setBase((current) => ({ ...current, fairs: current.fairs.map((fair) => fair.id === updated.id ? updated : fair) }))
@@ -75,10 +78,12 @@ export function useSalesData(fairChoice: string | undefined) {
     () => sortByName(fairs.filter((fair) => fair.status === 'active' || fair.id === fairId), (fair) => fair.name),
     [fairs, fairId],
   )
-  const fairBills = useMemo(() => fairData.bills.filter((bill) => bill.fairId === fairId), [fairData.bills, fairId])
+  // Bills and stock loaded for another fair are not shown while this fair's load is still on its way.
+  const current = fairData.fairId === fairId ? fairData : emptyFair
+  const fairBills = current.bills
 
   return {
     fairId, activeFair, billBooks, fairOptions, booksById, suppliesById, partnersById, catalogGroups,
-    audits, fairBills, stock: fairData.stock, reload, patchFair,
+    audits, fairBills, stock: current.stock, reload, patchFair,
   }
 }

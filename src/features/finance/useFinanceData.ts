@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { FinancialService, ReportingService } from '../../services/finance'
 import type { EntityEnvelope } from '../../types/domain'
@@ -38,7 +38,14 @@ export function useFinanceData(fairId: string) {
     return () => { cancelled = true }
   }, [fairId])
 
-  const refresh = useCallback(async () => { setData(await loadAll(fairId)) }, [fairId])
+  // A refresh started before the fair filter changed must not overwrite the newer fair's figures.
+  const fairIdRef = useRef(fairId)
+  useEffect(() => { fairIdRef.current = fairId }, [fairId])
+  const refresh = useCallback(async () => {
+    const requested = fairIdRef.current
+    const next = await loadAll(requested)
+    if (requested === fairIdRef.current) setData(next)
+  }, [])
 
   const fairNames = useMemo(() => new Map(data.fairs.map((fair) => [fair.id, fair.name])), [data.fairs])
   const partnerNames = useMemo(() => new Map(data.partners.map((partner) => [partner.id, partner.name])), [data.partners])
