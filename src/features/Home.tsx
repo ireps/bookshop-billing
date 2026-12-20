@@ -5,6 +5,12 @@ import { useAppStore } from '../stores/appStore'
 import { storageClass, storageMessage } from '../components/storageMessage'
 import { ReportService, type HomeFair } from '../services/reports'
 import { DEFAULT_SETTINGS, SettingsService, backupDue } from '../services/settings'
+import { BookSearch, ClipboardList, PackagePlus, ReceiptText, ShieldAlert, ShieldCheck, ShoppingCart, type LucideIcon } from 'lucide-react'
+import PageHeader from '../components/PageHeader'
+import { Card, CardTitle } from '../components/ui/card'
+import { Alert } from '../components/ui/alert'
+import { Badge } from '../components/ui/badge'
+import { cn } from '../lib/utils'
 
 const LOW_STOCK_SHOWN = 8
 
@@ -31,30 +37,47 @@ function Home() {
       : `Last backup: ${todayLocal(new Date(lastBackupAt))}`
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
   return <>
-    <header className="page-header"><div><p className="eyebrow">Today · {todayLocal()}</p><h1>{shopName}</h1></div></header>
-    <section className="fair-today-grid">
-      {fairs?.map(({ fair, billsToday, booksToday, lowStock }) => <article key={fair.id} className="panel fair-today" aria-label={`${fair.name} today`}>
-        <h2>{fair.name}</h2>
-        <p className="fair-today-counts"><strong>{plural(billsToday, 'bill', 'bills')} today</strong><strong>{plural(booksToday, 'book', 'books')} sold today</strong></p>
-        {lowStock.length === 0 ? <p className="hint">No books are low on stock.</p> : <>
-          <h3>Low stock</h3>
-          <ul className="low-stock-list">{lowStock.slice(0, LOW_STOCK_SHOWN).map((item) => <li key={item.bookSupplyId}>{item.title} ({item.supplierName}): {item.quantity} left</li>)}</ul>
-          {lowStock.length > LOW_STOCK_SHOWN && <p className="hint">and {lowStock.length - LOW_STOCK_SHOWN} more. See Finance → Reports → Stock for the reorder list.</p>}
-        </>}
-      </article>)}
-      {fairs?.length === 0 && <p className="panel">No open fair. Create one in Partners → Fairs.</p>}
-    </section>
-    <section className="panel data-safety">
-      <p className={storageClass(storageProtection, !due)}>{storageMessage(storageProtection, !due)}</p>
-      <p className={due ? 'error' : ''}>{backupText}</p>
-    </section>
-    <section className="action-grid">
-      <button onClick={() => setDestination('sales')}><strong>Record a sale</strong><span>Enter a physical bill</span></button>
-      <button onClick={() => setDestination('bills')}><strong>Find a bill</strong><span>Check, return books or void</span></button>
-      <button onClick={() => openInventory('receive')}><strong>Receive books</strong><span>Add supplied stock</span></button>
-      <button onClick={() => openInventory('count')}><strong>Add stock count</strong><span>Correct an inventory count</span></button>
-      <button onClick={() => setDestination('partners')}><strong>Find a book</strong><span>Search catalogue and stock</span></button>
-    </section>
+    <PageHeader title={shopName} description={`Today · ${todayLocal()}`} />
+    <div className="grid gap-6">
+      <section className="grid gap-4 sm:grid-cols-2" aria-label="Open fairs">
+        {fairs?.map(({ fair, billsToday, booksToday, lowStock }) => <Card key={fair.id} className="fair-today" aria-label={`${fair.name} today`} role="article">
+          <CardTitle>{fair.name}</CardTitle>
+          <div className="grid grid-cols-2 gap-4">
+            <div><div aria-hidden><p className="text-2xl font-semibold">{billsToday}</p><p className="text-sm text-muted-foreground">{billsToday === 1 ? 'bill' : 'bills'} today</p></div><span className="sr-only">{plural(billsToday, 'bill', 'bills')} today</span></div>
+            <div><div aria-hidden><p className="text-2xl font-semibold">{booksToday}</p><p className="text-sm text-muted-foreground">{booksToday === 1 ? 'book' : 'books'} sold today</p></div><span className="sr-only">{plural(booksToday, 'book', 'books')} sold today</span></div>
+          </div>
+          {lowStock.length === 0 ? <p className="text-sm text-muted-foreground">No books are low on stock.</p> : <div className="grid gap-2">
+            <h3 className="text-sm font-medium">Low stock</h3>
+            <ul className="low-stock-list grid gap-1 text-sm">{lowStock.slice(0, LOW_STOCK_SHOWN).map((item) => <li key={item.bookSupplyId} className="flex items-center justify-between gap-2">
+              <span aria-hidden>{item.title} <span className="text-muted-foreground">({item.supplierName})</span></span><Badge variant="warning" aria-hidden>{item.quantity} left</Badge>
+              <span className="sr-only">{item.title} ({item.supplierName}): {item.quantity} left</span>
+            </li>)}</ul>
+            {lowStock.length > LOW_STOCK_SHOWN && <p className="text-sm text-muted-foreground">and {lowStock.length - LOW_STOCK_SHOWN} more. See Finance → Reports → Stock for the reorder list.</p>}
+          </div>}
+        </Card>)}
+        {fairs?.length === 0 && <Card><p className="text-sm text-muted-foreground">No open fair. Create one in Partners → Fairs.</p></Card>}
+      </section>
+      <Alert variant={due || storageClass(storageProtection, !due) === 'error' ? 'warning' : 'default'} className="data-safety grid-cols-[auto_1fr] gap-x-3">
+        {due || storageClass(storageProtection, !due) === 'error' ? <ShieldAlert className="size-5 text-warning" aria-hidden /> : <ShieldCheck className="size-5 text-success" aria-hidden />}
+        <div className="grid gap-1">
+          <p className={cn(storageClass(storageProtection, !due))}>{storageMessage(storageProtection, !due)}</p>
+          <p className={due ? 'error' : 'text-muted-foreground'}>{backupText}</p>
+        </div>
+      </Alert>
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Quick actions">
+        {([
+          ['Record a sale', 'Enter a physical bill', ShoppingCart, () => setDestination('sales')],
+          ['Find a bill', 'Check, return books or void', ReceiptText, () => setDestination('bills')],
+          ['Receive books', 'Add supplied stock', PackagePlus, () => openInventory('receive')],
+          ['Add stock count', 'Correct an inventory count', ClipboardList, () => openInventory('count')],
+          ['Find a book', 'Search catalogue and stock', BookSearch, () => setDestination('partners')],
+        ] as [string, string, LucideIcon, () => void][]).map(([title, text, Icon, go]) => <button key={title} type="button" onClick={go}
+          className="flex cursor-pointer items-center gap-4 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-accent">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground"><Icon className="size-5" aria-hidden /></span>
+          <span className="grid gap-0.5"><strong className="font-medium">{title}</strong><span className="text-sm text-muted-foreground">{text}</span></span>
+        </button>)}
+      </section>
+    </div>
   </>
 }
 
