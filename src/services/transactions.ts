@@ -140,27 +140,42 @@ export class InventoryService {
 
   /** Posts the difference between the counted and calculated stock. Returns false when they matched and nothing was posted. */
   async adjust(fairId: string, bookSupplyId: string, countedQuantity: number, reason: string, businessDate: string): Promise<boolean> {
+    return await this.postCount(fairId, [{ bookSupplyId, countedQuantity }], reason, businessDate) > 0
+  }
+
+  /**
+   * Posts a whole physical count in one transaction: one adjustment (with its own audit, so it stays editable)
+   * for each book whose count differs from the calculated stock. Returns how many were posted.
+   */
+  async postCount(fairId: string, counts: Array<{ bookSupplyId: string; countedQuantity: number }>, reason: string, businessDate: string): Promise<number> {
     if (!reason.trim()) throw new Error('A reason is required')
-    if (!Number.isSafeInteger(countedQuantity) || countedQuantity < 0) throw new Error('Count must be a non-negative whole number')
+    if (counts.some((count) => !Number.isSafeInteger(count.countedQuantity) || count.countedQuantity < 0)) throw new Error('Count must be a non-negative whole number')
+    if (new Set(counts.map((count) => count.bookSupplyId)).size !== counts.length) throw new Error('Each book can only be counted once per posting')
     validateBusinessDate(businessDate)
     return this.repository.transaction(async () => {
-      const current = (await this.availableStock(fairId))[bookSupplyId] ?? 0
-      const delta = countedQuantity - current
-      if (delta === 0) return false
+      const stock = await this.availableStock(fairId)
       const now = new Date().toISOString()
-      const sourceId = crypto.randomUUID()
-      const movement: Extract<EntityEnvelope, { type: 'InventoryMovement' }> = {
-        type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId, movementType: 'adjustment',
-        quantityDelta: delta, sourceType: 'StockCount', sourceId, businessDate, reason, updatedAt: now,
+      const payloads: Array<{ payload: EntityEnvelope; id: string }> = []
+      for (const { bookSupplyId, countedQuantity } of counts) {
+        const current = stock[bookSupplyId] ?? 0
+        const delta = countedQuantity - current
+        if (delta === 0) continue
+        const sourceId = crypto.randomUUID()
+        const movement: Extract<EntityEnvelope, { type: 'InventoryMovement' }> = {
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId, bookSupplyId, movementType: 'adjustment',
+          quantityDelta: delta, sourceType: 'StockCount', sourceId, businessDate, reason, updatedAt: now,
+        }
+        const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
+          type: 'AuditLog', id: `stock-count-audit:${sourceId}`, entityType: 'BookSupply', entityId: bookSupplyId,
+          operation: 'stock-adjustment', beforeSnapshot: { quantity: current }, afterSnapshot: { quantity: countedQuantity },
+          reason, createdAt: now,
+        }
+        payloads.push({ payload: movement, id: movement.id }, { payload: audit, id: audit.id })
       }
-      const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
-        type: 'AuditLog', id: `stock-count-audit:${sourceId}`, entityType: 'BookSupply', entityId: bookSupplyId,
-        operation: 'stock-adjustment', beforeSnapshot: { quantity: current }, afterSnapshot: { quantity: countedQuantity },
-        reason, createdAt: now,
-      }
+      if (!payloads.length) return 0
       this.repository.requireTransaction()
-      await this.repository.putMany([{ payload: movement, id: movement.id }, { payload: audit, id: audit.id }])
-      return true
+      await this.repository.putMany(payloads)
+      return payloads.length / 2
     })
   }
 
