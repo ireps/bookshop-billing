@@ -4,7 +4,12 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import DeleteButton from '../../components/DeleteButton'
-import Field from '../../components/Field'
+import Field, { FormGrid } from '../../components/Field'
+import RowMenu from '../../components/RowMenu'
+import { FilterBar } from '../../components/SearchBox'
+import { Button } from '../../components/ui/button'
+import { Card, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { matchesAlphabetFilter, sortByName } from '../../domain/alphabetFilter'
 import { todayLocal } from '../../domain/dates'
 import { settlementFormSchema } from '../../forms/schemas'
@@ -34,7 +39,6 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
   const [editingClosing, setEditingClosing] = useState<Rec<'DailyClosing'> | null>(null)
   const [closingResult, setClosingResult] = useState<Rec<'DailyClosing'> | null>(null)
   const [letter, setLetter] = useState('')
-  const [closingLetter, setClosingLetter] = useState('')
   const { register, handleSubmit, reset, getValues, formState: { errors } } = useForm<SettlementInput, unknown, SettlementOutput>({
     resolver: zodResolver(settlementFormSchema), defaultValues: blankSettlement(),
   })
@@ -79,37 +83,84 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
   }
 
   const partnerName = (partnerId: string) => partnerNames.get(partnerId) ?? ''
+  const closingName = (closing: Rec<'DailyClosing'>) => fairNames.get(closing.fairId) ?? ''
   const shownSettlements = settlements.filter((settlement) => !fairId || settlement.fairId === fairId)
   const shownClosings = dailyClosings.filter((closing) => !fairId || closing.fairId === fairId)
-  const closingName = (closing: Rec<'DailyClosing'>) => fairNames.get(closing.fairId) ?? ''
+  const visibleSettlements = sortByName(shownSettlements, (settlement) => partnerName(settlement.partnerId)).filter((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter))
+  const visibleClosings = sortByName(shownClosings, (closing) => `${closingName(closing)} ${closing.businessDate}`).filter((closing) => matchesAlphabetFilter(closingName(closing), letter))
+  const actions = 'flex items-center justify-end gap-1'
   return <>
-    <form className="panel form-grid" noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}><h2>{editing ? 'Edit settlement' : 'Record settlement'}</h2>
-      <Field label="Partner" error={errors.partnerId?.message}><select {...register('partnerId')}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
-      <Field label="Direction" error={errors.direction?.message}><select {...register('direction')}><option value="paid-to-partner">Paid to partner</option><option value="received-from-partner">Received from partner</option></select></Field>
-      <Field label="Amount in rupees" error={errors.amount?.message}><input type="number" min="0.01" step="0.01" {...register('amount')} /></Field>
-      <Field label="Payment method" error={errors.paymentMode?.message}><select {...register('paymentMode')}><option value="cash">Cash</option><option value="online">Online</option></select></Field>
-      <Field label="Reference" error={errors.reference?.message}><input {...register('reference')} /></Field>
-      <Field label="Settlement date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
-      {editing && <label>Reason for correction<input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label>}
-      <button className="primary" type="submit" disabled={Boolean(editing) && !correctionReason.trim()}>{editing ? 'Save changes' : 'Record settlement'}</button>
-      {editing && <button className="secondary" type="button" onClick={cancelEdit}>Cancel edit</button>}
+    <FilterBar><AlphabetFilter label="Partner or fair first letter" value={letter} onChange={setLetter} /></FilterBar>
+    <form noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
+      <Card>
+        <CardHeader><CardTitle>{editing ? 'Edit settlement' : 'Record settlement'}</CardTitle></CardHeader>
+        <FormGrid>
+          <Field label="Partner" error={errors.partnerId?.message}><select {...register('partnerId')}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
+          <Field label="Direction" error={errors.direction?.message}><select {...register('direction')}><option value="paid-to-partner">Paid to partner</option><option value="received-from-partner">Received from partner</option></select></Field>
+          <Field label="Amount in rupees" error={errors.amount?.message}><input type="number" min="0.01" step="0.01" {...register('amount')} /></Field>
+          <Field label="Payment method" error={errors.paymentMode?.message}><select {...register('paymentMode')}><option value="cash">Cash</option><option value="online">Online</option></select></Field>
+          <Field label="Reference" error={errors.reference?.message}><input {...register('reference')} /></Field>
+          <Field label="Settlement date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
+          {editing && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
+        </FormGrid>
+        <CardFooter>
+          {editing && <Button variant="outline" onClick={cancelEdit}>Cancel edit</Button>}
+          <Button type="submit" disabled={Boolean(editing) && !correctionReason.trim()}>{editing ? 'Save changes' : 'Record settlement'}</Button>
+        </CardFooter>
+      </Card>
     </form>
-    <section className="list-panel"><h2>Settlement ledger</h2><AlphabetFilter label="Partner first letter" value={letter} onChange={setLetter} />
-      {sortByName(shownSettlements, (settlement) => partnerName(settlement.partnerId)).filter((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter)).map((settlement) => {
-        const edits = auditsFor(auditLogs, 'PartnerSettlement', settlement.id, ['settlement-edited'])
-        return <div className="list-row" key={settlement.id}><span><strong>{partnerNames.get(settlement.partnerId) ?? 'Unknown partner'}</strong><small>{settlement.businessDate} · {settlement.direction} · {money(settlement.amountPaise)} · {settlement.paymentMode}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(settlement)}>Edit</button><DeleteButton type="PartnerSettlement" id={settlement.id} name={`settlement with ${partnerNames.get(settlement.partnerId) ?? 'partner'} on ${settlement.businessDate}`} onError={setError} onDone={(done) => { if (editing?.id === settlement.id) cancelEdit(); setMessage(done); void refresh() }} /></div>
-      })}
-      {!shownSettlements.some((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter)) && <p>No settlements match this filter.</p>}
-    </section>
+    <Card>
+      <CardHeader><CardTitle>Settlement ledger</CardTitle></CardHeader>
+      {visibleSettlements.length > 0 && <Table>
+        <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead>Date</TableHead><TableHead>Direction</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{visibleSettlements.map((settlement) => {
+          const edits = auditsFor(auditLogs, 'PartnerSettlement', settlement.id, ['settlement-edited'])
+          const name = `settlement with ${partnerNames.get(settlement.partnerId) ?? 'partner'} on ${settlement.businessDate}`
+          return <TableRow key={settlement.id}>
+            <TableCell><span className="font-medium">{partnerNames.get(settlement.partnerId) ?? 'Unknown partner'}</span>
+              {edits.map((audit) => <span key={audit.id} className="block text-xs text-muted-foreground">Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</span>)}</TableCell>
+            <TableCell className="whitespace-nowrap">{settlement.businessDate}</TableCell>
+            <TableCell>{settlement.direction}</TableCell>
+            <TableCell className="capitalize">{settlement.paymentMode}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(settlement.amountPaise)}</TableCell>
+            <TableCell className="text-right whitespace-nowrap"><div className={actions}>
+              <Button size="sm" variant="outline" onClick={() => startEdit(settlement)}>Edit</Button>
+              <RowMenu label={name}>
+                <DeleteButton as="menu" type="PartnerSettlement" id={settlement.id} name={name} onError={setError} onDone={(done) => { if (editing?.id === settlement.id) cancelEdit(); setMessage(done); void refresh() }} />
+              </RowMenu>
+            </div></TableCell>
+          </TableRow>
+        })}</TableBody>
+      </Table>}
+      {visibleSettlements.length === 0 && <p className="text-sm text-muted-foreground">No settlements match this filter.</p>}
+    </Card>
     <CashCheckForm key={editingClosing?.id ?? 'new'} editing={editingClosing} onEditingChange={setEditingClosing}
       result={closingResult} onResult={setClosingResult}
       fairId={fairId} refresh={refresh} setMessage={setMessage} setError={setError} />
-    <section className="list-panel"><h2>Daily closing records</h2><AlphabetFilter label="Fair first letter" value={closingLetter} onChange={setClosingLetter} />
-      {sortByName(shownClosings, (closing) => `${closingName(closing)} ${closing.businessDate}`).map((closing) => {
-        const edits = auditsFor(auditLogs, 'DailyClosing', closing.id, ['daily-closing-edited'])
-        return <div className="list-row" key={closing.id}><span><strong>{fairNames.get(closing.fairId) ?? 'Unknown fair'} · {closing.businessDate}</strong><small>Expected {money(closing.expectedClosingCashPaise)} · Physical {money(closing.physicalClosingCashPaise)} · Difference {money(closing.differencePaise)}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startClosingEdit(closing)}>Edit</button><DeleteButton type="DailyClosing" id={closing.id} name={`cash check of ${closing.businessDate}`} onError={setError} onDone={(done) => { if (editingClosing?.id === closing.id) setEditingClosing(null); if (closingResult?.id === closing.id) setClosingResult(null); setMessage(done); void refresh() }} /></div>
-      })}
-      {!shownClosings.some((closing) => matchesAlphabetFilter(closingName(closing), closingLetter)) && <p>No daily closings match this filter.</p>}
-    </section>
+    <Card>
+      <CardHeader><CardTitle>Daily closing records</CardTitle></CardHeader>
+      {visibleClosings.length > 0 && <Table>
+        <TableHeader><TableRow><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Expected</TableHead><TableHead className="text-right">Physical</TableHead><TableHead className="text-right">Difference</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{visibleClosings.map((closing) => {
+          const edits = auditsFor(auditLogs, 'DailyClosing', closing.id, ['daily-closing-edited'])
+          const name = `cash check of ${closing.businessDate}`
+          return <TableRow key={closing.id}>
+            <TableCell><span className="font-medium">{fairNames.get(closing.fairId) ?? 'Unknown fair'}</span>
+              {edits.map((audit) => <span key={audit.id} className="block text-xs text-muted-foreground">Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</span>)}</TableCell>
+            <TableCell className="whitespace-nowrap">{closing.businessDate}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(closing.expectedClosingCashPaise)}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(closing.physicalClosingCashPaise)}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(closing.differencePaise)}</TableCell>
+            <TableCell className="text-right whitespace-nowrap"><div className={actions}>
+              <Button size="sm" variant="outline" onClick={() => startClosingEdit(closing)}>Edit</Button>
+              <RowMenu label={name}>
+                <DeleteButton as="menu" type="DailyClosing" id={closing.id} name={name} onError={setError} onDone={(done) => { if (editingClosing?.id === closing.id) setEditingClosing(null); if (closingResult?.id === closing.id) setClosingResult(null); setMessage(done); void refresh() }} />
+              </RowMenu>
+            </div></TableCell>
+          </TableRow>
+        })}</TableBody>
+      </Table>}
+      {visibleClosings.length === 0 && <p className="text-sm text-muted-foreground">No daily closings match this filter.</p>}
+    </Card>
   </>
 }

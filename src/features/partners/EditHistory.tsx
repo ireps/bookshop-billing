@@ -5,5 +5,5 @@ export default function EditHistory({ audits, entityType, entityId }: { audits: 
   return <>{audits
     .filter((audit) => audit.entityType === entityType && audit.entityId === entityId && audit.operation === `${entityType.toLowerCase()}-edited`)
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-    .map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</>
+    .map((audit) => <p className="text-sm text-muted-foreground" key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}</>
 }

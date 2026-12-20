@@ -8,6 +8,12 @@ import { deliverBackup } from '../services/backup'
 import { sortByName } from '../domain/alphabetFilter'
 import { todayLocal } from '../domain/dates'
 import type { EntityEnvelope } from '../types/domain'
+import Field from '../components/Field'
+import Tabs from '../components/Tabs'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { Card, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../components/ui/table'
 
 type Report = 'books' | 'days' | 'stock' | 'partner' | 'close'
 type Partner = Extract<EntityEnvelope, { type: 'Partner' }>
@@ -25,7 +31,7 @@ const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 interface Loaded { key: string; booksSold?: BookSoldRow[]; days?: SalesDayRow[]; stock?: StockRow[]; statement?: PartnerStatement; closeSummary?: FairCloseSummary }
 
-const REPORTS: [Report, string][] = [['books', 'Books sold'], ['days', 'Sales by day'], ['stock', 'Stock'], ['partner', 'Partner statement'], ['close', 'Fair close summary']]
+const REPORTS: readonly (readonly [Report, string])[] = [['books', 'Books sold'], ['days', 'Sales by day'], ['stock', 'Stock'], ['partner', 'Partner statement'], ['close', 'Fair close summary']]
 
 const service = new ReportService(repository)
 
@@ -91,71 +97,90 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
   const lowRows = stock?.filter((row) => row.low) ?? []
   const reorder = [...new Set(lowRows.map((row) => row.supplierId))].sort((left, right) => partnerName(left).localeCompare(partnerName(right)))
 
-  return <section className="reports">
-    <div className="segmented report-picker no-print">
-      {REPORTS.map(([key, label]) => <button key={key} className={report === key ? 'active' : ''} onClick={() => setReport(key)}>{label}</button>)}
-    </div>
-    <p className="hint no-print">{fair ? `For ${fairName(fair)}.` : 'For all fairs.'} Choose a fair at the top to narrow the report. CSV files show money in rupees.</p>
-    <div className="report-actions no-print">
-      {report !== 'close' && <button className="secondary" disabled={!(booksSold ?? days ?? stock ?? statement)} onClick={downloadCurrent}>Download CSV</button>}
-      <button className="secondary" onClick={() => void billsCsv(repository, fair).then((csv) => download(csv, 'bills'))}>Download all bills (CSV)</button>
-    </div>
+  const hasCsv = Boolean(booksSold ?? days ?? stock ?? statement)
+  const footer = (withCsv: boolean) => <CardFooter className="no-print">
+    {withCsv && <Button variant="outline" disabled={!hasCsv} onClick={downloadCurrent}>Download CSV</Button>}
+    <Button variant="outline" onClick={() => void billsCsv(repository, fair).then((csv) => download(csv, 'bills'))}>Download all bills (CSV)</Button>
+  </CardFooter>
+  const empty = (text: string) => <p className="text-sm text-muted-foreground">{text}</p>
+  const num = 'text-right tabular-nums'
 
-    {report === 'books' && <table className="report-table" aria-label="Books sold">
-      <thead><tr><th>Book</th><th>Creator</th><th>Supplied by</th><th>Copies</th><th>Net sales</th><th>Partner earnings</th></tr></thead>
-      <tbody>{booksSold?.map((row) => <tr key={row.bookSupplyId}><td>{row.title}</td><td>{row.creatorName}</td><td>{row.supplierName}</td><td>{row.quantity}</td><td>{money(row.netSalePaise)}</td><td>{money(row.partnerEarningsPaise)}</td></tr>)}</tbody>
-      {booksSold?.length === 0 && <caption>No books sold yet.</caption>}
-    </table>}
+  return <div className="grid gap-6">
+    <Tabs tabs={REPORTS} value={report} onChange={setReport} label="Report" />
+    <p className="text-sm text-muted-foreground no-print">{fair ? `For ${fairName(fair)}.` : 'For all fairs.'} Choose a fair at the top to narrow the report. CSV files show money in rupees.</p>
 
-    {report === 'days' && <table className="report-table" aria-label="Sales by day">
-      <thead><tr><th>Date</th><th>Bills</th><th>Gross MRP</th><th>Billed</th><th>Cash</th><th>Online</th><th>Refunds</th><th>Net after refunds</th></tr></thead>
-      <tbody>{days?.map((row) => <tr key={row.date}><td>{row.date}</td><td>{row.billCount}</td><td>{money(row.grossMrpPaise)}</td><td>{money(row.netSalePaise)}</td><td>{money(row.cashPaise)}</td><td>{money(row.onlinePaise)}</td><td>{row.refundsPaise ? money(row.refundsPaise) : ''}</td><td>{money(row.netSalePaise - row.refundsPaise)}</td></tr>)}</tbody>
-      {days?.length === 0 && <caption>No sales yet.</caption>}
-    </table>}
+    {report === 'books' && <Card>
+      <CardHeader><CardTitle>Books sold</CardTitle></CardHeader>
+      <Table aria-label="Books sold">
+        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Creator</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Net sales</TableHead><TableHead className="text-right">Partner earnings</TableHead></TableRow></TableHeader>
+        <TableBody>{booksSold?.map((row) => <TableRow key={row.bookSupplyId}><TableCell className="font-medium">{row.title}</TableCell><TableCell>{row.creatorName}</TableCell><TableCell>{row.supplierName}</TableCell><TableCell className={num}>{row.quantity}</TableCell><TableCell className={num}>{money(row.netSalePaise)}</TableCell><TableCell className={num}>{money(row.partnerEarningsPaise)}</TableCell></TableRow>)}</TableBody>
+      </Table>
+      {booksSold?.length === 0 && empty('No books sold yet.')}
+      {footer(true)}
+    </Card>}
+
+    {report === 'days' && <Card>
+      <CardHeader><CardTitle>Sales by day</CardTitle></CardHeader>
+      <Table aria-label="Sales by day">
+        <TableHeader><TableRow><TableHead>Date</TableHead><TableHead className="text-right">Bills</TableHead><TableHead className="text-right">Gross MRP</TableHead><TableHead className="text-right">Billed</TableHead><TableHead className="text-right">Cash</TableHead><TableHead className="text-right">Online</TableHead><TableHead className="text-right">Refunds</TableHead><TableHead className="text-right">Net after refunds</TableHead></TableRow></TableHeader>
+        <TableBody>{days?.map((row) => <TableRow key={row.date}><TableCell className="whitespace-nowrap">{row.date}</TableCell><TableCell className={num}>{row.billCount}</TableCell><TableCell className={num}>{money(row.grossMrpPaise)}</TableCell><TableCell className={num}>{money(row.netSalePaise)}</TableCell><TableCell className={num}>{money(row.cashPaise)}</TableCell><TableCell className={num}>{money(row.onlinePaise)}</TableCell><TableCell className={num}>{row.refundsPaise ? money(row.refundsPaise) : ''}</TableCell><TableCell className={num}>{money(row.netSalePaise - row.refundsPaise)}</TableCell></TableRow>)}</TableBody>
+      </Table>
+      {days?.length === 0 && empty('No sales yet.')}
+      {footer(true)}
+    </Card>}
 
     {report === 'stock' && <>
-      <table className="report-table" aria-label="Stock">
-        <thead><tr><th>Book</th><th>Supplied by</th><th>In stock</th><th>Alert at</th><th></th></tr></thead>
-        <tbody>{stock?.map((row) => <tr key={row.bookSupplyId} className={row.low ? 'low-stock' : ''}><td>{row.title}</td><td>{row.supplierName}</td><td>{row.quantity}</td><td>{row.threshold}</td><td>{row.low ? 'Low' : ''}</td></tr>)}</tbody>
-        {stock?.length === 0 && <caption>No stock received yet.</caption>}
-      </table>
-      {reorder.length > 0 && <div className="list-panel"><h3>Reorder list</h3>
-        {reorder.map((supplierId) => <div key={supplierId} className="reorder-group"><strong>{partnerName(supplierId)}</strong>
-          <ul>{lowRows.filter((row) => row.supplierId === supplierId).map((row) => <li key={row.bookSupplyId}>{row.title}: {row.quantity} left</li>)}</ul>
+      <Card>
+        <CardHeader><CardTitle>Stock</CardTitle></CardHeader>
+        <Table aria-label="Stock">
+          <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">In stock</TableHead><TableHead className="text-right">Alert at</TableHead><TableHead><span className="sr-only">Status</span></TableHead></TableRow></TableHeader>
+          <TableBody>{stock?.map((row) => <TableRow key={row.bookSupplyId} className={row.low ? 'low-stock bg-warning/10' : ''}><TableCell className="font-medium">{row.title}</TableCell><TableCell>{row.supplierName}</TableCell><TableCell className={num}>{row.quantity}</TableCell><TableCell className={num}>{row.threshold}</TableCell><TableCell>{row.low ? <Badge variant="warning">Low</Badge> : ''}</TableCell></TableRow>)}</TableBody>
+        </Table>
+        {stock?.length === 0 && empty('No stock received yet.')}
+        {footer(true)}
+      </Card>
+      {reorder.length > 0 && <Card>
+        <CardHeader><CardTitle>Reorder list</CardTitle></CardHeader>
+        {reorder.map((supplierId) => <div key={supplierId} className="grid gap-1"><strong className="text-sm">{partnerName(supplierId)}</strong>
+          <ul className="list-disc pl-5 text-sm text-muted-foreground">{lowRows.filter((row) => row.supplierId === supplierId).map((row) => <li key={row.bookSupplyId}>{row.title}: {row.quantity} left</li>)}</ul>
         </div>)}
-      </div>}
+      </Card>}
     </>}
 
-    {report === 'partner' && <>
-      <label className="no-print">Partner<select value={partnerId} onChange={(event) => setPartnerId(event.target.value)}>
+    {report === 'partner' && <Card>
+      <CardHeader><CardTitle>Partner statement</CardTitle></CardHeader>
+      <Field label="Partner" className="no-print sm:max-w-sm"><select value={partnerId} onChange={(event) => setPartnerId(event.target.value)}>
         <option value="">Choose a partner</option>
         {sortByName(partners, (partner) => partner.name).map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
-      </select></label>
-      {statement && <table className="report-table" aria-label="Partner statement">
-        <thead><tr><th>Date</th><th>Fair</th><th>What</th><th>Amount</th><th>Balance</th></tr></thead>
-        <tbody>{statement.rows.map((row, index) => <tr key={index}><td>{row.date}</td><td>{row.fairName}</td><td>{row.description}</td><td>{money(row.amountPaise)}</td><td>{money(row.balancePaise)}</td></tr>)}</tbody>
-        <tfoot><tr><td colSpan={4}>{statement.balancePaise >= 0 ? `OnlyCartoons owes ${statement.partnerName}` : `${statement.partnerName} owes OnlyCartoons`}</td><td>{money(Math.abs(statement.balancePaise))}</td></tr></tfoot>
-      </table>}
-    </>}
+      </select></Field>
+      {statement && <Table aria-label="Partner statement">
+        <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Fair</TableHead><TableHead>What</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Balance</TableHead></TableRow></TableHeader>
+        <TableBody>{statement.rows.map((row, index) => <TableRow key={index}><TableCell className="whitespace-nowrap">{row.date}</TableCell><TableCell>{row.fairName}</TableCell><TableCell>{row.description}</TableCell><TableCell className={num}>{money(row.amountPaise)}</TableCell><TableCell className={num}>{money(row.balancePaise)}</TableCell></TableRow>)}</TableBody>
+        <TableFooter><TableRow><TableCell colSpan={4}>{statement.balancePaise >= 0 ? `OnlyCartoons owes ${statement.partnerName}` : `${statement.partnerName} owes OnlyCartoons`}</TableCell><TableCell className={num}>{money(Math.abs(statement.balancePaise))}</TableCell></TableRow></TableFooter>
+      </Table>}
+      {footer(true)}
+    </Card>}
 
-    {report === 'close' && <>
-      {shownClosings.length === 0 ? <p>No fair has been closed yet.</p> : <div className="report-actions no-print">
-        <label>Fair closing<select value={chosenCloseId} onChange={(event) => setCloseId(event.target.value)}>
-          {shownClosings.map((close) => <option key={close.id} value={close.id}>{fairName(close.fairId)} · {close.businessDate}</option>)}
-        </select></label>
-        <button className="primary" disabled={!closeSummary} onClick={() => window.print()}>Print</button>
-      </div>}
-      {closeSummary && <article className="printable fair-close-print">
-        <h2>Fair close: {closeSummary.fairName}</h2>
-        <p>Closed {closeSummary.date}{closeSummary.nextFairName ? ` · stock carried to ${closeSummary.nextFairName}` : ''} · {closeSummary.reason}</p>
-        <p>{plural(closeSummary.sales.billCount, 'bill', 'bills')} · {plural(closeSummary.sales.booksSold, 'book', 'books')} sold · net sales {money(closeSummary.sales.netSalePaise)}</p>
-        <table className="report-table" aria-label="Fair close summary">
-          <thead><tr><th>Book</th><th>Supplied by</th><th>Returned</th><th>Carried</th><th>Damaged</th><th>Missing</th></tr></thead>
-          <tbody>{closeSummary.rows.map((row) => <tr key={row.bookSupplyId}><td>{row.title}</td><td>{row.supplierName}</td><td>{row.returned}</td><td>{row.carried}</td><td>{row.damaged}</td><td>{row.missing}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}>Total</td><td>{closeSummary.totals.returned}</td><td>{closeSummary.totals.carried}</td><td>{closeSummary.totals.damaged}</td><td>{closeSummary.totals.missing}</td></tr></tfoot>
-        </table>
-        <p className="signature-line">Checked by: ____________________ Date: __________</p>
+    {report === 'close' && <Card className="print:border-0 print:shadow-none">
+      <CardHeader><CardTitle className="no-print">Fair close summary</CardTitle></CardHeader>
+      {shownClosings.length === 0 ? empty('No fair has been closed yet.') : <Field label="Fair closing" className="no-print sm:max-w-sm"><select value={chosenCloseId} onChange={(event) => setCloseId(event.target.value)}>
+        {shownClosings.map((close) => <option key={close.id} value={close.id}>{fairName(close.fairId)} · {close.businessDate}</option>)}
+      </select></Field>}
+      {closeSummary && <article className="printable fair-close-print grid gap-3">
+        <h2 className="text-base font-semibold">Fair close: {closeSummary.fairName}</h2>
+        <p className="text-sm text-muted-foreground">Closed {closeSummary.date}{closeSummary.nextFairName ? ` · stock carried to ${closeSummary.nextFairName}` : ''} · {closeSummary.reason}</p>
+        <p className="text-sm">{plural(closeSummary.sales.billCount, 'bill', 'bills')} · {plural(closeSummary.sales.booksSold, 'book', 'books')} sold · net sales {money(closeSummary.sales.netSalePaise)}</p>
+        <Table aria-label="Fair close summary">
+          <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Carried</TableHead><TableHead className="text-right">Damaged</TableHead><TableHead className="text-right">Missing</TableHead></TableRow></TableHeader>
+          <TableBody>{closeSummary.rows.map((row) => <TableRow key={row.bookSupplyId}><TableCell className="font-medium">{row.title}</TableCell><TableCell>{row.supplierName}</TableCell><TableCell className={num}>{row.returned}</TableCell><TableCell className={num}>{row.carried}</TableCell><TableCell className={num}>{row.damaged}</TableCell><TableCell className={num}>{row.missing}</TableCell></TableRow>)}</TableBody>
+          <TableFooter><TableRow><TableCell colSpan={2}>Total</TableCell><TableCell className={num}>{closeSummary.totals.returned}</TableCell><TableCell className={num}>{closeSummary.totals.carried}</TableCell><TableCell className={num}>{closeSummary.totals.damaged}</TableCell><TableCell className={num}>{closeSummary.totals.missing}</TableCell></TableRow></TableFooter>
+        </Table>
+        <p className="mt-12 text-sm">Checked by: ____________________ Date: __________</p>
       </article>}
-    </>}
-  </section>
+      <CardFooter className="no-print">
+        <Button variant="outline" onClick={() => void billsCsv(repository, fair).then((csv) => download(csv, 'bills'))}>Download all bills (CSV)</Button>
+        <Button disabled={!closeSummary} onClick={() => window.print()}>Print</Button>
+      </CardFooter>
+    </Card>}
+  </div>
 }

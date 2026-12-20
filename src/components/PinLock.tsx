@@ -1,5 +1,9 @@
 import { useState } from 'react'
 import { PIN_RESET_CONFIRMATION } from '../services/settings'
+import Field from './Field'
+import { Alert } from './ui/alert'
+import { Button } from './ui/button'
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from './ui/card'
 
 interface Props {
   verify: (pin: string) => Promise<boolean>
@@ -36,20 +40,25 @@ export default function PinLock({ verify, onUnlock, onReset }: Props) {
     }
   }
 
-  return <section className="panel pin-lock" aria-labelledby="pin-lock-title">
-    <h2 id="pin-lock-title">Finance is locked</h2>
-    <p>Enter the Finance PIN to see money, partner balances and reports.</p>
-    <label>Finance PIN<input type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6} value={pin}
+  return <Card className="mx-auto w-full max-w-md" aria-labelledby="pin-lock-title">
+    <CardHeader className="grid gap-1">
+      <CardTitle id="pin-lock-title">Finance is locked</CardTitle>
+      <CardDescription>Enter the Finance PIN to see money, partner balances and reports.</CardDescription>
+    </CardHeader>
+    <Field label="Finance PIN"><input type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6} value={pin}
+      className="text-center text-xl tracking-[0.3em]"
       onChange={(event) => { setPin(event.target.value.replace(/\D/g, '')); setWrong(false) }}
-      onKeyDown={(event) => { if (event.key === 'Enter') void unlock() }} /></label>
-    <button className="primary" disabled={checking || pin.length < 4} onClick={() => void unlock()}>Unlock</button>
-    {wrong && <p className="error" role="alert">Wrong PIN. Try again.</p>}
-    <details className="pin-reset">
-      <summary>Forgot the PIN?</summary>
-      <p>Type {PIN_RESET_CONFIRMATION} to remove the PIN. Settings will show the date it was reset, so the owner can see it happened.</p>
-      <label>Confirm reset<input value={confirmation} autoComplete="off" onChange={(event) => setConfirmation(event.target.value)} /></label>
-      <button className="secondary" onClick={() => void reset()}>Remove the PIN</button>
-      {resetError && <p className="error" role="alert">{resetError}</p>}
+      onKeyDown={(event) => { if (event.key === 'Enter') void unlock() }} /></Field>
+    {wrong && <Alert variant="destructive">Wrong PIN. Try again.</Alert>}
+    <CardFooter><Button disabled={checking || pin.length < 4} onClick={() => void unlock()}>Unlock</Button></CardFooter>
+    <details className="grid gap-3 border-t pt-4">
+      <summary className="cursor-pointer text-sm font-medium text-primary">Forgot the PIN?</summary>
+      <div className="mt-3 grid gap-3">
+        <p className="text-sm text-muted-foreground">Type {PIN_RESET_CONFIRMATION} to remove the PIN. Settings will show the date it was reset, so the owner can see it happened.</p>
+        <Field label="Confirm reset"><input value={confirmation} autoComplete="off" onChange={(event) => setConfirmation(event.target.value)} /></Field>
+        {resetError && <Alert variant="destructive">{resetError}</Alert>}
+        <div className="flex justify-end"><Button variant="outline" onClick={() => void reset()}>Remove the PIN</Button></div>
+      </div>
     </details>
-  </section>
+  </Card>
 }

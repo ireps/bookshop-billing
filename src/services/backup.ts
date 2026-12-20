@@ -91,7 +91,7 @@ export async function deliverBackup(
     navigator?: Navigator
     createLink?: () => DownloadLink
     /** Asked when the share sheet reports cancel; iPad Safari can do that even after the file was saved to Files. */
-    confirmSaved?: () => boolean
+    confirmSaved?: () => boolean | Promise<boolean>
   } = {},
 ): Promise<BackupDelivery> {
   const nav = env.navigator ?? navigator
@@ -101,7 +101,7 @@ export async function deliverBackup(
       await nav.share({ files: [file], title: fileName })
       return 'shared'
     } catch (caught) {
-      if (caught instanceof DOMException && caught.name === 'AbortError') return env.confirmSaved?.() ? 'shared' : 'cancelled'
+      if (caught instanceof DOMException && caught.name === 'AbortError') return (await env.confirmSaved?.()) ? 'shared' : 'cancelled'
       // NotAllowedError (for example, no recent tap) and others: fall back to a download.
     }
   }

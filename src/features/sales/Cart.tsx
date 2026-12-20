@@ -1,4 +1,9 @@
 import { sortByName } from '../../domain/alphabetFilter'
+import Field from '../../components/Field'
+import { Button } from '../../components/ui/button'
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { cn } from '../../lib/utils'
 import { money, type Book } from './types'
 import type { SaleDraft } from './useSaleDraft'
 
@@ -17,36 +22,51 @@ export default function Cart({ draft, booksById, fairId, onBackToCatalog, onChec
   const cannotCheckout = !fairId || !draft.billNumber || !Number.isSafeInteger(net) || net < 0 || net > regularTotal
     || (combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000)
     || (Boolean(editingBillId) && !correctionReason.trim())
-  return <section className="panel cart-screen">
-    <div className="cart-heading"><div><h2>Selected books</h2><small>Bill {draft.billBook} · {draft.billNumber} · {draft.date}</small></div><strong>{countLabel}</strong></div>
-    {lines.length === 0 ? <div className="empty-cart"><p>Your cart is empty.</p><button className="secondary" onClick={onBackToCatalog}>Back to books</button></div> : sortByName(lines, (line) => title(line.supply.bookId) ?? '').map((line) => {
-      const bookTitle = title(line.supply.bookId)
-      return <div className="cart-entry" key={line.supply.id}>
-        <div className="cart-row">
-          <div><strong>{bookTitle ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
-          <div className="quantity-control"><button aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</button><output>{line.quantity}</output><button aria-label={`Add one ${bookTitle}`} disabled={line.quantity >= draft.limitFor(line.supply.id)} onClick={() => draft.changeQuantity(line.supply.id, 1)}>+</button></div>
-          <button className="remove-link" onClick={() => draft.removeLine(line.supply.id)}>Remove</button>
-        </div>
-        {combo !== '' && customComboAllocation && <div className="bundle-allocation-row">
-          <label>{bookTitle ?? 'Book'} pack share (%)<input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></label>
-        </div>}
-      </div>
-    })}
-    {lines.length > 0 && <>
-      {editingBillId && <label>Reason for correction<input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></label>}
-      <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Regular sale total</span><strong>{money(regularTotal)}</strong>{combo !== '' && <><span>Extra pack discount</span><strong>{money(Math.max(0, regularTotal - net))}</strong></>}<span>Customer pays</span><strong>{money(net)}</strong></div>
-      <label>Combo pack price (optional)<input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => draft.setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>
+  return <Card>
+    <CardHeader>
+      <div className="grid gap-1"><CardTitle>Selected books</CardTitle><CardDescription>Bill {draft.billBook} · {draft.billNumber} · {draft.date}</CardDescription></div>
+      <strong className="text-sm font-medium">{countLabel}</strong>
+    </CardHeader>
+    {lines.length === 0 ? <div className="grid justify-items-start gap-3"><p className="text-sm text-muted-foreground">Your cart is empty.</p><Button variant="outline" onClick={onBackToCatalog}>Back to books</Button></div> : <>
+      <Table>
+        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead className="text-right">Price</TableHead><TableHead className="text-center">Copies</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{sortByName(lines, (line) => title(line.supply.bookId) ?? '').map((line) => {
+          const bookTitle = title(line.supply.bookId)
+          return <TableRow key={line.supply.id}>
+            <TableCell className="whitespace-normal">
+              <strong className="font-medium">{bookTitle ?? 'Book'}</strong>
+              {combo !== '' && customComboAllocation && <div className="mt-2 max-w-48"><Field label={`${bookTitle ?? 'Book'} pack share (%)`}><input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></Field></div>}
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{money(line.saleUnitPaise)} each</TableCell>
+            <TableCell><div className="flex items-center justify-center gap-2">
+              <Button variant="outline" size="icon-sm" aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</Button>
+              <output className="min-w-6 text-center font-medium tabular-nums">{line.quantity}</output>
+              <Button variant="outline" size="icon-sm" aria-label={`Add one ${bookTitle}`} disabled={line.quantity >= draft.limitFor(line.supply.id)} onClick={() => draft.changeQuantity(line.supply.id, 1)}>+</Button>
+            </div></TableCell>
+            <TableCell className="text-right tabular-nums">{money(line.quantity * line.saleUnitPaise)}</TableCell>
+            <TableCell className="text-right"><Button variant="ghost" size="sm" onClick={() => draft.removeLine(line.supply.id)}>Remove</Button></TableCell>
+          </TableRow>
+        })}</TableBody>
+      </Table>
+      {editingBillId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></Field>}
+      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
+        <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right tabular-nums">{money(gross)}</dd>
+        <dt className="text-muted-foreground">Regular sale total</dt><dd className="text-right tabular-nums">{money(regularTotal)}</dd>
+        {combo !== '' && <><dt className="text-muted-foreground">Extra pack discount</dt><dd className="text-right tabular-nums">{money(Math.max(0, regularTotal - net))}</dd></>}
+        <dt className="font-medium">Customer pays</dt><dd className="text-right font-semibold tabular-nums">{money(net)}</dd>
+      </dl>
+      <Field label="Combo pack price (optional)"><input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => draft.setCombo(event.target.value)} placeholder="Default sale prices apply" /></Field>
       {combo !== '' && <>
-        <label>Pack allocation<select value={customComboAllocation ? 'custom' : 'mrp'} onChange={(event) => draft.setCustomAllocation(event.target.value === 'custom')}>
+        <Field label="Pack allocation"><select value={customComboAllocation ? 'custom' : 'mrp'} onChange={(event) => draft.setCustomAllocation(event.target.value === 'custom')}>
           <option value="mrp">Allocate by each book's MRP (default)</option>
           <option value="custom">Set an agreed percentage per book</option>
-        </select></label>
-        {customComboAllocation && <p className={bundleShareTotalBps === 10_000 ? 'success' : 'error'}>Book percentages: {(bundleShareTotalBps / 100).toFixed(2)}% of 100%</p>}
+        </select></Field>
+        {customComboAllocation && <p className={cn('text-sm', bundleShareTotalBps === 10_000 ? 'text-success' : 'text-destructive')}>Book percentages: {(bundleShareTotalBps / 100).toFixed(2)}% of 100%</p>}
       </>}
-      <div className="cart-screen-actions">
-        <button className="secondary" onClick={onBackToCatalog}>Add more books</button>
-        <button className="primary" disabled={cannotCheckout} onClick={onCheckout}>Continue to checkout</button>
-      </div>
+      <CardFooter>
+        <Button variant="outline" onClick={onBackToCatalog}>Add more books</Button>
+        <Button disabled={cannotCheckout} onClick={onCheckout}>Continue to checkout</Button>
+      </CardFooter>
     </>}
-  </section>
+  </Card>
 }

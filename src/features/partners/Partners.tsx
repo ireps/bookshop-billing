@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import AlphabetFilter from '../../components/AlphabetFilter'
-import SearchBox from '../../components/SearchBox'
+import PageHeader from '../../components/PageHeader'
+import SearchBox, { FilterBar } from '../../components/SearchBox'
+import Tabs from '../../components/Tabs'
 import Toast from '../../components/Toast'
 import { matchesSearch } from '../../domain/search'
 import { matchesAlphabetFilter } from '../../domain/alphabetFilter'
@@ -33,18 +35,20 @@ function Partners() {
   const tabProps: TabProps = { data, defaults, refresh, shown, setMessage, setError }
 
   return <>
-    <header className="page-header"><h1>Partners & books</h1></header>
-    <div className="segmented">
-      {TABS.map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => { setSupplyToEdit(''); setTab(key) }}>{label}</button>)}
-    </div>
-    <SearchBox value={search} onChange={setSearch} />
-    <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
+    <PageHeader title="Partners & books" />
+    <div className="mb-4"><Tabs label="Partners and books sections" tabs={TABS} value={tab} onChange={(key) => { setSupplyToEdit(''); setTab(key) }} /></div>
+    <FilterBar>
+      <SearchBox value={search} onChange={setSearch} />
+      <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
+    </FilterBar>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-    {tab === 'fair' && <FairsTab {...tabProps} />}
-    {tab === 'creators' && <CreatorsTab {...tabProps} onEditSupply={(supplyId) => { setSupplyToEdit(supplyId); setTab('supplies') }} />}
-    {tab === 'partners' && <PartnersTab {...tabProps} />}
-    {tab === 'books' && <BooksTab {...tabProps} />}
-    {tab === 'supplies' && <SuppliesTab {...tabProps} initialEditId={supplyToEdit} />}
+    <div className="grid grid-cols-1 gap-6">
+      {tab === 'fair' && <FairsTab {...tabProps} />}
+      {tab === 'creators' && <CreatorsTab {...tabProps} onEditSupply={(supplyId) => { setSupplyToEdit(supplyId); setTab('supplies') }} />}
+      {tab === 'partners' && <PartnersTab {...tabProps} />}
+      {tab === 'books' && <BooksTab {...tabProps} />}
+      {tab === 'supplies' && <SuppliesTab {...tabProps} initialEditId={supplyToEdit} />}
+    </div>
   </>
 }
 

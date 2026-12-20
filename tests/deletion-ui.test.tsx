@@ -41,6 +41,7 @@ describe('Delete in the screens', () => {
     window.location.hash = '#/partners'
     render(<App />)
     fireEvent.click((await screen.findAllByRole('button', { name: 'Partners', exact: true })).at(-1)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Creator One' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Creator One' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete Partner Creator One' })
     expect(within(dialog).getByText(/Creator One is used by/)).toBeTruthy()

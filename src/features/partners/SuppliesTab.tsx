@@ -8,7 +8,12 @@ import { supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
 import { supplyFormSchema } from '../../forms/schemas'
-import Field from '../../components/Field'
+import Field, { FormGrid } from '../../components/Field'
+import RowMenu from '../../components/RowMenu'
+import { Button } from '../../components/ui/button'
+import { Alert } from '../../components/ui/alert'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { StatusBadge } from '../../components/ui/badge'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import type { Supply, TabProps } from './usePartnersData'
@@ -118,47 +123,75 @@ export default function SuppliesTab({ data, refresh, shown, setMessage, setError
 
   const chosenPartner = partners.find((item) => item.id === chosenPartnerId)
   const hasLine = supplies.some((item) => item.bookId === chosenBookId && item.settlementPartnerId === chosenPartnerId)
+  const setDraft = (patch: Partial<SupplyDraft>) => setSupplyDraft((draft) => ({ ...(draft ?? supplyDraft!), ...patch }))
+  const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
   return <>
-    <section className="panel form-grid"><h2>Add a price</h2>
-      <Field label="Book" error={errors.bookId?.message}><select {...register('bookId')}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></Field>
-      <Field label="Supplier" error={errors.settlementPartnerId?.message}><select {...register('settlementPartnerId')}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
-      <Field label="MRP in rupees per copy" error={errors.mrp?.message}><input type="number" min="0" step="0.01" {...register('mrp')} /></Field>
-      <Field label="Sale price in rupees" error={errors.salePrice?.message}><input type="number" min="0" step="0.01" {...register('salePrice')} placeholder={mrp ? `Default ₹${(Number(mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></Field>
-      <Field label="Price applies from" error={errors.effectiveDate?.message}><input type="date" {...register('effectiveDate')} /></Field>
-      <p className="full-row hint">
-        {chosenPartner && <>OnlyCartoons share: {chosenPartner.defaultStoreShareBps / 100}%, set on {chosenPartner.name} in Partners.</>}
-        {hasLine && <> This book already has a price from this supplier, so the new price is added to it from the date above. Bills before that date keep the old price.</>}
-      </p>
-      <button className="primary" onClick={() => void handleSubmit(addSupply)()}>Save price</button>
-    </section>
-    <section className="list-panel"><h2>Prices</h2>{supplies.length === 0 ? <p>No prices added.</p> : sortByName(supplies, (supply) => `${bookTitle(supply.bookId)} ${partnerName(supply.settlementPartnerId)}`).filter(matches).map((supply) => {
-      const book = books.find((item) => item.id === supply.bookId)
-      const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-      const prices = supplyPriceAtDate(supply, todayLocal())
-      const name = `${book?.title ?? 'Unknown book'} · ${partner?.name ?? 'Unknown partner'}`
-      const history = supply.priceHistory?.length ? supply.priceHistory : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
-      const duplicates = supplies.filter((item) => item.id !== supply.id && item.bookId === supply.bookId && item.settlementPartnerId === supply.settlementPartnerId)
-      return <div className="supply-entry" key={supply.id}>
-        <div className="supply-meta"><strong>{name} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit price'}</button><DeleteButton type="BookSupply" id={supply.id} name={name} onError={setError} onDone={(done) => { if (editingSupplyId === supply.id) setEditingSupplyId(''); setMessage(done); void refresh() }} /></div>
-        <ul className="price-history">{history.map((price) => <li key={price.effectiveDate}>From {price.effectiveDate}: MRP ₹{(price.mrpPaise / 100).toFixed(2)} · Sale ₹{(price.salePricePaise / 100).toFixed(2)}</li>)}</ul>
-        {duplicates.map((other) => <p className="hint" key={other.id}>
-          This book has another price line from {partner?.name ?? 'this supplier'} (from {other.effectiveDate}, MRP ₹{(other.mrpPaise / 100).toFixed(2)}).{' '}
-          <button className="secondary" aria-label={`Merge the other ${name} line into this one`} onClick={() => void merge(supply, other)}>Merge into this line</button>
-        </p>)}
-        <EditHistory audits={audits} entityType="BookSupply" entityId={supply.id} />
-        {editingSupplyId === supply.id && supplyDraft && <div className="form-grid supply-editor">
-          <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{sortByName(books, (item) => item.title).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
-          <label>Supplier<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-          <label>MRP (₹)<input type="number" min="0" step="0.01" value={supplyDraft.mrp} onChange={(event) => setSupplyDraft({ ...supplyDraft, mrp: event.target.value })} /></label>
-          <label>Sale price (₹)<input type="number" min="0" step="0.01" value={supplyDraft.salePrice} onChange={(event) => setSupplyDraft({ ...supplyDraft, salePrice: event.target.value })} /></label>
-          <label>Price applies from (can be backdated)<input type="date" value={supplyDraft.effectiveDate} onChange={(event) => setSupplyDraft({ ...supplyDraft, effectiveDate: event.target.value })} /></label>
-          <label>Active<select value={supplyDraft.active ? 'yes' : 'no'} onChange={(event) => setSupplyDraft({ ...supplyDraft, active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
-          <label>Low-stock alert at (blank = shop default)<input type="number" min="0" inputMode="numeric" value={supplyDraft.lowStockThreshold} onChange={(event) => setSupplyDraft({ ...supplyDraft, lowStockThreshold: event.target.value })} /></label>
-          <label>Reason for correction<input value={supplyDraft.correctionReason} onChange={(event) => setSupplyDraft({ ...supplyDraft, correctionReason: event.target.value })} /></label>
-          <p className="full-row hint">Bills already saved keep the price they were sold at. New bills dated on or after this date use the new price.</p>
-          <button className="primary" disabled={!supplyDraft.correctionReason.trim()} onClick={() => void saveSupply(supply)}>Save price</button>
-        </div>}
-      </div>
-    })}{supplies.length > 0 && !supplies.some(matches) && <p>No prices match this filter.</p>}</section>
+    <Card>
+      <CardHeader><CardTitle>Add a price</CardTitle></CardHeader>
+      <CardContent>
+        <FormGrid>
+          <Field label="Book" error={errors.bookId?.message}><select {...register('bookId')}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></Field>
+          <Field label="Supplier" error={errors.settlementPartnerId?.message}><select {...register('settlementPartnerId')}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
+          <Field label="MRP in rupees per copy" error={errors.mrp?.message}><input type="number" min="0" step="0.01" {...register('mrp')} /></Field>
+          <Field label="Sale price in rupees" error={errors.salePrice?.message}><input type="number" min="0" step="0.01" {...register('salePrice')} placeholder={mrp ? `Default ₹${(Number(mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></Field>
+          <Field label="Price applies from" error={errors.effectiveDate?.message}><input type="date" {...register('effectiveDate')} /></Field>
+        </FormGrid>
+        {(chosenPartner || hasLine) && <p className="text-sm text-muted-foreground">
+          {chosenPartner && <>OnlyCartoons share: {chosenPartner.defaultStoreShareBps / 100}%, set on {chosenPartner.name} in Partners.</>}
+          {hasLine && <> This book already has a price from this supplier, so the new price is added to it from the date above. Bills before that date keep the old price.</>}
+        </p>}
+      </CardContent>
+      <CardFooter><Button onClick={() => void handleSubmit(addSupply)()}>Save price</Button></CardFooter>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Prices</CardTitle></CardHeader>
+      {supplies.length === 0 ? <p className="text-sm text-muted-foreground">No prices added.</p> : <div className="divide-y">
+        {sortByName(supplies, (supply) => `${bookTitle(supply.bookId)} ${partnerName(supply.settlementPartnerId)}`).filter(matches).map((supply) => {
+          const book = books.find((item) => item.id === supply.bookId)
+          const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+          const prices = supplyPriceAtDate(supply, todayLocal())
+          const name = `${book?.title ?? 'Unknown book'} · ${partner?.name ?? 'Unknown partner'}`
+          const history = supply.priceHistory?.length ? supply.priceHistory : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
+          const duplicates = supplies.filter((item) => item.id !== supply.id && item.bookId === supply.bookId && item.settlementPartnerId === supply.settlementPartnerId)
+          const isEditing = editingSupplyId === supply.id
+          return <div className="supply-entry grid gap-3 py-4 first:pt-0 last:pb-0" key={supply.id}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="grid gap-1">
+                <p className="font-medium">{name}</p>
+                <p className="text-sm text-muted-foreground tabular-nums">MRP {money(prices.mrpPaise)} · Sale {money(prices.salePricePaise)}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={supply.active ? 'active' : 'inactive'} />
+                <Button size="sm" variant="outline" onClick={() => isEditing ? setEditingSupplyId('') : editSupply(supply)}>{isEditing ? 'Cancel' : 'Edit price'}</Button>
+                <RowMenu label={name}>
+                  <DeleteButton as="menu" type="BookSupply" id={supply.id} name={name} onError={setError} onDone={(done) => { if (isEditing) setEditingSupplyId(''); setMessage(done); void refresh() }} />
+                </RowMenu>
+              </div>
+            </div>
+            <ul className="price-history grid gap-0.5 text-sm text-muted-foreground tabular-nums">{history.map((price) => <li key={price.effectiveDate}>From {price.effectiveDate}: MRP {money(price.mrpPaise)} · Sale {money(price.salePricePaise)}</li>)}</ul>
+            {duplicates.map((other) => <Alert variant="warning" className="flex flex-wrap items-center justify-between gap-2" key={other.id}>
+              <span>This book has another price line from {partner?.name ?? 'this supplier'} (from {other.effectiveDate}, MRP ₹{(other.mrpPaise / 100).toFixed(2)}).</span>
+              <Button size="sm" variant="outline" aria-label={`Merge the other ${name} line into this one`} onClick={() => void merge(supply, other)}>Merge into this line</Button>
+            </Alert>)}
+            <EditHistory audits={audits} entityType="BookSupply" entityId={supply.id} />
+            {isEditing && supplyDraft && <div className="supply-editor grid gap-4 rounded-lg border bg-muted/30 p-4">
+              <FormGrid>
+                <Field label="Book"><select value={supplyDraft.bookId} onChange={(event) => setDraft({ bookId: event.target.value })}>{sortByName(books, (item) => item.title).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></Field>
+                <Field label="Supplier"><select value={supplyDraft.settlementPartnerId} onChange={(event) => setDraft({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
+                <Field label="MRP (₹)"><input type="number" min="0" step="0.01" value={supplyDraft.mrp} onChange={(event) => setDraft({ mrp: event.target.value })} /></Field>
+                <Field label="Sale price (₹)"><input type="number" min="0" step="0.01" value={supplyDraft.salePrice} onChange={(event) => setDraft({ salePrice: event.target.value })} /></Field>
+                <Field label="Price applies from (can be backdated)"><input type="date" value={supplyDraft.effectiveDate} onChange={(event) => setDraft({ effectiveDate: event.target.value })} /></Field>
+                <Field label="Active"><select value={supplyDraft.active ? 'yes' : 'no'} onChange={(event) => setDraft({ active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></Field>
+                <Field label="Low-stock alert at (blank = shop default)"><input type="number" min="0" inputMode="numeric" value={supplyDraft.lowStockThreshold} onChange={(event) => setDraft({ lowStockThreshold: event.target.value })} /></Field>
+                <Field label="Reason for correction"><input value={supplyDraft.correctionReason} onChange={(event) => setDraft({ correctionReason: event.target.value })} /></Field>
+              </FormGrid>
+              <p className="text-sm text-muted-foreground">Bills already saved keep the price they were sold at. New bills dated on or after this date use the new price.</p>
+              <CardFooter><Button disabled={!supplyDraft.correctionReason.trim()} onClick={() => void saveSupply(supply)}>Save price</Button></CardFooter>
+            </div>}
+          </div>
+        })}
+      </div>}
+      {supplies.length > 0 && !supplies.some(matches) && <p className="text-sm text-muted-foreground">No prices match this filter.</p>}
+    </Card>
   </>
 }

@@ -120,6 +120,7 @@ describe('Void dialog', () => {
     const prompt = vi.fn(() => null)
     Object.defineProperty(window, 'prompt', { configurable: true, value: prompt })
     await renderSalesForFairA()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for bill A · 11' }))
     fireEvent.click(screen.getByRole('button', { name: 'Void' }))
     const dialog = await screen.findByRole('dialog', { name: /Void bill A · 11/ })
     const confirm = within(dialog).getByRole('button', { name: 'Void bill' }) as HTMLButtonElement
@@ -136,6 +137,7 @@ describe('Void dialog', () => {
 
   it('needs details for an other reason, and can be cancelled', async () => {
     await renderSalesForFairA()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for bill A · 11' }))
     fireEvent.click(screen.getByRole('button', { name: 'Void' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByLabelText('Other reason'))

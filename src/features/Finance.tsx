@@ -4,6 +4,10 @@ import { SettingsService } from '../services/settings'
 import PinLock from '../components/PinLock'
 import Reports from './Reports'
 import Toast from '../components/Toast'
+import Field from '../components/Field'
+import PageHeader from '../components/PageHeader'
+import Tabs from '../components/Tabs'
+import { Button } from '../components/ui/button'
 import { sortByName } from '../domain/alphabetFilter'
 import { useFinanceData } from './finance/useFinanceData'
 import MoneyTab from './finance/MoneyTab'
@@ -34,28 +38,31 @@ export default function Finance({ onLock }: { onLock: () => void }) {
   const dismissError = useCallback(() => setError(''), [])
   const tabProps = { fairId, refresh: data.refresh, setMessage, setError }
 
-  if (hasPin === undefined) return <p>Loading…</p>
+  if (hasPin === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>
   if (hasPin && !unlocked) {
     const settings = new SettingsService(repository)
     return <>
-      <header className="page-header"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div></header>
+      <PageHeader title="Finance" description="Money, partner balances and reports." />
       <PinLock verify={(pin) => settings.verifyPin(pin)} onUnlock={() => setUnlocked(true)} onReset={(confirmation) => settings.resetPin(confirmation)} />
     </>
   }
 
   return <>
-    <header className="page-header no-print"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div>{hasPin && <button className="secondary" onClick={onLock}>Lock Finance</button>}</header>
-    <label className="fair-select no-print">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(data.fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-    <div className="segmented finance-tabs no-print">
-      {TABS.map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
+    <div className="no-print"><PageHeader title="Finance" description="Money, partner balances and reports."
+      actions={hasPin ? <Button variant="outline" onClick={onLock}>Lock Finance</Button> : undefined} /></div>
+    <div className="grid gap-6">
+      <div className="no-print flex flex-wrap items-end gap-4">
+        <Field label="Active fair" className="w-full sm:w-44"><select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(data.fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></Field>
+        <Tabs tabs={TABS} value={tab} onChange={setTab} label="Finance sections" />
+      </div>
+      <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
+      {tab === 'summary' && <MoneyTab summary={data.summary} />}
+      {tab === 'partners' && <PartnerBalancesTab partners={data.partners} balances={data.balances} />}
+      {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
+      {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} />}
+      {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} />}
+      {tab === 'close' && <FairCloseTab data={data} setFairId={setFairId} {...tabProps} />}
+      {tab === 'backup' && <BackupTab setMessage={setMessage} setError={setError} />}
     </div>
-    <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-    {tab === 'summary' && <MoneyTab summary={data.summary} />}
-    {tab === 'partners' && <PartnerBalancesTab partners={data.partners} balances={data.balances} />}
-    {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
-    {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} />}
-    {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} />}
-    {tab === 'close' && <FairCloseTab data={data} setFairId={setFairId} {...tabProps} />}
-    {tab === 'backup' && <BackupTab setMessage={setMessage} setError={setError} />}
   </>
 }

@@ -1,4 +1,8 @@
 import { changeDue } from '../../domain/cash'
+import Field, { FormGrid } from '../../components/Field'
+import { Button } from '../../components/ui/button'
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { cn } from '../../lib/utils'
 import { money } from './types'
 import type { SaleDraft } from './useSaleDraft'
 
@@ -14,25 +18,29 @@ export default function Checkout({ draft, saving, onBack, onSave }: Props) {
   const cashDuePaise = paymentMode === 'split' ? Math.round(Number(cash || 0) * 100) : net
   const tenderedPaise = Math.round(Number(cashReceived) * 100)
   const tendered = cashReceived.trim() !== '' && Number.isSafeInteger(tenderedPaise) && tenderedPaise >= 0 ? changeDue(tenderedPaise, cashDuePaise) : undefined
-  return <section className="checkout-panel">
-    <h2>Checkout and review</h2>
-    <p>Bill {draft.billBook} · {draft.billNumber} · {draft.date}</p>
-    <div className="totals"><span>Total MRP</span><strong>{money(draft.gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
-    <div className="segmented">
-      <button className={paymentMode === 'cash' ? 'active' : ''} onClick={() => draft.setPaymentMode('cash')}>Cash</button>
-      <button className={paymentMode === 'online' ? 'active' : ''} onClick={() => draft.setPaymentMode('online')}>Online</button>
-      <button className={paymentMode === 'split' ? 'active' : ''} onClick={() => draft.setPaymentMode('split')}>Split payment</button>
+  const modes = [['cash', 'Cash'], ['online', 'Online'], ['split', 'Split payment']] as const
+  return <Card>
+    <CardHeader><div className="grid gap-1"><CardTitle>Checkout and review</CardTitle><CardDescription>Bill {draft.billBook} · {draft.billNumber} · {draft.date}</CardDescription></div></CardHeader>
+    <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
+      <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(draft.gross)}</dd>
+      <dt className="text-muted-foreground">Customer pays</dt><dd className="text-right font-medium tabular-nums">{money(net)}</dd>
+    </dl>
+    <div className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg bg-muted p-1">
+      {modes.map(([mode, text]) => <button key={mode} type="button" className={cn('h-9 cursor-pointer rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'active bg-card text-foreground shadow-xs')} onClick={() => draft.setPaymentMode(mode)}>{text}</button>)}
     </div>
-    {paymentMode !== 'online' && <div className="cash-tendered">
-      <label>Cash received (₹)<input type="number" min="0" step="0.01" inputMode="decimal" value={cashReceived} onChange={(event) => draft.setCashReceived(event.target.value)} placeholder={money(cashDuePaise)} /></label>
-      {tendered && <strong className={tendered.shortPaise ? 'error' : 'success'}>{tendered.shortPaise ? `${money(tendered.shortPaise)} short` : `Change due ${money(tendered.changePaise)}`}</strong>}
+    {paymentMode !== 'online' && <div className="grid gap-2">
+      <Field label="Cash received (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={cashReceived} onChange={(event) => draft.setCashReceived(event.target.value)} placeholder={money(cashDuePaise)} /></Field>
+      {tendered && <strong className={cn('text-sm tabular-nums', tendered.shortPaise ? 'text-destructive' : 'text-success')}>{tendered.shortPaise ? `${money(tendered.shortPaise)} short` : `Change due ${money(tendered.changePaise)}`}</strong>}
     </div>}
-    {paymentMode === 'online' && <label>Online reference (optional)<input value={draft.onlineReference} onChange={(event) => draft.setOnlineReference(event.target.value)} /></label>}
-    {paymentMode === 'split' && <div className="form-grid">
-      <label>Cash amount (₹)<input type="number" min="0" step="0.01" value={cash} onChange={(event) => draft.changeSplitCash(event.target.value)} /></label>
-      <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => draft.setOnline(event.target.value)} /></label>
-    </div>}
-    <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Partner earnings then follow each supplier’s OnlyCartoons share.' : 'The combo price is allocated by each book’s share of total MRP. Partner earnings follow each supplier’s OnlyCartoons share.'}</p>
-    <div className="checkout-actions"><button className="secondary" onClick={onBack}>Back to cart</button><button className="primary" disabled={saving || (Boolean(editingBillId) && !correctionReason.trim())} onClick={onSave}>{saving ? 'Saving…' : editingBillId ? 'Save bill changes' : 'Save & next bill'}</button></div>
-  </section>
+    {paymentMode === 'online' && <Field label="Online reference (optional)"><input value={draft.onlineReference} onChange={(event) => draft.setOnlineReference(event.target.value)} /></Field>}
+    {paymentMode === 'split' && <FormGrid>
+      <Field label="Cash amount (₹)"><input type="number" min="0" step="0.01" value={cash} onChange={(event) => draft.changeSplitCash(event.target.value)} /></Field>
+      <Field label="Online remainder (₹)"><input type="number" min="0" step="0.01" value={online} onChange={(event) => draft.setOnline(event.target.value)} /></Field>
+    </FormGrid>}
+    <p className="text-sm text-muted-foreground">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Partner earnings then follow each supplier’s OnlyCartoons share.' : 'The combo price is allocated by each book’s share of total MRP. Partner earnings follow each supplier’s OnlyCartoons share.'}</p>
+    <CardFooter>
+      <Button variant="outline" onClick={onBack}>Back to cart</Button>
+      <Button disabled={saving || (Boolean(editingBillId) && !correctionReason.trim())} onClick={onSave}>{saving ? 'Saving…' : editingBillId ? 'Save bill changes' : 'Save & next bill'}</Button>
+    </CardFooter>
+  </Card>
 }
