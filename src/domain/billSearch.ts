@@ -1,7 +1,9 @@
-import type { EntityEnvelope } from '../types/domain'
+import type { BillReview, EntityEnvelope } from '../types/domain'
 
 type Bill = Extract<EntityEnvelope, { type: 'SalesBill' }>
 export interface BillFilter { fairId?: string; date?: string; number?: string; flagged?: boolean }
+
+export const reviewKind = (review: BillReview) => review.kind ?? 'review'
 
 /** Bills matching every filter given, newest first. The number matches from the start ("11" finds 11 and 110). */
 export function filterBills(bills: Bill[], filter: BillFilter): Bill[] {

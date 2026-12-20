@@ -7,7 +7,7 @@ import { todayLocal } from '../domain/dates'
 import type { EntityEnvelope } from '../types/domain'
 import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
-import { FlagBillDialog, ReviewedDialog } from '../components/ReviewDialogs'
+import { FlagBillDialog, REVIEW_TEXT, ReviewBadge, ReviewedDialog, type ReviewKind } from '../components/ReviewDialogs'
 import { useAppStore } from '../stores/appStore'
 import { Flag } from 'lucide-react'
 import DeleteButton from '../components/DeleteButton'
@@ -15,7 +15,7 @@ import PageHeader from '../components/PageHeader'
 import Field, { FormGrid } from '../components/Field'
 import { Button } from '../components/ui/button'
 import { Alert } from '../components/ui/alert'
-import { Badge, StatusBadge } from '../components/ui/badge'
+import { StatusBadge } from '../components/ui/badge'
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 
@@ -25,7 +25,7 @@ type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
 const SHOWN = 50
 const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 const billLabel = (bill: Bill) => `${bill.billBookCode} · ${bill.billNumber}`
-const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edited': 'Edited', void: 'Voided', 'sales-return': 'Books returned', 'review-flagged': 'Flagged for review', reviewed: 'Reviewed' }
+const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edited': 'Edited', void: 'Voided', 'sales-return': 'Books returned', 'review-flagged': 'Flagged for review', reviewed: 'Reviewed', 'marked-pending': 'Marked pending', completed: 'Completed' }
 
 const sales = new SalesService(repository)
 
@@ -127,14 +127,14 @@ export default function Bills() {
     }
   }
 
-  async function changeReview(note: string) {
+  async function changeReview(note: string, kind: ReviewKind = 'review') {
     if (!detail || busy || !reviewDialog) return
     setError(''); setMessage('')
     setBusy(true)
     try {
-      if (reviewDialog === 'flag') await sales.flagForReview(detail.bill.id, note)
+      if (reviewDialog === 'flag') await sales.flagForReview(detail.bill.id, note, kind)
       else await sales.markReviewed(detail.bill.id, note)
-      setMessage(reviewDialog === 'flag' ? `Bill ${billLabel(detail.bill)} flagged for review.` : `Bill ${billLabel(detail.bill)} marked reviewed.`)
+      setMessage(reviewDialog === 'flag' ? `Bill ${billLabel(detail.bill)} ${kind === 'pending' ? 'marked pending' : 'flagged for review'}.` : `Bill ${billLabel(detail.bill)} marked ${REVIEW_TEXT[detail.bill.review?.kind ?? 'review'].doneTitle}.`)
       setReviewDialog(undefined)
       await openDetail(detail.bill.id)
       await refresh()
@@ -151,8 +151,8 @@ export default function Bills() {
     <PageHeader title="Bills" description="Find, check and return" />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
-    {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
-    {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
+    {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} initialKind={detail.bill.review?.kind} onConfirm={(note, kind) => void changeReview(note, kind)} onCancel={() => setReviewDialog(undefined)} />}
+    {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} kind={detail.bill.review?.kind ?? 'review'} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
     <Card>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -175,8 +175,8 @@ export default function Bills() {
         <Button variant="outline" size="sm" onClick={() => setDetail(undefined)}>Close</Button>
       </CardHeader>
       {detail.bill.review && <Alert variant="warning" className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid gap-0.5"><strong className="font-medium">Flagged for review · {detail.bill.review.flaggedAt.slice(0, 10)}</strong>{detail.bill.review.note && <span>{detail.bill.review.note}</span>}</div>
-        <div className="flex gap-2"><Button variant="outline" onClick={() => setReviewDialog('flag')}>Change note</Button><Button onClick={() => setReviewDialog('reviewed')}>Mark reviewed</Button></div>
+        <div className="grid gap-0.5"><strong className="font-medium">{REVIEW_TEXT[detail.bill.review.kind ?? 'review'].heading} · {detail.bill.review.flaggedAt.slice(0, 10)}</strong>{detail.bill.review.note && <span>{detail.bill.review.note}</span>}</div>
+        <div className="flex gap-2"><Button variant="outline" onClick={() => setReviewDialog('flag')}>Change</Button><Button onClick={() => setReviewDialog('reviewed')}>{REVIEW_TEXT[detail.bill.review.kind ?? 'review'].done}</Button></div>
       </Alert>}
       <Table aria-label="Books on this bill">
         <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
@@ -243,7 +243,7 @@ export default function Bills() {
       <CardFooter>
         <DeleteButton as="button" type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
           onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
-        {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag for review</Button>}
+        {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag or mark pending</Button>}
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
         {canChange && !returning && returnable.length > 0 && <Button onClick={() => setReturning(true)}>Return books</Button>}
       </CardFooter>
@@ -258,7 +258,7 @@ export default function Bills() {
           <TableCell>{fairName(bill.fairId)}</TableCell>
           <TableCell>{bill.businessDate}</TableCell>
           <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
-          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <Badge variant="warning" title={bill.review.note || undefined}>Review</Badge>}</span></TableCell>
+          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <ReviewBadge review={bill.review} />}</span></TableCell>
           <TableCell className="text-right"><Button size="sm" variant="outline" aria-label={`Details for bill ${billLabel(bill)}`} onClick={() => void openDetail(bill.id)}>Details</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table>}

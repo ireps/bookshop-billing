@@ -663,21 +663,24 @@ export class SalesService {
   }
 
   /** Marks a bill for someone to check later. Changes no money or stock, so it works on void bills and closed fairs. */
-  async flagForReview(billId: string, note: string) {
-    await this.setReview(billId, 'review-flagged', note.trim(), (now) => ({ note: note.trim(), flaggedAt: now }))
+  async flagForReview(billId: string, note: string, kind: 'review' | 'pending' = 'review') {
+    await this.setReview(billId, kind === 'pending' ? 'marked-pending' : 'review-flagged', note.trim(), (now) => ({ note: note.trim(), flaggedAt: now, kind }))
   }
 
-  /** Clears a bill's review flag; the note says what was done. */
+  /** Clears a bill's flag (reviewed, or completed when it was pending); the note says what was done. */
   async markReviewed(billId: string, note: string) {
-    await this.setReview(billId, 'reviewed', note.trim() || 'Reviewed', () => undefined)
+    await this.setReview(billId, 'reviewed', note.trim(), () => undefined)
   }
 
-  private async setReview(billId: string, operation: 'review-flagged' | 'reviewed', reason: string, next: (now: string) => SalesBillRecord['review']) {
+  private async setReview(billId: string, requested: string, reason: string, next: (now: string) => SalesBillRecord['review']) {
     await this.repository.transaction(async () => {
       const bills = await this.repository.getAll('SalesBill') as SalesBillRecord[]
       const original = bills.find((item) => item.id === billId)
       if (!original) throw new Error('Bill not found')
-      if (operation === 'reviewed' && !original.review) throw new Error('This bill is not flagged for review')
+      if (requested === 'reviewed' && !original.review) throw new Error('This bill is not flagged for review')
+      const pendingBefore = original.review?.kind === 'pending'
+      const operation = requested !== 'reviewed' ? requested : pendingBefore ? 'completed' : 'reviewed'
+      if (requested === 'reviewed' && !reason) reason = pendingBefore ? 'Completed' : 'Reviewed'
       const now = new Date().toISOString()
       const { review: _previous, ...rest } = original
       const review = next(now)

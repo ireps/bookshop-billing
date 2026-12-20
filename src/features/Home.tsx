@@ -18,14 +18,15 @@ const LOW_STOCK_SHOWN = 8
 
 function Home() {
   const { setDestination, openInventory, openFlaggedBills, storageProtection, lastBackupAt, shopName } = useAppStore()
-  const [toReview, setToReview] = useState(0)
+  const [flagged, setFlagged] = useState({ review: 0, pending: 0 })
   const [fairs, setFairs] = useState<HomeFair[]>()
   const [reminderDays, setReminderDays] = useState(DEFAULT_SETTINGS.backupReminderDays)
   useEffect(() => {
     let cancelled = false
     void Promise.all([new ReportService(repository).homeSnapshot(todayLocal()), new SettingsService(repository).get(), repository.getAll('SalesBill')]).then(([snapshot, settings, bills]) => {
       if (cancelled) return
-      setToReview(bills.filter((bill) => bill.type === 'SalesBill' && bill.review).length)
+      const reviews = bills.flatMap((bill) => bill.type === 'SalesBill' && bill.review ? [bill.review] : [])
+      setFlagged({ review: reviews.filter((review) => review.kind !== 'pending').length, pending: reviews.filter((review) => review.kind === 'pending').length })
       setFairs(snapshot)
       setReminderDays(settings.backupReminderDays)
     })
@@ -61,10 +62,10 @@ function Home() {
         </Card>)}
         {fairs?.length === 0 && <Card><p className="text-sm text-muted-foreground">No open fair. Create one in Partners → Fairs.</p></Card>}
       </section>
-      {toReview > 0 && <button type="button" onClick={openFlaggedBills}
+      {flagged.review + flagged.pending > 0 && <button type="button" onClick={openFlaggedBills}
         className="flex cursor-pointer items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-left transition-colors hover:bg-warning/15">
         <Flag className="size-5 shrink-0 text-warning" aria-hidden />
-        <span className="grid flex-1 gap-0.5"><strong className="font-medium">{plural(toReview, 'bill', 'bills')} to review</strong><span className="text-sm text-muted-foreground">Open them in Bills</span></span>
+        <span className="grid flex-1 gap-0.5"><strong className="font-medium">{[flagged.review > 0 && `${plural(flagged.review, 'bill', 'bills')} to review`, flagged.pending > 0 && `${flagged.pending} pending`].filter(Boolean).join(' · ')}</strong><span className="text-sm text-muted-foreground">Open them in Bills</span></span>
         <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
       </button>}
       <Alert variant={due || storageClass(storageProtection, !due) === 'error' ? 'warning' : 'default'} className="data-safety grid-cols-[auto_1fr] gap-x-3">

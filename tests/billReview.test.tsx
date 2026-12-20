@@ -113,7 +113,7 @@ describe('Flag a bill for review (screens)', () => {
   it('Bills: flag from the bill’s details, filter to flagged bills, then mark reviewed', async () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Flag for review' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Flag or mark pending' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText(/What needs checking/), { target: { value: 'Customer paid ₹50 short' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Flag bill' }))
@@ -159,5 +159,67 @@ describe('Flag a bill for review (screens)', () => {
     await screen.findByText('2 bills')
     expect(screen.getByRole('button', { name: /Flagged only/ }).getAttribute('aria-pressed')).toBe('true')
     expect(useAppStore.getState().billsFlaggedOnly).toBe(false)
+  })
+})
+
+describe('Pending bills (customer coming back)', () => {
+  it('a bill can be marked pending instead of needing review, and completed later', async () => {
+    const bill = await billNumbered('11')
+    await sales.flagForReview(bill.id, 'Will pay the rest tomorrow', 'pending')
+    const pending = await billNumbered('11')
+    expect(pending.review).toMatchObject({ kind: 'pending', note: 'Will pay the rest tomorrow' })
+    expect((await audits()).some((item) => item.entityId === bill.id && item.operation === 'marked-pending')).toBe(true)
+    await sales.markReviewed(bill.id, '')
+    expect((await billNumbered('11')).review).toBeUndefined()
+    expect((await audits()).find((item) => item.entityId === bill.id && item.operation === 'completed')?.reason).toBe('Completed')
+  })
+
+  it('older flags without a kind count as needing review', async () => {
+    const { reviewKind } = await import('../src/domain/billSearch')
+    expect(reviewKind({ note: '', flaggedAt: 'x' })).toBe('review')
+    expect(reviewKind({ note: '', flaggedAt: 'x', kind: 'pending' })).toBe('pending')
+  })
+
+  it('Sales: Mark as pending from the ⋯ menu shows a Pending badge', async () => {
+    useAppStore.setState({ destination: 'sales' })
+    render(<Sales />)
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for bill A · 11' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as pending' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/What’s left to do/), { target: { value: 'Collecting 2 more books' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark pending' }))
+    await waitFor(async () => expect((await billNumbered('11')).review).toMatchObject({ kind: 'pending', note: 'Collecting 2 more books' }))
+    const recent = screen.getByRole('heading', { name: 'Recent bills' }).closest('[data-slot="card"]') as HTMLElement
+    expect(await within(recent).findByText('Pending')).toBeTruthy()
+  })
+
+  it('Bills: a pending bill says so and is completed with Mark complete', async () => {
+    await sales.flagForReview((await billNumbered('11')).id, 'Will pay the rest tomorrow', 'pending')
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
+    expect(await screen.findByText(/^Pending, customer coming back · \d{4}/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }))
+    const done = await screen.findByRole('dialog')
+    fireEvent.click(within(done).getByRole('button', { name: 'Mark complete' }))
+    await waitFor(async () => expect((await billNumbered('11')).review).toBeUndefined())
+  })
+
+  it('Bills: a bill can be switched between review and pending with Change', async () => {
+    await sales.flagForReview((await billNumbered('11')).id, 'x')
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Pending, customer coming back/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark pending' }))
+    await waitFor(async () => expect((await billNumbered('11')).review?.kind).toBe('pending'))
+  })
+
+  it('Home counts bills to review and pending bills separately', async () => {
+    await sales.flagForReview((await billNumbered('11')).id, 'x')
+    await sales.flagForReview((await billNumbered('22')).id, 'y', 'pending')
+    useAppStore.setState({ destination: 'home' })
+    render(<Home />)
+    expect(await screen.findByRole('button', { name: /1 bill to review · 1 pending/ })).toBeTruthy()
   })
 })

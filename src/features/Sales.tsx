@@ -8,7 +8,7 @@ import { cn } from '../lib/utils'
 import Toast from '../components/Toast'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import VoidBillDialog from '../components/VoidBillDialog'
-import { FlagBillDialog } from '../components/ReviewDialogs'
+import { FlagBillDialog, type ReviewKind } from '../components/ReviewDialogs'
 import BillPanel from './sales/BillPanel'
 import Catalog from './sales/Catalog'
 import NewBillBookForm from './sales/NewBillBookForm'
@@ -34,7 +34,7 @@ export default function Sales() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [voidingBill, setVoidingBill] = useState<SalesBill>()
-  const [flaggingBill, setFlaggingBill] = useState<SalesBill>()
+  const [flagging, setFlagging] = useState<{ bill: SalesBill; kind: ReviewKind }>()
   const [voiding, setVoiding] = useState(false)
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
@@ -141,14 +141,15 @@ export default function Sales() {
     }
   }
 
-  async function flagBill(note: string) {
-    if (!flaggingBill || voiding) return
+  async function flagBill(note: string, kind: ReviewKind) {
+    if (!flagging || voiding) return
+    const flaggingBill = flagging.bill
     setError(''); setMessage('')
     setVoiding(true)
     try {
-      await new SalesService(repository).flagForReview(flaggingBill.id, note)
-      setMessage(`Bill ${flaggingBill.billBookCode} · ${flaggingBill.billNumber} flagged for review.`)
-      setFlaggingBill(undefined)
+      await new SalesService(repository).flagForReview(flaggingBill.id, note, kind)
+      setMessage(`Bill ${flaggingBill.billBookCode} · ${flaggingBill.billNumber} ${kind === 'pending' ? 'marked pending' : 'flagged for review'}.`)
+      setFlagging(undefined)
       await data.reload()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Bill could not be flagged')
@@ -167,7 +168,7 @@ export default function Sales() {
     />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voidingBill && <VoidBillDialog billLabel={`${voidingBill.billBookCode} · ${voidingBill.billNumber}`} busy={voiding} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoidingBill(undefined)} />}
-    {flaggingBill && <FlagBillDialog billLabel={`${flaggingBill.billBookCode} · ${flaggingBill.billNumber}`} busy={voiding} onConfirm={(note) => void flagBill(note)} onCancel={() => setFlaggingBill(undefined)} />}
+    {flagging && <FlagBillDialog key={flagging.bill.id + flagging.kind} billLabel={`${flagging.bill.billBookCode} · ${flagging.bill.billNumber}`} initialKind={flagging.kind} busy={voiding} onConfirm={(note, kind) => void flagBill(note, kind)} onCancel={() => setFlagging(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {draft.restored && <Alert variant="warning" className="flex flex-wrap items-center gap-3">
         <AlertDescription className="flex-1">The app closed before this bill was saved, so we brought back the bill you hadn’t saved. Check it and carry on.</AlertDescription>
@@ -185,7 +186,7 @@ export default function Sales() {
             packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
             onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
-          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={setFlaggingBill} editBlocked={hasItems && !draft.editingBillId} />
+          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(
