@@ -68,8 +68,8 @@ describe('Sales checkout', () => {
     const date = (screen.getByLabelText('Sale date') as HTMLInputElement).value
     await goToCheckout()
     fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
-    const status = await screen.findByRole('status')
-    expect(within(status).getByText(/Bill 12 saved/)).toBeTruthy()
+    const saved = await screen.findByText(/Bill 12 saved/)
+    expect(saved.closest('.toast-region [role="status"]')).toBeTruthy()
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('13'))
     expect((screen.getByLabelText('Fair') as HTMLSelectElement).value).toBe(shop.fairAId)
     expect((screen.getByLabelText('Bill book') as HTMLSelectElement).value).toBe('A')

@@ -8,7 +8,7 @@ import { matchesSearch } from '../src/domain/search'
 import { hashToRoute, routeToHash } from '../src/domain/routes'
 import { changeDue } from '../src/domain/cash'
 import { describeDifference } from '../src/domain/stockCount'
-import { voidReason } from '../src/components/VoidBillDialog'
+import { voidReason } from '../src/domain/voidReason'
 import type { EntityEnvelope } from '../src/types/domain'
 
 describe('search', () => {

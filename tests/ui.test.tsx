@@ -11,15 +11,15 @@ import Sales from '../src/features/Sales'
 import Finance from '../src/features/Finance'
 
 let fairAId: string
-let fairBId: string
 let bookId: string
 
 beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
+  window.location.hash = ''
   useAppStore.setState({ destination: 'home', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
-  ;({ fairAId, fairBId, bookId } = await seedShop())
+  ;({ fairAId, bookId } = await seedShop())
 })
 
 afterEach(async () => {
@@ -103,7 +103,7 @@ describe('Finance', () => {
 
 describe('Partners supplies', () => {
   it('defaults the share to the partner default and shows save errors', async () => {
-    useAppStore.setState({ destination: 'partners' })
+    window.location.hash = '#/partners'
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Supplies' }))
     const form = screen.getByRole('heading', { name: 'Add stock supply' }).closest('section')!
