@@ -102,6 +102,7 @@ export default function Sales() {
         paymentMode,
         cashPaise: paymentMode === 'split' ? Math.round(Number(draft.cash) * 100) : undefined,
         onlinePaise: paymentMode === 'split' ? Math.round(Number(draft.online) * 100) : undefined,
+        shortPaidPaise: draft.paidShort ? draft.shortPaise : undefined,
         onlineReference: draft.onlineReference,
         editingBillId,
         correctionReason: editingBillId ? draft.correctionReason : undefined,

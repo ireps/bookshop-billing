@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import { changeDue } from '../../domain/cash'
 import { quickCashAmounts } from '../../domain/tileColors'
 import { sortByName } from '../../domain/alphabetFilter'
@@ -57,7 +57,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     : !Number.isSafeInteger(net) || net < 0 ? 'The total is not a valid amount.'
     : combo !== '' && net > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
     : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
-    : paymentMode === 'split' && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
+    : draft.shortProblem ? draft.shortProblem
+    : paymentMode === 'split' && !draft.paidShort && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
     : editingBillId && !correctionReason.trim() ? 'Give a reason for the correction.'
     : ''
 
@@ -66,6 +67,14 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     draft.setPaymentMode(mode)
     // Split starts with everything in cash; typing either amount moves the rest to the other.
     if (mode === 'split' && cash === '' && online === '') draft.changeSplitCash(rupees(net))
+  }
+
+  /** The customer paid less than the total: the difference is recorded on the bill as the store's loss. */
+  function togglePaidShort() {
+    const next = !draft.paidShort
+    draft.setPaidShort(next)
+    if (!next) { draft.setReceived(''); if (paymentMode === 'split') draft.setOnline((Math.max(0, net - cashPaise) / 100).toFixed(2)) }
+    else if (paymentMode === 'cash' && cashReceived.trim() !== '' && tenderedPaise < net) draft.setReceived(cashReceived)
   }
 
   // The lines scroll; the total, payment and Save below them always stay in view.
@@ -184,7 +193,10 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
       <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="group" aria-label="Payment">
         {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-11 cursor-pointer rounded-md px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
       </div>
-      {paymentMode === 'cash' && <div className="grid gap-1">
+      <Button variant="outline" aria-pressed={draft.paidShort} className={cn('self-start', draft.paidShort && 'border-warning bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning')} onClick={togglePaidShort}>{draft.paidShort && <Check aria-hidden />}Customer paid less</Button>
+      {draft.paidShort && paymentMode !== 'split' && <Field label="Amount received (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={draft.received} onChange={(event) => draft.setReceived(event.target.value)} /></Field>}
+      {draft.paidShort && draft.shortPaise > 0 && draft.shortPaise <= net && <strong className="text-sm text-warning tabular-nums">{money(draft.shortPaise)} short · store loss</strong>}
+      {paymentMode === 'cash' && !draft.paidShort && <div className="grid gap-1">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Quick cash">
           <Button variant={cashReceived === rupees(net) ? 'default' : 'outline'} onClick={() => draft.setCashReceived(rupees(net))}>Exact</Button>
           {quickCashAmounts(net).map((amount) => <Button key={amount} variant={cashReceived === rupees(amount) ? 'default' : 'outline'} className="tabular-nums" onClick={() => draft.setCashReceived(rupees(amount))}>₹{amount / 100}</Button>)}

@@ -271,6 +271,8 @@ export interface SaleInput {
   /** pricePaise sells one pack at another price on this bill (the saved pack keeps its price). */
   packs?: { comboPackId: string; quantity: number; pricePaise?: number }[]; paymentMode: 'cash' | 'online' | 'split';
   cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
+  /** Paise the customer paid less than the total (a store loss; partners are still paid in full). */
+  shortPaidPaise?: number;
   /** The parked bill this sale finishes; it is removed in the same transaction. */
   parkedBillId?: string;
 }
@@ -455,9 +457,14 @@ export class SalesService {
         netSalePaise,
       )
       : lines.map((line) => line.quantity * line.saleUnitPaise)
-    const cashPaise = input.paymentMode === 'cash' ? netSalePaise : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
-    const onlinePaise = input.paymentMode === 'online' ? netSalePaise : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
-    if (cashPaise + onlinePaise !== netSalePaise) throw new Error('Payment amounts must add up exactly to the bill total')
+    const shortPaidPaise = input.shortPaidPaise ?? 0
+    if (!Number.isSafeInteger(shortPaidPaise) || shortPaidPaise < 0 || shortPaidPaise > netSalePaise) throw new Error('The short amount must be between zero and the bill total')
+    const received = netSalePaise - shortPaidPaise
+    const cashPaise = input.paymentMode === 'cash' ? received : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
+    const onlinePaise = input.paymentMode === 'online' ? received : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
+    if (cashPaise < 0 || onlinePaise < 0 || cashPaise + onlinePaise + shortPaidPaise !== netSalePaise) {
+      throw new Error(shortPaidPaise ? 'Payment amounts plus the short amount must add up to the bill total' : 'Payment amounts must add up exactly to the bill total')
+    }
 
     const now = new Date().toISOString()
     const billId = input.editingBillId ?? crypto.randomUUID()
@@ -469,6 +476,7 @@ export class SalesService {
       status: 'posted', updatedAt: now,
     }
     if (previousBill?.review) bill.review = previousBill.review
+    if (shortPaidPaise > 0) bill.shortPaidPaise = shortPaidPaise
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
     lines.forEach((line, index) => {
@@ -642,6 +650,13 @@ export class SalesService {
         }
         return { salesLineId: line.id, bookSupplyId: line.bookSupplyId, quantity: item.quantity, refundPaise, partnerEarningsReversalPaise }
       })
+      // A bill paid short: refunds never add up to more than the customer actually paid.
+      let refundRoom = bill.netSalePaise - (bill.shortPaidPaise ?? 0)
+        - returns.filter((item) => item.billId === bill.id).reduce((sum, item) => sum + item.refundPaise, 0)
+      for (const returnLine of returnLines) {
+        returnLine.refundPaise = Math.max(0, Math.min(returnLine.refundPaise, refundRoom))
+        refundRoom -= returnLine.refundPaise
+      }
       const salesReturn: SalesReturn = {
         type: 'SalesReturn', id: returnId, billId: bill.id, fairId: bill.fairId, businessDate: input.businessDate,
         refundMode: input.refundMode, refundPaise: returnLines.reduce((sum, line) => sum + line.refundPaise, 0),
@@ -756,6 +771,53 @@ export class SalesService {
   /** Marks a bill for someone to check later. Changes no money or stock, so it works on void bills and closed fairs. */
   async flagForReview(billId: string, note: string, kind: 'review' | 'pending' = 'review') {
     await this.setReview(billId, kind === 'pending' ? 'marked-pending' : 'review-flagged', note.trim(), (now) => ({ note: note.trim(), flaggedAt: now, kind }))
+  }
+
+  /**
+   * Records that the customer paid less than a saved bill's total. The payments shrink (cash first, then
+   * online) so the cash check expects only what was received; partners keep their earnings, so the
+   * shortfall is the store's loss.
+   */
+  async recordShortPayment(billId: string, shortPaise: number, reason: string) {
+    if (!reason.trim()) throw new Error('A reason is required')
+    if (!Number.isSafeInteger(shortPaise) || shortPaise <= 0) throw new Error('Enter the amount the customer paid short')
+    await this.repository.transaction(async () => {
+      const [bills, fairs, payments, closings, returns] = await Promise.all([
+        this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+        this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
+      ])
+      const original = bills.find((item) => item.id === billId)
+      if (!original) throw new Error('Bill not found')
+      if (original.status !== 'posted') throw new Error('This bill is void')
+      assertFairOpen(fairs, original.fairId)
+      if (closings.some((item) => item.fairId === original.fairId && item.businessDate === original.businessDate)) {
+        throw new Error(`The daily cash check for ${original.businessDate} already counts this bill’s cash. Delete that cash check (Finance → Settlements), record the short payment, then do the cash check again.`)
+      }
+      const own = payments.filter((payment) => payment.billId === billId)
+      const refundedPaise = returns.filter((item) => item.billId === billId).reduce((sum, item) => sum + item.refundPaise, 0)
+      const paidPaise = own.reduce((sum, payment) => sum + payment.amountPaise, 0) - refundedPaise
+      if (shortPaise > paidPaise) throw new Error(`The short amount can’t be more than the ₹${(paidPaise / 100).toFixed(2)} paid`)
+      const isCash = (payment: { paymentMode: string }) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash'
+      let left = shortPaise
+      const changed: Array<{ payload: EntityEnvelope; id?: string }> = []
+      const removed: string[] = []
+      const now = new Date().toISOString()
+      for (const payment of [...own.filter(isCash), ...own.filter((payment) => !isCash(payment))]) {
+        if (left === 0) break
+        const take = Math.min(left, payment.amountPaise)
+        left -= take
+        if (take === payment.amountPaise) removed.push(payment.id)
+        else changed.push({ payload: { ...payment, amountPaise: payment.amountPaise - take, updatedAt: now }, id: payment.id })
+      }
+      const bill: SalesBillRecord = { ...original, shortPaidPaise: (original.shortPaidPaise ?? 0) + shortPaise, updatedAt: now }
+      changed.push({ payload: bill, id: bill.id })
+      changed.push({ payload: { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation: 'short-payment', beforeSnapshot: original, afterSnapshot: bill, reason: reason.trim(), createdAt: now } })
+      this.repository.requireTransaction()
+      await this.repository.applyChanges(changed.map((item) => toLocalRecord(item.payload, item.id ?? item.payload.id)), removed)
+    })
   }
 
   /** Clears a bill's flag (reviewed, or completed when it was pending); the note says what was done. */

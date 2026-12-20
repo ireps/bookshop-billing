@@ -7,6 +7,7 @@ import { todayLocal } from '../domain/dates'
 import type { EntityEnvelope } from '../types/domain'
 import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
+import { ShortPaymentDialog } from '../components/ShortPaymentDialog'
 import { FlagBillDialog, REVIEW_TEXT, ReviewBadge, ReviewedDialog, type ReviewKind } from '../components/ReviewDialogs'
 import { useAppStore } from '../stores/appStore'
 import { Flag } from 'lucide-react'
@@ -25,7 +26,7 @@ type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
 const SHOWN = 50
 const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 const billLabel = (bill: Bill) => `${bill.billBookCode} · ${bill.billNumber}`
-const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edited': 'Edited', void: 'Voided', 'sales-return': 'Books returned', 'review-flagged': 'Flagged for review', reviewed: 'Reviewed', 'marked-pending': 'Marked pending', completed: 'Completed' }
+const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edited': 'Edited', void: 'Voided', 'sales-return': 'Books returned', 'review-flagged': 'Flagged for review', reviewed: 'Reviewed', 'marked-pending': 'Marked pending', completed: 'Completed', 'short-payment': 'Recorded short payment' }
 
 const sales = new SalesService(repository)
 
@@ -44,6 +45,8 @@ export default function Bills() {
   const [busy, setBusy] = useState(false)
   const [voiding, setVoiding] = useState(false)
   const [reviewDialog, setReviewDialog] = useState<'flag' | 'reviewed'>()
+  const [recordingShort, setRecordingShort] = useState(false)
+  const [shortOnly, setShortOnly] = useState(false)
   // Home's "bills to review" button opens this screen on flagged bills; the request is read once.
   const [flaggedOnly, setFlaggedOnly] = useState(() => useAppStore.getState().billsFlaggedOnly)
   useEffect(() => { useAppStore.getState().clearBillsFlaggedOnly() }, [])
@@ -72,7 +75,8 @@ export default function Bills() {
   }, [load])
 
   const fairName = (id: string) => fairs.find((fair) => fair.id === id)?.name ?? 'Unknown fair'
-  const results = filterBills(bills, { fairId: fairId || undefined, date: date || undefined, number, flagged: flaggedOnly })
+  const results = filterBills(bills, { fairId: fairId || undefined, date: date || undefined, number, flagged: flaggedOnly, shortOnly })
+  const shortCount = bills.filter((bill) => (bill.shortPaidPaise ?? 0) > 0 && bill.status === 'posted').length
   const flaggedCount = bills.filter((bill) => bill.review).length
 
   async function openDetail(billId: string) {
@@ -127,6 +131,23 @@ export default function Bills() {
     }
   }
 
+  async function recordShort(paise: number, reason: string) {
+    if (!detail || busy) return
+    setError(''); setMessage('')
+    setBusy(true)
+    try {
+      await sales.recordShortPayment(detail.bill.id, paise, reason)
+      setMessage(`Bill ${billLabel(detail.bill)}: ${money(paise)} short recorded as a store loss.`)
+      setRecordingShort(false)
+      await openDetail(detail.bill.id)
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Short payment not recorded')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function changeReview(note: string, kind: ReviewKind = 'review') {
     if (!detail || busy || !reviewDialog) return
     setError(''); setMessage('')
@@ -152,6 +173,7 @@ export default function Bills() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
     {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} initialKind={detail.bill.review?.kind} onConfirm={(note, kind) => void changeReview(note, kind)} onCancel={() => setReviewDialog(undefined)} />}
+    {recordingShort && detail && <ShortPaymentDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(paise, reason) => void recordShort(paise, reason)} onCancel={() => setRecordingShort(false)} />}
     {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} kind={detail.bill.review?.kind ?? 'review'} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
     <Card>
@@ -162,7 +184,8 @@ export default function Bills() {
       </div>
       <CardFooter className="justify-start">
         <Button variant={flaggedOnly ? 'default' : 'outline'} aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((current) => !current)}><Flag aria-hidden />Flagged only ({flaggedCount})</Button>
-        {(fairId || date || number || flaggedOnly) && <Button variant="outline" onClick={() => { setFairId(''); setDate(''); setNumber(''); setFlaggedOnly(false) }}>Clear filters</Button>}
+        {shortCount > 0 && <Button variant={shortOnly ? 'default' : 'outline'} aria-pressed={shortOnly} onClick={() => setShortOnly((current) => !current)}>Paid short only ({shortCount})</Button>}
+        {(fairId || date || number || flaggedOnly || shortOnly) && <Button variant="outline" onClick={() => { setFairId(''); setDate(''); setNumber(''); setFlaggedOnly(false); setShortOnly(false) }}>Clear filters</Button>}
       </CardFooter>
     </Card>
 
@@ -200,7 +223,8 @@ export default function Bills() {
       </Table>
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
         <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.grossMrpPaise)}</dd>
-        <dt className="text-muted-foreground">Customer paid</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
+        <dt className="text-muted-foreground">{detail.bill.shortPaidPaise ? 'Bill total' : 'Customer paid'}</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
+        {(detail.bill.shortPaidPaise ?? 0) > 0 && <><dt className="text-warning">Paid {money(detail.bill.shortPaidPaise!)} short · store loss</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise - detail.bill.shortPaidPaise!)} received</dd></>}
       </dl>
       <div className="grid gap-1">
         <h3 className="text-sm font-medium">Payments</h3>
@@ -244,6 +268,7 @@ export default function Bills() {
         <DeleteButton as="button" type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
           onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
         {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag or mark pending</Button>}
+        {canChange && !returning && detail.payments.length > 0 && <Button variant="outline" onClick={() => setRecordingShort(true)}>Record short payment</Button>}
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
         {canChange && !returning && returnable.length > 0 && <Button onClick={() => setReturning(true)}>Return books</Button>}
       </CardFooter>
@@ -258,7 +283,7 @@ export default function Bills() {
           <TableCell>{fairName(bill.fairId)}</TableCell>
           <TableCell>{bill.businessDate}</TableCell>
           <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
-          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <ReviewBadge review={bill.review} />}</span></TableCell>
+          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <ReviewBadge review={bill.review} />}{(bill.shortPaidPaise ?? 0) > 0 && <span className="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">Short {money(bill.shortPaidPaise!)}</span>}</span></TableCell>
           <TableCell className="text-right"><Button size="sm" variant="outline" aria-label={`Details for bill ${billLabel(bill)}`} onClick={() => void openDetail(bill.id)}>Details</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table>}

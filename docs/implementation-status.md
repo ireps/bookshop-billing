@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 332 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 351 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -168,3 +168,13 @@ Status: complete by explicit owner authorization.
 - **Combo price on the bill:** each pack in the bill has a price box. The changed price is split between the pack's books by their pack shares; the saved pack keeps its price; more than the books' MRP is refused.
 - **Adding books to an edited bill:** on narrow screens the bill has an Add books button that shows the books again, the books show "Tap books to add them to bill …", and the View bill bar names the bill being edited.
 - **Edit history inside the bill:** Recent bills no longer lists each edit; the bill shows its earlier edits while it is being edited (Bills → Details keeps the full history).
+
+## Short payments (store loss)
+
+- A bill can be saved with the customer paying less than the total ("Customer paid less" in the till). The bill keeps
+  `shortPaidPaise`; payments hold only what was received, so the daily cash check expects only that.
+- Partner earnings are unchanged: the shortfall is the store's loss. Finance → Money shows "Paid short (store loss)"
+  and the operating result (and so the members' profit split) is reduced by it.
+- Bills → Details → "Record short payment" records it on a saved bill (reason required; blocked once that day's cash
+  check is saved). Bills has a "Paid short only" filter and a "Short ₹x" badge.
+- Refunds on returns never add up to more than the customer actually paid.
