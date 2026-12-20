@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 191 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 210 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -94,3 +94,14 @@ Status: complete by explicit owner authorization.
 - Every screen: page header, then filters, then cards. One main button per card, bottom right. Lists are tables with amounts right-aligned.
 - Row actions: the common one is a small button; Void, Delete and Mark inactive are in the ⋯ menu.
 - The app's security policy blocks inline `<style>` tags, so the dialog and menu are custom rather than Radix.
+
+## Combo packs
+
+- Partners → Combo packs: a pack is books from any creators sold for one price. Each book has its part of the pack price (the parts add up to 100%) and its own OnlyCartoons share of that part; the supplier gets the rest. The form shows what each side gets.
+- Sales shows active packs as tiles. A pack takes one copy of each of its books from the fair's stock, and can be added only while all of them are in stock. A typed one-off combo price can't be used on the same bill.
+- An edited bill keeps the price, books and shares its packs were sold at. Bills group a pack's books under the pack; returns work per book.
+- A sold pack can't be erased, only made inactive. A price line that is in a pack can't be erased.
+
+## Build
+
+- Screens other than Home load when first opened; React, Dexie, the form libraries and the UI helpers each have their own file. The largest file is 218 KB (was 696 KB). The service worker precaches every file, so all screens open offline.

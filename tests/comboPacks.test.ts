@@ -128,6 +128,25 @@ describe('Selling a combo pack', () => {
     expect(edited.lines.find((line) => line.bookSupplyId === shop.supplyId)!.storeShareEntitlementPaise).toBe(8000)
   })
 
+  it('gives an ordinary line added on edit the supplier’s share, not the pack’s', async () => {
+    const pack = await duo()
+    await sellPack(pack.id)
+    const { bill } = await billLines('90')
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', paymentMode: 'cash',
+      packs: [{ comboPackId: pack.id, quantity: 1 }], editingBillId: bill.id, correctionReason: 'One more copy',
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, bookId: shop.bookId, creatorPartnerId: shop.creatorId, settlementPartnerId: shop.creatorId }] })
+    const ordinary = (await billLines('90')).lines.find((line) => !line.comboPackId)!
+    expect(ordinary.storeShareBpsSnapshot).toBe(5000)
+  })
+
+  it('lets a pack be made inactive even when a book’s MRP has dropped below the pack price', async () => {
+    const pack = await duo()
+    const supply = (await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]).find((item) => item.id === shop.publisherSupplyId)!
+    await repository.put({ ...supply, mrpPaise: 10000, salePricePaise: 9000, priceHistory: [{ effectiveDate: '2026-01-01', mrpPaise: 10000, salePricePaise: 9000 }] }, supply.id)
+    await packs().update({ ...pack, active: false }, 'Offer ended')
+    expect((await packs().list())[0].active).toBe(false)
+  })
+
   it('works out the packs on a saved bill for editing', async () => {
     const pack = await duo()
     await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '93', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 2 }], paymentMode: 'cash' })

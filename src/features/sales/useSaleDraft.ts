@@ -168,15 +168,14 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     const onBill = packsOnBill(oldLines)
     const records = new Map(((await repository.getAll('ComboPack')) as ComboPack[]).map((pack) => [pack.id, pack]))
     const nextPacks: DraftPack[] = onBill.packs.map(({ comboPackId, quantity }) => {
+      // The bill keeps the price, books and shares it was sold at, so build the pack from the bill's own lines.
       const record = records.get(comboPackId)
-      if (record) return { pack: record, quantity }
-      // The pack record is gone: rebuild a stand-in from what the bill saved.
       const packLines = oldLines.filter((line) => line.comboPackId === comboPackId)
       return {
         quantity,
         pack: {
           type: 'ComboPack' as const, id: comboPackId, name: packLines[0]?.comboPackName ?? 'Combo pack', pricePaise: packLines[0]?.comboPackPricePaise ?? 0,
-          active: false, updatedAt: bill.updatedAt,
+          active: record?.active ?? false, updatedAt: bill.updatedAt,
           items: packLines.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot })),
         },
       }

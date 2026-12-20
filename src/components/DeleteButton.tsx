@@ -54,7 +54,7 @@ export default function DeleteButton({ type, id, onDone, onError, name, as = 'me
     {plan && <Dialog title={`Delete ${plan.label}`} onClose={close}
       footer={<>
         <Button variant="outline" autoFocus onClick={close}>Cancel</Button>
-        {plan.blocked && plan.canDeactivate && (type === 'Partner' || type === 'Book' || type === 'BookSupply') && <Button disabled={busy}
+        {plan.blocked && plan.canDeactivate && (type === 'Partner' || type === 'Book' || type === 'BookSupply' || type === 'ComboPack') && <Button disabled={busy}
           onClick={() => void run(() => service.deactivate(type, id), `${plan.label} is now inactive.`)}>Mark inactive instead</Button>}
         {!plan.blocked && <Button variant="destructive" disabled={busy}
           onClick={() => void run(() => service.erase(type, id), `${plan.label} was deleted.`)}>Delete for good</Button>}

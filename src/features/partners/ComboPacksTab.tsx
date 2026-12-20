@@ -127,7 +127,7 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
         {items.length > 0 && <div className="grid gap-1 text-sm tabular-nums">
           <p>Total MRP of the books {money(totalMrp)} · Pack price {money(pricePaise)}</p>
           <p>Extra discount {money(totalMrp - pricePaise)}</p>
-          <p className={partsTotal === 100 ? 'text-muted-foreground' : 'text-destructive'}>Parts total: {partsTotal}%</p>
+          <p className={Math.round(partsTotal * 100) === 10_000 ? 'text-muted-foreground' : 'text-destructive'}>Parts total: {Math.round(partsTotal * 100) / 100}%</p>
           {items.map((item) => {
             const supply = supplyOf(item.bookSupplyId)
             const part = Math.round(pricePaise * (Number(item.part) || 0) / 100)

@@ -93,4 +93,18 @@ describe('Sales combo packs', () => {
     expect(screen.queryByLabelText('Remove one Test Book')).toBeNull()
     expect(screen.getByLabelText('More Duo')).toBeTruthy()
   })
+
+  it('shows the price a pack was sold at when its bill is edited after the pack changes', async () => {
+    const pack = await makePack(true)
+    await saveTwoDuos()
+    await new ComboPackService(repository).update({ ...pack, pricePaise: 30000 }, 'Cheaper now')
+    const row = await waitFor(() => {
+      const found = [...document.querySelectorAll('.bill-row')].find((entry) => entry.textContent?.includes('A · 12'))
+      expect(found).toBeTruthy()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+    const cartRow = (await screen.findByLabelText('More Duo')).closest('tr') as HTMLElement
+    expect(within(cartRow).getByText('₹400.00 each')).toBeTruthy()
+  })
 })

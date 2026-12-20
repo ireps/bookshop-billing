@@ -9,7 +9,7 @@ type Supply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
 
 /** Checks a pack against its books' current MRPs. Throws a message for the screen. */
-export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal()) {
+export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal(), checkMrp = true) {
   if (!pack.name.trim()) throw new Error('Pack name is required')
   if (pack.items.length < 2) throw new Error('A combo pack needs at least two books')
   if (new Set(pack.items.map((item) => item.bookSupplyId)).size !== pack.items.length) throw new Error('A book is in the pack twice')
@@ -23,7 +23,7 @@ export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'item
   }
   if (pack.items.reduce((sum, item) => sum + item.packShareBps, 0) !== 10_000) throw new Error('The books’ parts of the pack price must add up to 100%')
   if (!Number.isSafeInteger(pack.pricePaise) || pack.pricePaise <= 0) throw new Error('Pack price must be more than zero')
-  if (pack.pricePaise > totalMrp) throw new Error('Pack price cannot be more than the books’ total MRP')
+  if (checkMrp && pack.pricePaise > totalMrp) throw new Error('Pack price cannot be more than the books’ total MRP')
 }
 
 /** Splits a bill's lines into the packs sold on it (for editing the bill) and its ordinary lines. */
@@ -54,9 +54,11 @@ export class ComboPackService {
 
   async update(pack: ComboPack, reason: string) {
     if (!reason.trim()) throw new Error('A reason for editing the pack is required')
-    validatePack(pack, await this.supplies())
     const previous = (await this.list()).find((item) => item.id === pack.id)
     if (!previous) throw new Error('Combo pack not found')
+    // Only a new price or new books are checked against today's MRP, so an old pack can still be renamed or made inactive.
+    const termsChanged = pack.pricePaise !== previous.pricePaise || JSON.stringify(pack.items) !== JSON.stringify(previous.items)
+    validatePack(pack, await this.supplies(), todayLocal(), termsChanged)
     const updated: ComboPack = { ...pack, name: pack.name.trim(), updatedAt: new Date().toISOString() }
     const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {
       type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ComboPack', entityId: pack.id, operation: 'combopack-edited',

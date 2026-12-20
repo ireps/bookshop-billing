@@ -382,7 +382,7 @@ export class SalesService {
     }
     // Each line's book, partners and share come from its price line, not from the screen. An edited bill keeps the
     // share it was sold at; a new line uses the settlement partner's default share.
-    const soldShare = new Map(oldLines.map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
+    const soldShare = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
     const lines = input.lines.map((line) => {
       const supply = supplies.find((item) => item.id === line.bookSupplyId)
       if (!supply) throw new Error('Price line not found')

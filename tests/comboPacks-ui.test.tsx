@@ -6,7 +6,8 @@ import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
 import { ComboPackService } from '../src/services/comboPacks'
 import App from '../src/App'
-import { repository, seedShop } from './uiSeed'
+import { SalesService } from '../src/services/transactions'
+import { repository, seedShop, type SeededShop } from './uiSeed'
 
 beforeEach(async () => {
   await db.delete()
@@ -14,8 +15,9 @@ beforeEach(async () => {
   localStorage.clear()
   window.location.hash = ''
   useAppStore.setState({ destination: 'home', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
-  await seedShop()
+  shop = await seedShop()
 })
+let shop: SeededShop
 
 afterEach(async () => {
   cleanup()
@@ -79,5 +81,18 @@ describe('Combo packs tab', () => {
     expect(save.disabled).toBe(false)
     fireEvent.click(save)
     await waitFor(async () => expect((await new ComboPackService(repository).list())[0].pricePaise).toBe(38000))
+  })
+
+  it('offers Mark inactive instead for a pack that has been sold', async () => {
+    const pack = await new ComboPackService(repository).create({ name: 'Sold duo', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ] })
+    await new SalesService(repository).saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '95', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], paymentMode: 'cash' })
+    await openTab()
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Sold duo' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Sold duo' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark inactive instead' }))
+    await waitFor(async () => expect((await new ComboPackService(repository).list())[0].active).toBe(false))
   })
 })
