@@ -1,3 +1,14 @@
 import type { EntityEnvelope } from '../types/domain'
+
 type Bill = Extract<EntityEnvelope, { type: 'SalesBill' }>
-export function filterBills(_bills: Bill[], _filter: { fairId?: string; date?: string; number?: string }): Bill[] { throw new Error('Not implemented') }
+export interface BillFilter { fairId?: string; date?: string; number?: string }
+
+/** Bills matching every filter given, newest first. The number matches from the start ("11" finds 11 and 110). */
+export function filterBills(bills: Bill[], filter: BillFilter): Bill[] {
+  const number = filter.number?.trim() ?? ''
+  return bills
+    .filter((bill) => (!filter.fairId || bill.fairId === filter.fairId)
+      && (!filter.date || bill.businessDate === filter.date)
+      && (!number || bill.billNumber.startsWith(number)))
+    .sort((left, right) => right.enteredAt.localeCompare(left.enteredAt))
+}

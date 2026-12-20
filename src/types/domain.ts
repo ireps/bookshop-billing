@@ -1,13 +1,17 @@
+/** One returned line: the copies back, the refund paid for them and the partner earnings taken back. */
+export interface SalesReturnLine { salesLineId: string; bookSupplyId: string; quantity: number; refundPaise: number; partnerEarningsReversalPaise: number }
+
 export type EntityEnvelope =
   | { type: 'Fair'; id: string; name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscountBps: number; billBooks: string[]; updatedAt: string }
   | { type: 'Partner'; id: string; name: string; partnerType: 'creator' | 'publisher' | 'mixed'; contact: string; notes: string; defaultStoreShareBps: number; active: boolean; updatedAt: string }
   | { type: 'Book'; id: string; title: string; creatorPartnerId: string; isbn: string; edition: string; active: boolean; updatedAt: string }
-  | { type: 'BookSupply'; id: string; bookId: string; settlementPartnerId: string; mrpPaise: number; salePricePaise?: number; priceHistory?: { effectiveDate: string; mrpPaise: number; salePricePaise: number }[]; storeShareBps: number; effectiveDate: string; active: boolean; updatedAt: string }
+  | { type: 'BookSupply'; id: string; bookId: string; settlementPartnerId: string; mrpPaise: number; salePricePaise?: number; priceHistory?: { effectiveDate: string; mrpPaise: number; salePricePaise: number }[]; storeShareBps: number; effectiveDate: string; active: boolean; lowStockThreshold?: number; updatedAt: string }
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }
   | { type: 'InventoryReceipt'; id: string; fairId: string; partnerId: string; receiptReference: string; businessDate: string; notes: string; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'InventoryMovement'; id: string; fairId: string; bookSupplyId: string; movementType: 'receipt' | 'sale' | 'return' | 'damage' | 'adjustment' | 'carry-forward'; quantityDelta: number; sourceType: string; sourceId: string; businessDate: string; reason: string; updatedAt: string }
   | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'SalesLine'; id: string; billId: string; bookSupplyId: string; bookId: string; creatorPartnerId: string; settlementPartnerId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise?: number; grossAmountPaise: number; discountPaise: number; netSellingAmountPaise: number; bundleShareBpsSnapshot?: number; storeShareBpsSnapshot: number; storeShareEntitlementPaise: number; partnerEarningsPaise: number; discountShortfallPaise: number; updatedAt: string }
+  | { type: 'SalesReturn'; id: string; billId: string; fairId: string; businessDate: string; refundMode: 'cash' | 'online'; refundPaise: number; reason: string; lines: SalesReturnLine[]; updatedAt: string }
   | { type: 'Payment'; id: string; billId: string; paymentMode: 'cash' | 'online' | 'split-cash' | 'split-online'; amountPaise: number; reference: string; updatedAt: string }
   | { type: 'Expense'; id: string; fairId: string; category: string; businessDate: string; amountPaise: number; paymentMode: 'cash' | 'online'; paidBy: string; partnerId: string | null; chargeType: 'overhead' | 'partner'; reason: string; notes: string; updatedAt: string }
   | { type: 'PartnerLedgerEntry'; id: string; fairId: string; partnerId: string; transactionType: 'sale-earnings' | 'settlement-paid' | 'settlement-received' | 'partner-charge' | 'sale-reversal'; signedAmountPaise: number; sourceType: string; sourceId: string; businessDate: string; updatedAt: string }
@@ -18,6 +22,6 @@ export type EntityEnvelope =
   | { type: 'BillBookCounter'; id: string; fairId: string; billBookCode: string; nextNumber: number; updatedAt: string }
 
 export const ENTITY_TYPES: readonly EntityEnvelope['type'][] = [
-  'Fair', 'Partner', 'Book', 'BookSupply', 'Settings', 'InventoryReceipt', 'InventoryMovement', 'SalesBill', 'SalesLine',
+  'Fair', 'Partner', 'Book', 'BookSupply', 'Settings', 'InventoryReceipt', 'InventoryMovement', 'SalesBill', 'SalesLine', 'SalesReturn',
   'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter',
 ]

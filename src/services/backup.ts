@@ -81,7 +81,7 @@ interface DownloadLink { href: string; download: string; click(): void }
 const REVOKE_DELAY_MS = 60_000
 
 /**
- * Hands the backup to the user. Uses the share sheet where files can be shared (iPad: Files, WhatsApp, AirDrop),
+ * Hands a file (a backup or a CSV report) to the user. Uses the share sheet where files can be shared (iPad: Files, WhatsApp, AirDrop),
  * otherwise a download link that stays valid long enough for Safari to finish saving.
  */
 export async function deliverBackup(
@@ -90,7 +90,7 @@ export async function deliverBackup(
   env: { navigator?: Navigator; createLink?: () => DownloadLink } = {},
 ): Promise<BackupDelivery> {
   const nav = env.navigator ?? navigator
-  const file = new File([blob], fileName, { type: 'application/json' })
+  const file = new File([blob], fileName, { type: blob.type || 'application/json' })
   if (typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
     try {
       await nav.share({ files: [file], title: fileName })

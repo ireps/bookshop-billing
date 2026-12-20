@@ -8,7 +8,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Ask before swapping in a new version, so an update never interrupts a bill (see UpdatePrompt).
+      registerType: 'prompt',
       includeAssets: [],
       manifest: {
         name: 'OnlyCartoons Bookshop Billing',
