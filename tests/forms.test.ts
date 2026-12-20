@@ -58,6 +58,16 @@ describe('Partner and book forms', () => {
     expect(errors(bookFormSchema.safeParse({ title: ' ', creatorPartnerId: '', isbn: '', edition: '', active: true })))
       .toEqual({ title: 'Enter a book title', creatorPartnerId: 'Choose the creator' })
   })
+
+  it('reads the Active select as a boolean whether it holds a string or a boolean', () => {
+    const book = { title: 'Moon', creatorPartnerId: 'c1', isbn: '', edition: '' }
+    expect(bookFormSchema.parse({ ...book, active: 'true' }).active).toBe(true)
+    expect(bookFormSchema.parse({ ...book, active: 'false' }).active).toBe(false)
+    expect(bookFormSchema.parse({ ...book, active: true }).active).toBe(true)
+    const partner = { name: 'Asha', partnerType: 'creator', share: '50', contact: '', notes: '' }
+    expect(partnerFormSchema.parse({ ...partner, active: 'true' }).active).toBe(true)
+    expect(partnerFormSchema.parse({ ...partner, active: 'false' }).active).toBe(false)
+  })
 })
 
 describe('Supply form', () => {
