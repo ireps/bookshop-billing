@@ -21,6 +21,7 @@ interface Props {
   onSave: () => void
   onCancelEdit: () => void
   onEditLastBill: (bill: SalesBill) => void
+  onRepeatLastBill: (bill: SalesBill) => void
   /** Name of the fair the bill is for. */
   fairName: string
   /** Fields for the fair, bill book, number and date: tucked under "Change", as they rarely change between bills. */
@@ -30,7 +31,7 @@ interface Props {
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill, fairName, details }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -77,7 +78,10 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     {lastBill && !editingBillId && <div className="grid gap-1 rounded-lg bg-muted/60 px-3 py-2 text-sm">
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted-foreground tabular-nums">Last bill {lastBill.billBookCode} · {lastBill.billNumber} · {money(lastBill.netSalePaise)}</span>
-        <Button variant="outline" aria-label="Edit last bill" disabled={!empty} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
+        <span className="flex gap-2">
+          {empty && <Button variant="outline" aria-label="Repeat last bill" onClick={() => onRepeatLastBill(lastBill)}>Repeat</Button>}
+          <Button variant="outline" aria-label="Edit last bill" disabled={!empty} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
+        </span>
       </div>
       {!empty && <p className="text-xs text-muted-foreground">Save or clear this bill before editing another.</p>}
     </div>}

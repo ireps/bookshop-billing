@@ -1,6 +1,7 @@
 import { defaultFair, rememberFair } from '../domain/currentFair'
 import type { EntityEnvelope } from '../types/domain'
 import { useCallback, useEffect, useState } from 'react'
+import { useAppStore } from '../stores/appStore'
 import { repository } from '../db/localRepository'
 import { SettingsService } from '../services/settings'
 import PinLock from '../components/PinLock'
@@ -33,7 +34,11 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     void new SettingsService(repository).hasPin().then((value) => { if (!cancelled) setHasPin(value) })
     return () => { cancelled = true }
   }, [])
-  const [tab, setTab] = useState<Tab>('summary')
+  // Opened from a partner's page: start on their settlement or statement.
+  const [partnerFocus] = useState(() => useAppStore.getState().partnerFocus)
+  const clearPartnerFocus = useAppStore((state) => state.clearPartnerFocus)
+  useEffect(() => { clearPartnerFocus() }, [clearPartnerFocus])
+  const [tab, setTab] = useState<Tab>(partnerFocus?.task === 'payment' ? 'settlements' : partnerFocus?.task === 'statement' ? 'reports' : 'summary')
   // Opens on the remembered or newest open fair; "All fairs" is the empty choice.
   const [fairChoice, setFairChoice] = useState<string>()
   const [fairList, setFairList] = useState<Fair[]>()
@@ -72,8 +77,8 @@ export default function Finance({ onLock }: { onLock: () => void }) {
       {tab === 'summary' && <MoneyTab summary={data.summary} split={data.profitSplit} allFairs={!fairId} />}
       {tab === 'partners' && <PartnerBalancesTab partners={data.partners} balances={data.balances} />}
       {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
-      {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} />}
-      {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} />}
+      {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} initialPartnerId={partnerFocus?.task === 'payment' ? partnerFocus.partnerId : ''} />}
+      {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} initialPartnerId={partnerFocus?.task === 'statement' ? partnerFocus.partnerId : ''} />}
       {tab === 'close' && <FairCloseTab data={data} setFairId={setFairId} {...tabProps} />}
       {tab === 'backup' && <BackupTab setMessage={setMessage} setError={setError} />}
     </div>

@@ -227,3 +227,33 @@ describe('Best sellers first', () => {
     await waitFor(() => expect(order()).toEqual(['Publisher Book', 'Test Book']))
   })
 })
+
+describe('Faster repeat sales', () => {
+  it('repeats the last bill’s books in one tap', async () => {
+    await openTill()
+    await tile('Test Book')
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Repeat last bill' }))
+    await waitFor(() => expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('1'))
+    expect(within(bill()).queryByRole('button', { name: 'Repeat last bill' })).toBeNull()
+  })
+
+  it('press and hold a tile to add several copies at once', async () => {
+    await openTill()
+    const testBook = await tile('Test Book')
+    fireEvent.pointerDown(testBook)
+    const dialog = await screen.findByRole('dialog', { name: 'How many copies of Test Book?' }, { timeout: 2000 })
+    fireEvent.pointerUp(testBook)
+    fireEvent.click(testBook)
+    fireEvent.click(within(dialog).getByRole('button', { name: '3' }))
+    await waitFor(() => expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('3'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('offers no more copies than the fair has', async () => {
+    await openTill()
+    fireEvent.pointerDown(await tile('Test Book'))
+    const dialog = await screen.findByRole('dialog', { name: 'How many copies of Test Book?' }, { timeout: 2000 })
+    expect((within(dialog).getByRole('button', { name: '5' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('button', { name: '4' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})

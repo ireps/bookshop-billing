@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -29,9 +29,11 @@ interface Props extends TabProps {
   data: Pick<FinanceData, 'settlements' | 'partners' | 'dailyClosings' | 'auditLogs' | 'fairNames' | 'partnerNames'>
   /** Editing a daily closing switches the Active fair to that closing's fair. */
   setFairId: (fairId: string) => void
+  /** Opened from a partner's page: the new settlement starts with this partner. */
+  initialPartnerId?: string
 }
 
-export default function SettlementsTab({ data, fairId, setFairId, refresh, setMessage, setError }: Props) {
+export default function SettlementsTab({ data, fairId, setFairId, refresh, setMessage, setError, initialPartnerId = '' }: Props) {
   const { settlements, partners, dailyClosings, auditLogs, fairNames, partnerNames } = data
   const [editing, setEditing] = useState<Rec<'PartnerSettlement'> | null>(null)
   const [correctionReason, setCorrectionReason] = useState('')
@@ -39,9 +41,16 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
   const [closingResult, setClosingResult] = useState<Rec<'DailyClosing'> | null>(null)
   const [letter, setLetter] = useState('')
   const [closingLetter, setClosingLetter] = useState('')
-  const { register, handleSubmit, reset, getValues, formState: { errors } } = useForm<SettlementInput, unknown, SettlementOutput>({
-    resolver: zodResolver(settlementFormSchema), defaultValues: blankSettlement(),
+  const { register, handleSubmit, reset, getValues, setValue, formState: { errors } } = useForm<SettlementInput, unknown, SettlementOutput>({
+    resolver: zodResolver(settlementFormSchema), defaultValues: { ...blankSettlement(), partnerId: initialPartnerId },
   })
+  // The partner box can only show the partner once its option exists, so it is set again (once) when the partners load.
+  const partnerApplied = useRef(false)
+  useEffect(() => {
+    if (partnerApplied.current || !initialPartnerId || !partners.some((partner) => partner.id === initialPartnerId)) return
+    partnerApplied.current = true
+    if (!getValues('partnerId') || getValues('partnerId') === initialPartnerId) setValue('partnerId', initialPartnerId)
+  }, [initialPartnerId, partners, getValues, setValue])
 
   async function save(values: SettlementOutput) {
     setError(''); setMessage('')

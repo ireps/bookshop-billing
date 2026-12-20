@@ -128,6 +128,46 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (delta < 0 && lines.find((line) => line.supply.id === supplyId)?.quantity === 1) dropComboIfAlone(lines.length - 1)
   }, [limitFor, usedInCart, lines, dropComboIfAlone])
 
+  /** Adds several copies of a book at once (press and hold a tile), as many as the fair has left. */
+  const addCopies = useCallback((supply: BookSupply, count: number) => {
+    const room = Math.max(0, limitFor(supply.id) - usedInCart(supply.id))
+    const adding = Math.min(room, Math.max(0, Math.floor(count)))
+    if (adding === 0) return
+    const price = supplyPriceAtDate(supply, date)
+    setLines((current) => {
+      const existing = current.find((line) => line.supply.id === supply.id)
+      return existing
+        ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + adding } : line)
+        : [...current, { supply, quantity: adding, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
+    })
+  }, [usedInCart, limitFor, date])
+
+  /** Starts an empty bill with the same books and packs as a saved bill, at today's prices and as far as stock allows. */
+  const repeatBill = useCallback(async (bill: SalesBill) => {
+    const billLines = ((await repository.getAll('SalesLine')) as SalesLine[]).filter((line) => line.billId === bill.id)
+    const onBill = packsOnBill(billLines)
+    const nextPacks: DraftPack[] = onBill.packs.flatMap(({ comboPackId, quantity }) => {
+      const pack = comboPacks.find((item) => item.id === comboPackId && item.active)
+      return pack ? [{ pack, quantity }] : []
+    })
+    const used = new Map<string, number>()
+    for (const { pack, quantity } of nextPacks) for (const item of pack.items) used.set(item.bookSupplyId, (used.get(item.bookSupplyId) ?? 0) + quantity)
+    const fits = nextPacks.every(({ pack }) => pack.items.every((item) => (used.get(item.bookSupplyId) ?? 0) <= limitFor(item.bookSupplyId)))
+    if (!fits) used.clear()
+    const nextLines: DraftLine[] = []
+    for (const line of onBill.otherLines) {
+      const supply = suppliesById.get(line.bookSupplyId)
+      if (!supply || supply.active === false) continue
+      const quantity = Math.min(line.quantity, limitFor(supply.id) - (used.get(supply.id) ?? 0))
+      if (quantity <= 0) continue
+      used.set(supply.id, (used.get(supply.id) ?? 0) + quantity)
+      const price = supplyPriceAtDate(supply, date)
+      nextLines.push({ supply, quantity, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 })
+    }
+    setPacks(fits ? nextPacks : [])
+    setLines(nextLines)
+  }, [comboPacks, suppliesById, limitFor, date])
+
   /** True when one more of the pack would need more copies of a book than the fair has. */
   const packAtLimit = useCallback((pack: ComboPack) => {
     return pack.items.some((item) => usedInCart(item.bookSupplyId) + 1 > limitFor(item.bookSupplyId))
@@ -308,7 +348,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
     cashReceived, setCashReceived, editingBillId, correctionReason, setCorrectionReason,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
-    limitFor, packAtLimit, addLine, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
+    limitFor, packAtLimit, addLine, addCopies, repeatBill, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
   }
 }
 

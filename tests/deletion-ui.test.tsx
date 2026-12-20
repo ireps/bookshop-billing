@@ -40,9 +40,8 @@ describe('Delete in the screens', () => {
   it('offers Inactive for a partner that is in use', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    // The Partners screen loads on demand: wait for its own Partners tab next to the navigation button.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Partners', exact: true })).toHaveLength(2))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Partners', exact: true }).at(-1)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
+    await screen.findByRole('heading', { name: 'Creator One', level: 2 })
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for Creator One' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Creator One' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete Partner Creator One' })

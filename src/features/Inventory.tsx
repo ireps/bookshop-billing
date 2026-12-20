@@ -88,7 +88,10 @@ export default function Inventory() {
   const dismissError = useCallback(() => setError(''), [])
   const [expandedCreator, setExpandedCreator] = useState('')
   const [partnerLetter, setPartnerLetter] = useState('')
-  const [search, setSearch] = useState('')
+  // Opened from a partner's page: start on that partner's books (the search box shows their name, with ✕ to clear).
+  const [search, setSearch] = useState(() => useAppStore.getState().partnerFocus?.name ?? '')
+  const clearPartnerFocus = useAppStore((state) => state.clearPartnerFocus)
+  useEffect(() => { clearPartnerFocus() }, [clearPartnerFocus])
   const [postingLetter, setPostingLetter] = useState('')
   const [editingReceiptId, setEditingReceiptId] = useState('')
   const [receiptEditDate, setReceiptEditDate] = useState('')

@@ -8,19 +8,18 @@ import { matchesSearch } from '../../domain/search'
 import { matchesAlphabetFilter } from '../../domain/alphabetFilter'
 import { usePartnersData, type TabProps } from './usePartnersData'
 import FairsTab from './FairsTab'
-import CreatorsTab from './CreatorsTab'
 import PartnersTab from './PartnersTab'
 import BooksTab from './BooksTab'
 import ComboPacksTab from './ComboPacksTab'
 
-type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'combos'
-const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books & prices'], ['combos', 'Combo packs']]
+type Tab = 'partners' | 'books' | 'combos' | 'fair'
+const TABS: [Tab, string][] = [['partners', 'Partners'], ['books', 'Books & prices'], ['combos', 'Combo packs'], ['fair', 'Fairs']]
 
 function Partners() {
   const { data, defaults, refresh } = usePartnersData()
-  const [tab, setTab] = useState<Tab>('fair')
-  /** A price line opened for editing from the Creator catalogue; Books & prices starts with it open. */
-  const [supplyToEdit, setSupplyToEdit] = useState('')
+  const [tab, setTab] = useState<Tab>('partners')
+  const [openPartnerId, setOpenPartnerId] = useState('')
+  const onPartnerPage = tab === 'partners' && openPartnerId !== ''
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [alphabetLetter, setAlphabetLetter] = useState('')
@@ -35,18 +34,18 @@ function Partners() {
   const tabProps: TabProps = { data, defaults, refresh, shown, setMessage, setError }
 
   return <>
-    <PageHeader title="Partners & books" />
-    <div className="mb-4"><Tabs label="Partners and books sections" tabs={TABS} value={tab} onChange={(key) => { setSupplyToEdit(''); setTab(key) }} /></div>
-    <FilterBar>
+    <PageHeader title="Partners & books" description="Tap a partner to see and change their details, books and prices in one place." />
+    <div className="mb-4"><Tabs label="Partners and books sections" tabs={TABS} value={tab} onChange={(key) => { setTab(key); setOpenPartnerId('') }} /></div>
+    {/* A partner's page shows all of that partner, so the filters for finding one are hidden there. */}
+    {!onPartnerPage && <FilterBar>
       <SearchBox value={search} onChange={setSearch} />
       <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
-    </FilterBar>
+    </FilterBar>}
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     <div className="grid grid-cols-1 gap-6">
       {tab === 'fair' && <FairsTab {...tabProps} />}
-      {tab === 'creators' && <CreatorsTab {...tabProps} onEditSupply={(supplyId) => { setSupplyToEdit(supplyId); setTab('books') }} />}
-      {tab === 'partners' && <PartnersTab {...tabProps} />}
-      {tab === 'books' && <BooksTab {...tabProps} initialEditId={supplyToEdit} key={supplyToEdit} />}
+      {tab === 'partners' && <PartnersTab {...tabProps} openId={openPartnerId} setOpenId={(id) => { setOpenPartnerId(id); window.scrollTo({ top: 0 }) }} />}
+      {tab === 'books' && <BooksTab {...tabProps} />}
       {tab === 'combos' && <ComboPacksTab {...tabProps} />}
     </div>
   </>

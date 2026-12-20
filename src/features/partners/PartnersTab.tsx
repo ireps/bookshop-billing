@@ -1,120 +1,81 @@
-import { useEffect, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import type { z } from 'zod'
+import { useEffect, useMemo, useState } from 'react'
 import { repository } from '../../db/localRepository'
-import { PartnerService } from '../../services/masterData'
+import { FinancialService } from '../../services/finance'
 import { sortByName } from '../../domain/alphabetFilter'
-import { partnerFormSchema } from '../../forms/schemas'
-import Field, { FormGrid } from '../../components/Field'
-import RowMenu from '../../components/RowMenu'
+import { TILE_COLORS, artistColors } from '../../domain/tileColors'
 import { Button } from '../../components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
 import { Badge, StatusBadge } from '../../components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import DeleteButton from '../../components/DeleteButton'
-import EditHistory from './EditHistory'
-import { INITIAL_FORM_DEFAULTS, type FormDefaults, type Partner, type TabProps } from './usePartnersData'
+import { cn } from '../../lib/utils'
+import AddPartnerForm from './AddPartnerForm'
+import PartnerPage from './PartnerPage'
+import type { Partner, TabProps } from './usePartnersData'
 
-type PartnerFormInput = z.input<typeof partnerFormSchema>
-type PartnerFormOutput = z.output<typeof partnerFormSchema>
+const money = (paise: number) => `₹${(Math.abs(paise) / 100).toFixed(2)}`
 
-const emptyPartner = (defaults: FormDefaults): PartnerFormInput => ({
-  name: '', partnerType: 'creator', share: defaults.share, contact: '', notes: '', active: 'true', member: false,
-})
-
-export default function PartnersTab({ data, defaults, refresh, shown, setMessage, setError }: TabProps) {
-  const { partners, audits } = data
-  const { register, handleSubmit, reset, getValues, setValue, formState: { errors } } = useForm<PartnerFormInput, unknown, PartnerFormOutput>({
-    resolver: zodResolver(partnerFormSchema),
-    defaultValues: emptyPartner(defaults),
-  })
-  // The share starts from the shop default in Settings, but a value the user already typed stays.
-  const appliedShare = useRef(INITIAL_FORM_DEFAULTS.share)
+/** Everything about partners starts here: a card per partner, and a tap opens their page. */
+export default function PartnersTab(props: TabProps & {
+  /** The partner whose page is open ('' for the cards); kept by the screen so it can hide the card filters. */
+  openId: string
+  setOpenId: (partnerId: string) => void
+}) {
+  const { data, shown, openId, setOpenId } = props
+  const { partners, books, supplies, stock } = data
+  const [adding, setAdding] = useState(false)
+  const [balances, setBalances] = useState<Record<string, number>>({})
   useEffect(() => {
-    if (getValues('share') === appliedShare.current) setValue('share', defaults.share)
-    appliedShare.current = defaults.share
-  }, [defaults.share, getValues, setValue])
+    let cancelled = false
+    void new FinancialService(repository).partnerBalances().then((loaded) => { if (!cancelled) setBalances(loaded) })
+    return () => { cancelled = true }
+  }, [data])
 
-  const [editingPartnerId, setEditingPartnerId] = useState('')
-  const [correctionReason, setCorrectionReason] = useState('')
-  const [reasonError, setReasonError] = useState('')
-
-  function clearForm() {
-    reset(emptyPartner(defaults))
-    setEditingPartnerId(''); setCorrectionReason(''); setReasonError('')
+  const colors = useMemo(() => artistColors(sortByName(partners, (partner) => partner.name).map((partner) => partner.id)), [partners])
+  /** Books a partner created or supplies, and their copies in stock at all fairs. */
+  const summary = (partner: Partner) => {
+    const theirBooks = books.filter((book) => book.creatorPartnerId === partner.id || supplies.some((supply) => supply.bookId === book.id && supply.settlementPartnerId === partner.id))
+    const unpriced = theirBooks.filter((book) => !supplies.some((supply) => supply.bookId === book.id)).length
+    const copies = supplies.filter((supply) => supply.settlementPartnerId === partner.id).reduce((sum, supply) => sum + Math.max(0, stock[supply.id] ?? 0), 0)
+    return { bookCount: theirBooks.length, unpriced, copies, titles: theirBooks.map((book) => book.title) }
   }
 
-  function editPartner(partner: Partner) {
-    setEditingPartnerId(partner.id)
-    reset({
-      name: partner.name, partnerType: partner.partnerType, share: String(partner.defaultStoreShareBps / 100),
-      contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false', member: partner.member ?? false,
-    })
-    setCorrectionReason(''); setReasonError('')
-    setError('')
-  }
+  const open = partners.find((partner) => partner.id === openId)
+  // On a partner's page every one of their books shows, whatever the cards were filtered by.
+  if (open) return <PartnerPage {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
+    onBack={() => setOpenId('')} onDeleted={() => setOpenId('')} />
 
-  async function savePartner(values: PartnerFormOutput) {
-    setError(''); setMessage('')
-    if (editingPartnerId && !correctionReason.trim()) return setReasonError('Give a reason for the correction')
-    setReasonError('')
-    try {
-      const service = new PartnerService(repository)
-      const existing = partners.find((partner) => partner.id === editingPartnerId)
-      if (editingPartnerId && !existing) throw new Error('Partner not found')
-      if (existing) await service.update({ ...existing, ...values }, correctionReason)
-      else await service.create(values)
-      clearForm()
-      setMessage(existing ? 'Partner updated.' : 'Partner saved.')
-      await refresh()
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Partner could not be saved')
-    }
-  }
-
-  return <>
-    <Card>
-      <CardHeader><CardTitle>{editingPartnerId ? 'Edit partner' : 'Add partner'}</CardTitle></CardHeader>
-      <CardContent>
-        <FormGrid>
-          <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
-          <Field label="Type" error={errors.partnerType?.message}><select {...register('partnerType')}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Mixed</option></select></Field>
-          <Field label="OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
-          <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
-          <Field label="Notes" error={errors.notes?.message}><input {...register('notes')} /></Field>
-          <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium sm:col-span-2">
-            <input type="checkbox" className="size-4 accent-primary" {...register('member')} />
-            OnlyCartoons member (shares the profit equally)
-          </label>
-          {editingPartnerId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
-        </FormGrid>
-      </CardContent>
-      <CardFooter>
-        {editingPartnerId && <Button variant="outline" onClick={clearForm}>Cancel edit</Button>}
-        <Button onClick={() => void handleSubmit(savePartner)()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</Button>
-      </CardFooter>
-    </Card>
-    <Card>
-      <CardHeader><CardTitle>Partners</CardTitle></CardHeader>
-      {partners.length === 0 ? <p className="text-sm text-muted-foreground">No partners added.</p> : <Table>
-        <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden text-right sm:table-cell">Share</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-        <TableBody>{sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <TableRow key={partner.id}>
-          <TableCell><div className="flex flex-wrap items-center gap-2 font-medium">{partner.name}{partner.member && <Badge variant="secondary">Member</Badge>}</div>
-            <div className="text-sm text-muted-foreground sm:hidden"><span className="capitalize">{partner.partnerType}</span> · {partner.defaultStoreShareBps / 100}% share</div><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></TableCell>
-          <TableCell className="hidden capitalize sm:table-cell">{partner.partnerType}</TableCell>
-          <TableCell className="hidden text-right tabular-nums sm:table-cell">{partner.defaultStoreShareBps / 100}%</TableCell>
-          <TableCell><StatusBadge status={partner.active ? 'active' : 'inactive'} /></TableCell>
-          <TableCell className="text-right whitespace-nowrap">
-            <Button size="sm" variant="outline" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</Button>{' '}
-            <RowMenu label={partner.name}>
-              <DeleteButton as="menu" type="Partner" id={partner.id} name={partner.name} onError={setError} onDone={(done) => { if (editingPartnerId === partner.id) clearForm(); setMessage(done); void refresh() }} />
-            </RowMenu>
-          </TableCell>
-        </TableRow>)}</TableBody>
-      </Table>}
-      {partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p className="text-sm text-muted-foreground">No partners match this filter.</p>}
-    </Card>
-  </>
+  const visible = sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name, ...summary(partner).titles))
+  return <div className="grid gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-muted-foreground">{partners.length} {partners.length === 1 ? 'partner' : 'partners'} · tap one to see and change everything about them</p>
+      {!adding && <Button onClick={() => setAdding(true)}>Add partner</Button>}
+    </div>
+    {adding && <AddPartnerForm {...props} onCancel={() => setAdding(false)} onCreated={(id) => { setAdding(false); setOpenId(id) }} />}
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
+      {visible.map((partner) => {
+        const { bookCount, unpriced, copies } = summary(partner)
+        const balance = balances[partner.id] ?? 0
+        return <button key={partner.id} type="button" aria-label={`Open ${partner.name}`} onClick={() => setOpenId(partner.id)}
+          className={cn('grid min-h-32 cursor-pointer content-start gap-2 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.99]', !partner.active && 'opacity-60')}>
+          <span className="flex items-center gap-3">
+            <span aria-hidden className={cn('grid size-10 shrink-0 place-items-center rounded-full text-base font-semibold text-white', TILE_COLORS[colors.get(partner.id) ?? 'teal'].swatch)}>{partner.name.slice(0, 1).toUpperCase()}</span>
+            <span className="grid min-w-0">
+              <strong className="truncate font-semibold">{partner.name}</strong>
+              <small className="text-xs text-muted-foreground capitalize">{partner.partnerType} · {partner.defaultStoreShareBps / 100}% share</small>
+            </span>
+          </span>
+          <span className="flex flex-wrap gap-1.5">
+            {partner.member && <Badge variant="secondary">Member</Badge>}
+            {!partner.active && <StatusBadge status="inactive" />}
+            {unpriced > 0 && <Badge variant="warning">{unpriced} without a price</Badge>}
+          </span>
+          <span className="mt-auto flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground tabular-nums">
+            <span>{bookCount} {bookCount === 1 ? 'book' : 'books'} · {copies} in stock</span>
+            {balance !== 0 && <span className={balance > 0 ? 'text-foreground' : 'text-destructive'}>{balance > 0 ? `Owed ${money(balance)}` : `Owes ${money(balance)}`}</span>}
+          </span>
+        </button>
+      })}
+    </div>
+    {partners.length === 0 && !adding && <p className="text-sm text-muted-foreground">No partners yet. Add the creators and publishers whose books you sell.</p>}
+    {partners.length > 0 && visible.length === 0 && <p className="text-sm text-muted-foreground">No partners match this filter.</p>}
+  </div>
 }
+

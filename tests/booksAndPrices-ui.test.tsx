@@ -146,15 +146,14 @@ describe('Books & prices', () => {
     await waitFor(async () => expect(await suppliesOf('Test Book')).toHaveLength(1))
   })
 
-  it('opens a price for editing from the Creator catalogue', async () => {
+  it('opens a price for editing from the partner page', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Creator catalogue' }))
-    const row = (await screen.findByText('Test Book')).parentElement as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit price' }))
-    expect(await screen.findByRole('heading', { name: 'Add book' })).toBeTruthy()
-    const entry = await bookEntry('Test Book')
-    expect((within(entry).getByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
+    const books = await screen.findByRole('region', { name: 'Books' })
+    const entry = (await within(books).findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
+    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    expect((await within(entry).findByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')
   })
 
   it('can move a price line to another book', async () => {

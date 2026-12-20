@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -26,14 +27,27 @@ const EMPTY_BOOK: BookFormInput = { title: '', creatorPartnerId: '', isbn: '', e
 const emptyPrice = () => ({ settlementPartnerId: '', mrp: '', salePrice: '', effectiveDate: todayLocal() })
 
 /** Books and their prices on one tab: a book's prices sit under it, and books without a price stand out. */
-export default function BooksTab({ data, refresh, shown, setMessage, setError, initialEditId = '' }: TabProps & { initialEditId?: string }) {
-  const { partners, books, supplies, audits } = data
+export default function BooksTab({ data, refresh, shown, setMessage, setError, initialEditId = '', partnerId = '' }: TabProps & {
+  initialEditId?: string
+  /** On a partner's page: only the books they created or supply, and new books start with them as creator. */
+  partnerId?: string
+}) {
+  const { partners, supplies, audits } = data
+  const books = useMemo(() => partnerId
+    ? data.books.filter((book) => book.creatorPartnerId === partnerId || data.supplies.some((supply) => supply.bookId === book.id && supply.settlementPartnerId === partnerId))
+    : data.books, [data.books, data.supplies, partnerId])
+  const blankBook = useMemo<BookFormInput>(() => ({ ...EMPTY_BOOK, creatorPartnerId: partnerId }), [partnerId])
   const { register, handleSubmit, reset, getValues, setValue, control, formState: { errors } } = useForm<BookFormInput, unknown, BookFormOutput>({
     resolver: zodResolver(bookFormSchema),
-    defaultValues: EMPTY_BOOK,
+    defaultValues: { ...EMPTY_BOOK, creatorPartnerId: partnerId },
   })
   const tileColor = useWatch({ control, name: 'tileColor' })
+  // On a partner's page the creator box starts on that partner once its options are there.
+  useEffect(() => {
+    if (partnerId && !getValues('creatorPartnerId') && partners.some((partner) => partner.id === partnerId)) setValue('creatorPartnerId', partnerId)
+  }, [partnerId, partners, getValues, setValue])
   const [editingBookId, setEditingBookId] = useState('')
+  const [showAdd, setShowAdd] = useState(false)
   const [correctionReason, setCorrectionReason] = useState('')
   const [reasonError, setReasonError] = useState('')
   // The first price of a new book; the supplier '' means the book's creator.
@@ -71,16 +85,17 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
     reset({ title: book.title, creatorPartnerId: book.creatorPartnerId, isbn: book.isbn, edition: book.edition, active: String(book.active) as 'true' | 'false', tileColor: book.tileColor ?? '' })
     setCorrectionReason(''); setReasonError(''); setPriceFieldErrors({})
     setError('')
+    // The form may be below the list (on a partner's page): bring it into view.
+    requestAnimationFrame(() => document.getElementById('book-form')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
   }
 
   function cancelBookEdit() {
     setEditingBookId(''); setCorrectionReason(''); setReasonError('')
-    reset(EMPTY_BOOK)
+    reset(blankBook)
   }
 
   async function saveBook(values: BookFormOutput) {
     setError(''); setMessage('')
-    if (editingBookId && !correctionReason.trim()) return setReasonError('Give a reason for the correction')
     setReasonError('')
     // A new book's price is checked before anything is saved, so a wrong price never leaves a book without one.
     const withPrice = !editingBookId && (price.mrp.trim() !== '' || price.salePrice.trim() !== '')
@@ -91,7 +106,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
       const service = new BookService(repository)
       const existing = books.find((book) => book.id === editingBookId)
       if (editingBookId && !existing) throw new Error('Book not found')
-      if (existing) await service.updateBook({ ...existing, ...values }, correctionReason)
+      if (existing) await service.updateBook({ ...existing, ...values }, correctionReason.trim() || 'Book details edited')
       else {
         const book = await service.createBook(values)
         if (checked?.values) {
@@ -115,7 +130,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
   }
 
   const bookCount = `${books.length} ${books.length === 1 ? 'book' : 'books'}`
-  return <>
+  const addCard = <div id="book-form" className="grid scroll-mt-4">
     <Card>
       <CardHeader><CardTitle>{editingBookId ? 'Edit book' : 'Add book'}</CardTitle></CardHeader>
       <CardContent className="grid gap-5">
@@ -126,7 +141,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
           <Field label="Edition" error={errors.edition?.message}><input {...register('edition')} /></Field>
           <TileColorPicker value={tileColor ?? ''} onChange={(color) => setValue('tileColor', color)} />
           {editingBookId && <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>}
-          {editingBookId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
+          {editingBookId && <Field label="Note on this change (optional)" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
         </FormGrid>
         {!editingBookId && <div className="grid gap-3">
           <div className="grid gap-1">
@@ -155,6 +170,8 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
         <Button onClick={() => void handleSubmit(saveBook)()}>{editingBookId ? 'Save changes' : 'Save book'}</Button>
       </CardFooter>
     </Card>
+  </div>
+  const listCard = <>
     <Card>
       <CardHeader>
         <div className="grid gap-1">
@@ -201,5 +218,14 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
       })}</div>
       {books.length > 0 && visibleBooks.length === 0 && <p className="text-sm text-muted-foreground">{onlyUnpriced && unpriced.length === 0 ? 'Every book has a price.' : 'No books match this filter.'}</p>}
     </Card>
+  </>
+  // On a partner's page their books come first; the form to add one opens from a button (or when a book is edited).
+  if (partnerId) return <>
+    {listCard}
+    {showAdd || editingBookId ? addCard : <div><Button variant="outline" className="h-12" onClick={() => setShowAdd(true)}><Plus aria-hidden />Add a book</Button></div>}
+  </>
+  return <>
+    {addCard}
+    {listCard}
   </>
 }

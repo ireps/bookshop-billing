@@ -9,14 +9,17 @@ const choose = (page: Page, label: string, option: string) =>
 /** Fair, creator, book and supply set up through Partners, then 5 copies received. */
 async function setUpShop(page: Page) {
   await page.goto('./#/partners')
+  await page.getByRole('main').getByRole('button', { name: 'Fairs', exact: true }).click()
   await page.getByLabel('Name').fill('Book Fair')
   await page.getByRole('button', { name: 'Save fair' }).click()
   await expect(toast(page)).toContainText('Fair saved.')
 
   await page.getByRole('main').getByRole('button', { name: 'Partners', exact: true }).click()
+  await page.getByRole('button', { name: 'Add partner' }).click()
   await page.getByLabel('Name').fill('Asha Artist')
   await page.getByRole('button', { name: 'Save partner' }).click()
-  await expect(toast(page)).toContainText('Partner saved.')
+  await expect(page.getByRole('heading', { name: 'Asha Artist', level: 2 })).toBeVisible()
+  await expect(toast(page)).toContainText('Asha Artist added.')
 
   await page.getByRole('button', { name: 'Books & prices', exact: true }).click()
   await page.getByLabel('Title').fill('Moon Comics')

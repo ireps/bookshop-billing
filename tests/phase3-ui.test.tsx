@@ -120,8 +120,8 @@ describe('Settings screen', () => {
   it('uses the default share for new partners', async () => {
     await new SettingsService(repository).save({ defaultStoreShareBps: 4000 })
     open('#/partners')
-    await screen.findByRole('button', { name: 'Fairs' })
-    fireEvent.click(within(document.querySelector('main')!).getByRole('button', { name: 'Partners' }))
+    await screen.findByRole('button', { name: 'Open Creator One' }) // the shop defaults load with the partners
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
     await waitFor(() => expect((screen.getByLabelText('OnlyCartoons share (%)') as HTMLInputElement).value).toBe('40'))
   })
 })

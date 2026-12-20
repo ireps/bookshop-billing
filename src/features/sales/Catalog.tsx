@@ -1,5 +1,7 @@
 import { inactiveBooksInPack } from '../../services/comboPacks'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { Dialog } from '../../components/Dialog'
+import { Button } from '../../components/ui/button'
 import SearchBox from '../../components/SearchBox'
 import { sortByName } from '../../domain/alphabetFilter'
 import type { SalesCatalogGroup } from '../../domain/catalog'
@@ -28,16 +30,30 @@ interface Props {
   onAddPack: (pack: ComboPack) => void
   /** Copies sold per price line, at this fair and at all fairs: best sellers come first. */
   sold: SoldCounts
+  /** Press and hold a tile: add this many copies at once. */
+  onAddCopies: (supply: BookSupply, count: number) => void
+  /** Copies of a book that can still go on the bill. */
+  roomFor: (supplyId: string) => number
 }
 
 const COMBOS = '__combos__'
-const tileClass = 'relative flex min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
+const tileClass = 'relative flex select-none [-webkit-touch-callout:none] min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Every book as a tile, narrowed by search or one tap on an artist. Combo packs are tiles too. */
-export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack, sold }: Props) {
+export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack, sold, onAddCopies, roomFor }: Props) {
   const [search, setSearch] = useState('')
   const [artist, setArtist] = useState('')
   const [order, setOrder] = useState<'best' | 'name'>('best')
+  // Press and hold a tile to pick how many copies to add; the tap that ends the hold adds nothing more.
+  const [holding, setHolding] = useState<{ supply: BookSupply; title: string }>()
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const held = useRef(false)
+  const startHold = (supply: BookSupply, title: string) => {
+    held.current = false
+    clearTimeout(holdTimer.current)
+    holdTimer.current = setTimeout(() => { held.current = true; setHolding({ supply, title }) }, 500)
+  }
+  const endHold = () => clearTimeout(holdTimer.current)
   // Colours follow every partner in name order, so an artist keeps their colour whatever is filtered.
   const colorByArtist = useMemo(() => artistColors(sortByName([...partnersById.values()], (partner) => partner.name).map((partner) => partner.id)), [partnersById])
   const creators = useMemo(() => sortByName(catalogGroups.map((group) => group.creator), (creator) => creator.name), [catalogGroups])
@@ -98,7 +114,10 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
         const left = Math.max(0, (stock[supply.id] ?? 0) - inBill)
         const price = supplyPriceAtDate(supply, date)
         const color = tileColorOf(book, colorByArtist)
-        return <button className={cn(tileClass, TILE_COLORS[color].tile)} data-color={color} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0} onClick={() => onAdd(supply)}>
+        return <button className={cn(tileClass, TILE_COLORS[color].tile)} data-color={color} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0}
+          onPointerDown={() => startHold(supply, book.title)} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={() => { if (held.current) { held.current = false; return } onAdd(supply) }}>
           {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
           <strong className="line-clamp-2 pr-6 font-medium leading-snug">{book.title}</strong>
           {/* The artist is only repeated when the tiles are not already filtered to one artist. */}
@@ -112,5 +131,15 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
     </div>
     {catalogGroups.length === 0 && packs.length === 0 && <p className="text-sm text-muted-foreground">Add active books and their prices in Partners before recording sales.</p>}
     {(catalogGroups.length > 0 || packs.length > 0) && shownPacks.length === 0 && (!showBooks || tiles.length === 0) && <p className="text-sm text-muted-foreground">No books match this search.</p>}
+    {holding && (() => {
+      const room = roomFor(holding.supply.id)
+      const choose = (count: number) => { onAddCopies(holding.supply, count); setHolding(undefined) }
+      return <Dialog title={`How many copies of ${holding.title}?`} description={`${room} more can go on this bill.`} onClose={() => setHolding(undefined)}
+        footer={<Button variant="outline" onClick={() => setHolding(undefined)}>Cancel</Button>}>
+        <div className="grid grid-cols-5 gap-2">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => <Button key={count} variant="outline" className="h-14 text-lg tabular-nums" disabled={count > room} onClick={() => choose(count)}>{count}</Button>)}
+        </div>
+      </Dialog>
+    })()}
   </section>
 }

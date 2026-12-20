@@ -48,7 +48,7 @@ describe('Screens load only what they need', () => {
     ['Sales', '#/sales', 'Tap a book to add it to the bill'],
     ['Bills', '#/bills', 'Details'],
     ['Inventory', '#/inventory/receive', 'Receive books'],
-    ['Partners', '#/partners', 'Create fair'],
+    ['Partners', '#/partners', 'Tap a partner to see and change their details'],
     ['Finance', '#/finance', 'Partner balances'],
     ['Settings', '#/settings', 'Shop'],
   ]
@@ -105,9 +105,10 @@ describe('Partner and book forms', () => {
   it('saves a new partner and a new book as active when Active is left alone', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Partners', exact: true })).at(-1)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Zed Artist' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save partner' }))
+    expect(await screen.findByRole('heading', { name: 'Zed Artist', level: 2 })).toBeTruthy()
     await waitFor(async () => {
       const partners = await repository.getAll('Partner') as Extract<EntityEnvelope, { type: 'Partner' }>[]
       expect(partners.find((partner) => partner.name === 'Zed Artist')?.active).toBe(true)
