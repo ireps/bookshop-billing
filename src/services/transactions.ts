@@ -1,5 +1,5 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
-import type { EntityEnvelope } from '../types/domain'
+import type { EntityEnvelope, ParkedDraft } from '../types/domain'
 import { inactiveBooksInPack, inactivePackMessage } from './comboPacks'
 import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
 
@@ -268,15 +268,25 @@ export interface SaleInput {
   fairId: string; billBookCode: string; billNumber: string; businessDate: string;
   lines: SaleLineInput[]; comboPricePaise?: number;
   /** Combo packs on the bill; each adds one copy of every book in the pack per pack sold. */
-  packs?: { comboPackId: string; quantity: number }[]; paymentMode: 'cash' | 'online' | 'split';
+  /** pricePaise sells one pack at another price on this bill (the saved pack keeps its price). */
+  packs?: { comboPackId: string; quantity: number; pricePaise?: number }[]; paymentMode: 'cash' | 'online' | 'split';
   cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
+  /** The parked bill this sale finishes; it is removed in the same transaction. */
+  parkedBillId?: string;
 }
+
+export interface ParkInput { fairId: string; billBookCode: string; billNumber: string; businessDate: string; note: string; draft: ParkedDraft; parkedBillId?: string }
+type ParkedBillRecord = Extract<EntityEnvelope, { type: 'ParkedBill' }>
+
+const parkedLabel = (parked: { billBookCode: string; billNumber: string }) => `${parked.billBookCode} · ${parked.billNumber}`
 
 function assertFairOpen(fairs: Extract<EntityEnvelope, { type: 'Fair' }>[], fairId: string) {
   const fair = fairs.find((item) => item.id === fairId)
   if (!fair) throw new Error('Fair not found')
   if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Partners → Fairs.`)
 }
+
+type SalesBillRecord = Extract<EntityEnvelope, { type: 'SalesBill' }>
 
 export class SalesService {
   private repository: LocalRepository
@@ -316,7 +326,7 @@ export class SalesService {
     const packs = input.packs ?? []
     return this.repository.getAll('ComboPack').then((all) => {
     const definitions = all as Extract<EntityEnvelope, { type: 'ComboPack' }>[]
-    return packs.flatMap(({ comboPackId, quantity }) => {
+    return packs.flatMap(({ comboPackId, quantity, pricePaise }) => {
       if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Pack quantity must be a positive whole number')
       const sold = oldLines.filter((line) => line.comboPackId === comboPackId)
       const pack = definitions.find((item) => item.id === comboPackId)
@@ -330,6 +340,15 @@ export class SalesService {
         const inactive = inactiveBooksInPack(pack, supplies, books)
         if (inactive.length) throw new Error(inactivePackMessage(pack.name, inactive))
         terms = pack
+      }
+      if (pricePaise !== undefined) {
+        if (!Number.isSafeInteger(pricePaise) || pricePaise < 0) throw new Error(`Enter a valid price for ${terms.name}`)
+        const mrp = terms.items.reduce((sum, item) => {
+          const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
+          return sum + (supply ? supplyPriceAtDate(supply, input.businessDate).mrpPaise : 0)
+        }, 0)
+        if (pricePaise > mrp) throw new Error(`${terms.name} can’t be sold for more than its books’ MRP (₹${(mrp / 100).toFixed(2)})`)
+        terms = { ...terms, pricePaise }
       }
       const parts = largestRemainderAllocation(terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)
       return terms.items.map((item, index) => {
@@ -361,6 +380,10 @@ export class SalesService {
     if (bills.some((bill) => bill.id !== input.editingBillId && bill.status === 'posted' && bill.fairId === input.fairId && bill.billBookCode === input.billBookCode && bill.billNumber === input.billNumber)) {
       throw new Error(`Bill ${input.billNumber} is already recorded in this bill book`)
     }
+    const allParked = await this.repository.getAll('ParkedBill') as ParkedBillRecord[]
+    const blocking = allParked.find((item) => item.id !== input.parkedBillId && item.fairId === input.fairId && item.billBookCode === input.billBookCode && item.billNumber === input.billNumber)
+    if (blocking) throw new Error(`Bill ${parkedLabel(blocking)} is parked. Resume it from Parked bills on the Sales screen, or use another number.`)
+    if (input.parkedBillId && !allParked.some((item) => item.id === input.parkedBillId)) throw new Error('This parked bill was already saved or discarded')
     const [supplies, books, partners] = await Promise.all([
       this.repository.getAll('BookSupply') as Promise<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>,
       this.repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
@@ -445,6 +468,7 @@ export class SalesService {
       bundleAllocationType: isCombo ? (hasCustomBundleShares ? 'custom' : 'mrp') : undefined,
       status: 'posted', updatedAt: now,
     }
+    if (previousBill?.review) bill.review = previousBill.review
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
     lines.forEach((line, index) => {
@@ -530,6 +554,13 @@ export class SalesService {
     }
     payloads.push({ payload: counter, id: counter.id })
     const deleteIds = [...oldLines, ...oldPayments, ...oldMovements, ...oldLedgerEntries].map((record) => record.id)
+    if (input.parkedBillId) {
+      deleteIds.push(input.parkedBillId)
+      payloads.push({ payload: {
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ParkedBill', entityId: input.parkedBillId, operation: 'parked-saved',
+        beforeSnapshot: allParked.find((item) => item.id === input.parkedBillId) ?? null, afterSnapshot: { billId }, reason: `Saved as bill ${input.billBookCode} · ${input.billNumber}`, createdAt: now,
+      } })
+    }
     // Deleting the old sale movements already returns their stock to the old fair, including when the bill moves fair.
     if (previousBill && input.correctionReason) {
       const afterRecords = payloads.map((item) => item.payload)
@@ -657,6 +688,100 @@ export class SalesService {
       returns: billReturns,
       audits: audits.filter((audit) => audit.entityId === billId).sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
     }
+  }
+
+  /**
+   * Keeps a bill number aside while details are missing. The number is taken from the sequence (the next bill skips it),
+   * but nothing is sold: stock and money move only when the bill is resumed and saved.
+   */
+  async parkBill(input: ParkInput): Promise<ParkedBillRecord> {
+    const billNumber = input.billNumber.trim()
+    if (!billNumber) throw new Error('Enter a bill number')
+    return this.repository.transaction(async () => {
+      const [fairs, bills, allParked, counters] = await Promise.all([
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
+        this.repository.getAll('ParkedBill') as Promise<ParkedBillRecord[]>,
+        this.repository.getAll('BillBookCounter') as Promise<Extract<EntityEnvelope, { type: 'BillBookCounter' }>[]>,
+      ])
+      assertFairOpen(fairs, input.fairId)
+      const same = (item: { fairId: string; billBookCode: string; billNumber: string }) => item.fairId === input.fairId && item.billBookCode === input.billBookCode && item.billNumber === billNumber
+      if (bills.some((bill) => bill.status === 'posted' && same(bill))) throw new Error(`Bill ${billNumber} is already recorded in this bill book`)
+      const blocking = allParked.find((item) => item.id !== input.parkedBillId && same(item))
+      if (blocking) throw new Error(`Bill ${parkedLabel(blocking)} is already parked`)
+      const previous = input.parkedBillId ? allParked.find((item) => item.id === input.parkedBillId) : undefined
+      if (input.parkedBillId && !previous) throw new Error('This parked bill was already saved or discarded')
+      const now = new Date().toISOString()
+      const parked: ParkedBillRecord = {
+        type: 'ParkedBill', id: previous?.id ?? crypto.randomUUID(), fairId: input.fairId, billBookCode: input.billBookCode, billNumber,
+        businessDate: input.businessDate, note: input.note.trim(), draft: input.draft, createdAt: previous?.createdAt ?? now, updatedAt: now,
+      }
+      const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: parked, id: parked.id }]
+      const numeric = Number(billNumber)
+      const counter = counters.find((item) => item.fairId === input.fairId && item.billBookCode === input.billBookCode)
+      if (Number.isSafeInteger(numeric) && numeric >= 0) {
+        const current = counter?.nextNumber ?? await this.nextBillNumber(input.fairId, input.billBookCode)
+        if (numeric + 1 > current || !counter) {
+          payloads.push({ payload: {
+            type: 'BillBookCounter', id: counter?.id ?? `bill-counter:${input.fairId}:${input.billBookCode}`, fairId: input.fairId,
+            billBookCode: input.billBookCode, nextNumber: Math.max(current, numeric + 1), updatedAt: now,
+          } })
+        }
+      }
+      payloads.push({ payload: {
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ParkedBill', entityId: parked.id, operation: previous ? 'parked-updated' : 'parked',
+        beforeSnapshot: previous ?? null, afterSnapshot: parked, reason: parked.note, createdAt: now,
+      } })
+      this.repository.requireTransaction()
+      await this.repository.putMany(payloads)
+      return parked
+    })
+  }
+
+  /** Drops a parked bill. Its number is not given back, so the bill book shows a gap there. */
+  async discardParked(parkedBillId: string, reason: string) {
+    if (!reason.trim()) throw new Error('A reason is required')
+    await this.repository.transaction(async () => {
+      const parked = (await this.repository.getAll('ParkedBill') as ParkedBillRecord[]).find((item) => item.id === parkedBillId)
+      if (!parked) throw new Error('This parked bill was already saved or discarded')
+      const now = new Date().toISOString()
+      this.repository.requireTransaction()
+      await this.repository.applyChanges([toLocalRecord({
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ParkedBill', entityId: parked.id, operation: 'parked-discarded',
+        beforeSnapshot: parked, afterSnapshot: null, reason: reason.trim(), createdAt: now,
+      })], [parked.id])
+    })
+  }
+
+  /** Marks a bill for someone to check later. Changes no money or stock, so it works on void bills and closed fairs. */
+  async flagForReview(billId: string, note: string, kind: 'review' | 'pending' = 'review') {
+    await this.setReview(billId, kind === 'pending' ? 'marked-pending' : 'review-flagged', note.trim(), (now) => ({ note: note.trim(), flaggedAt: now, kind }))
+  }
+
+  /** Clears a bill's flag (reviewed, or completed when it was pending); the note says what was done. */
+  async markReviewed(billId: string, note: string) {
+    await this.setReview(billId, 'reviewed', note.trim(), () => undefined)
+  }
+
+  private async setReview(billId: string, requested: string, reason: string, next: (now: string) => SalesBillRecord['review']) {
+    await this.repository.transaction(async () => {
+      const bills = await this.repository.getAll('SalesBill') as SalesBillRecord[]
+      const original = bills.find((item) => item.id === billId)
+      if (!original) throw new Error('Bill not found')
+      if (requested === 'reviewed' && !original.review) throw new Error('This bill is not flagged for review')
+      const pendingBefore = original.review?.kind === 'pending'
+      const operation = requested !== 'reviewed' ? requested : pendingBefore ? 'completed' : 'reviewed'
+      if (requested === 'reviewed' && !reason) reason = pendingBefore ? 'Completed' : 'Reviewed'
+      const now = new Date().toISOString()
+      const { review: _previous, ...rest } = original
+      const review = next(now)
+      const bill: SalesBillRecord = review ? { ...rest, review, updatedAt: now } : { ...rest, updatedAt: now }
+      this.repository.requireTransaction()
+      await this.repository.putMany([
+        { payload: bill, id: bill.id },
+        { payload: { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation, beforeSnapshot: original.review ?? null, afterSnapshot: review ?? null, reason, createdAt: now } },
+      ])
+    })
   }
 
   /** Voids a bill. Stock and partner earnings go back to the bill's own fair and business date. */

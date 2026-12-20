@@ -116,6 +116,6 @@ describe('Sales combo packs', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
     const bill = screen.getByRole('region', { name: 'Bill' })
     await within(bill).findByLabelText('More Duo')
-    expect(within(bill).getAllByText('× ₹400.00').length).toBeGreaterThan(0)
+    expect((within(bill).getByLabelText('Price of Duo (₹ each)') as HTMLInputElement).value).toBe('400.00')
   })
 })

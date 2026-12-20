@@ -25,7 +25,7 @@ interface Snapshot {
   bills: Of<'SalesBill'>[]; lines: Of<'SalesLine'>[]; payments: Of<'Payment'>[]; returns: Of<'SalesReturn'>[]
   receipts: Of<'InventoryReceipt'>[]; movements: Of<'InventoryMovement'>[]; ledger: Of<'PartnerLedgerEntry'>[]
   expenses: Of<'Expense'>[]; settlements: Of<'PartnerSettlement'>[]; closings: Of<'DailyClosing'>[]
-  fairCloses: Of<'FairClosing'>[]; counters: Of<'BillBookCounter'>[]; audits: Of<'AuditLog'>[]; packs: Of<'ComboPack'>[]
+  fairCloses: Of<'FairClosing'>[]; counters: Of<'BillBookCounter'>[]; audits: Of<'AuditLog'>[]; packs: Of<'ComboPack'>[]; parked: Of<'ParkedBill'>[]
 }
 
 interface Erasure { plan: DeletePlan; deleteIds: string[]; updates: EntityEnvelope[] }
@@ -72,9 +72,9 @@ export class DeletionService {
     return Promise.all([
       get('Fair'), get('Partner'), get('Book'), get('BookSupply'), get('SalesBill'), get('SalesLine'), get('Payment'), get('SalesReturn'),
       get('InventoryReceipt'), get('InventoryMovement'), get('PartnerLedgerEntry'), get('Expense'), get('PartnerSettlement'),
-      get('DailyClosing'), get('FairClosing'), get('BillBookCounter'), get('AuditLog'), get('ComboPack'),
-    ]).then(([fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits, packs]) => ({
-      packs, fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits,
+      get('DailyClosing'), get('FairClosing'), get('BillBookCounter'), get('AuditLog'), get('ComboPack'), get('ParkedBill'),
+    ]).then(([fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits, packs, parked]) => ({
+      packs, parked, fairs, partners, books, supplies, bills, lines, payments, returns, receipts, movements, ledger, expenses, settlements, closings, fairCloses, counters, audits,
     }))
   }
 }
@@ -247,10 +247,11 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         data.fairCloses.some((entry) => entry.fairId === id || entry.nextFairId === id) && 'a fair close',
       ].filter(Boolean)
       const counters = data.counters.filter((entry) => entry.fairId === id)
+      const parked = data.parked.filter((entry) => entry.fairId === id)
       return result(
         `Fair ${fair.name}`,
-        counters.length ? ['its bill book counters'] : [],
-        [id, ...counters.map((entry) => entry.id), ...auditsOf(new Set([id]))],
+        [...(counters.length ? ['its bill book counters'] : []), ...(parked.length ? [`its ${parked.length} parked ${parked.length === 1 ? 'bill' : 'bills'}`] : [])],
+        [id, ...counters.map((entry) => entry.id), ...parked.map((entry) => entry.id), ...auditsOf(new Set([id, ...parked.map((entry) => entry.id)]))],
         { blocked: used.length ? `${fair.name} has ${used.join(', ')}. Erase those first, or close the fair instead.` : undefined },
       )
     }

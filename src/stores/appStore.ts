@@ -35,6 +35,10 @@ interface AppState {
   partnerFocus: PartnerFocus | null
   openForPartner: (focus: PartnerFocus) => void
   clearPartnerFocus: () => void
+  /** Set by Home's "bills to review" button: Bills opens showing only flagged bills. Read once, then cleared. */
+  billsFlaggedOnly: boolean
+  openFlaggedBills: () => void
+  clearBillsFlaggedOnly: () => void
 }
 
 export interface PartnerFocus { partnerId: string; name: string; task: 'receive' | 'count' | 'payment' | 'statement' }
@@ -71,4 +75,11 @@ export const useAppStore = create<AppState>((set) => ({
     navigateTo(route)
   },
   clearPartnerFocus: () => set({ partnerFocus: null }),
+  billsFlaggedOnly: false,
+  openFlaggedBills: () => {
+    const route: Route = { destination: 'bills', inventoryTab: 'receive' }
+    set({ ...route, billsFlaggedOnly: true })
+    navigateTo(route)
+  },
+  clearBillsFlaggedOnly: () => set({ billsFlaggedOnly: false }),
 }))

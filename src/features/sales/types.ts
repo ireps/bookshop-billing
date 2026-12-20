@@ -9,6 +9,7 @@ export type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
 export type ComboPack = Extract<EntityEnvelope, { type: 'ComboPack' }>
 export type Payment = Extract<EntityEnvelope, { type: 'Payment' }>
 export type AuditLog = Extract<EntityEnvelope, { type: 'AuditLog' }>
+export type ParkedBill = Extract<EntityEnvelope, { type: 'ParkedBill' }>
 
 export interface DraftLine {
   supply: BookSupply
@@ -26,7 +27,14 @@ export interface DraftLine {
 export interface DraftPack {
   pack: ComboPack
   quantity: number
+  /** This bill's price for one pack, when it differs from the pack's own price. */
+  pricePaise?: number
+  /** The price box's text while it is being typed. */
+  priceText?: string
 }
+
+/** One pack's price on this bill. */
+export const packUnitPrice = (entry: DraftPack) => entry.pricePaise ?? entry.pack.pricePaise
 
 export type PaymentMode = 'cash' | 'online' | 'split'
 

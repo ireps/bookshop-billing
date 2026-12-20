@@ -4,6 +4,22 @@ export interface SalesReturnLine { salesLineId: string; bookSupplyId: string; qu
 /** One book in a combo pack: its price line, its % of the pack price, and OnlyCartoons' % of that part. */
 export interface ComboPackItem { bookSupplyId: string; packShareBps: number; storeShareBps: number }
 
+/** A saved bill set aside for later: 'review' needs checking, 'pending' waits for the customer to come back. No kind means review (older flags). */
+/** The unsaved contents of a parked bill: books, packs and payment as typed at the till. */
+export interface ParkedDraft {
+  lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number; customPrice?: boolean }[]
+  packs: { packId: string; quantity: number; pricePaise?: number }[]
+  combo: string
+  customComboAllocation: boolean
+  paymentMode: 'cash' | 'online' | 'split'
+  cash: string
+  online: string
+  onlineReference: string
+  cashReceived: string
+}
+
+export interface BillReview { note: string; flaggedAt: string; kind?: 'review' | 'pending' }
+
 export type EntityEnvelope =
   | { type: 'Fair'; id: string; name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscountBps: number; billBooks: string[]; updatedAt: string }
   | { type: 'Partner'; id: string; name: string; partnerType: 'creator' | 'publisher' | 'mixed'; contact: string; notes: string; defaultStoreShareBps: number; active: boolean; /** One of the OnlyCartoons members, who share its profit equally. */ member?: boolean; updatedAt: string }
@@ -12,7 +28,7 @@ export type EntityEnvelope =
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }
   | { type: 'InventoryReceipt'; id: string; fairId: string; partnerId: string; receiptReference: string; businessDate: string; notes: string; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'InventoryMovement'; id: string; fairId: string; bookSupplyId: string; movementType: 'receipt' | 'sale' | 'return' | 'damage' | 'adjustment' | 'carry-forward'; quantityDelta: number; sourceType: string; sourceId: string; businessDate: string; reason: string; updatedAt: string }
-  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; updatedAt: string }
+  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; review?: BillReview; updatedAt: string }
   | { type: 'SalesLine'; id: string; billId: string; bookSupplyId: string; bookId: string; creatorPartnerId: string; settlementPartnerId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise?: number; grossAmountPaise: number; discountPaise: number; netSellingAmountPaise: number; bundleShareBpsSnapshot?: number; /** Set when the line is one book of a combo pack: the pack, its price per pack and this book's % of it, as sold. */ comboPackId?: string; comboPackName?: string; comboPackPricePaise?: number; comboPackShareBps?: number; storeShareBpsSnapshot: number; storeShareEntitlementPaise: number; partnerEarningsPaise: number; discountShortfallPaise: number; updatedAt: string }
   | { type: 'SalesReturn'; id: string; billId: string; fairId: string; businessDate: string; refundMode: 'cash' | 'online'; refundPaise: number; reason: string; lines: SalesReturnLine[]; updatedAt: string }
   | { type: 'Payment'; id: string; billId: string; paymentMode: 'cash' | 'online' | 'split-cash' | 'split-online'; amountPaise: number; reference: string; updatedAt: string }
@@ -24,8 +40,10 @@ export type EntityEnvelope =
   | { type: 'FairClosing'; id: string; fairId: string; nextFairId: string | null; businessDate: string; status: 'closed' | 'reopened'; reason: string; updatedAt: string }
   | { type: 'ComboPack'; id: string; name: string; /** Price of one pack. */ pricePaise: number; items: ComboPackItem[]; active: boolean; updatedAt: string }
   | { type: 'BillBookCounter'; id: string; fairId: string; billBookCode: string; nextNumber: number; updatedAt: string }
+  /** A bill number kept aside while details are missing. Nothing is sold until it is resumed and saved. */
+  | { type: 'ParkedBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; note: string; draft: ParkedDraft; createdAt: string; updatedAt: string }
 
 export const ENTITY_TYPES: readonly EntityEnvelope['type'][] = [
   'Fair', 'Partner', 'Book', 'BookSupply', 'Settings', 'InventoryReceipt', 'InventoryMovement', 'SalesBill', 'SalesLine', 'SalesReturn',
-  'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter', 'ComboPack',
+  'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter', 'ComboPack', 'ParkedBill',
 ]
