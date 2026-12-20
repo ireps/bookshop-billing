@@ -7,6 +7,7 @@ import { useAppStore } from '../src/stores/appStore'
 import { SalesService } from '../src/services/transactions'
 import { FinancialService, ReconciliationService } from '../src/services/finance'
 import { filterBills } from '../src/domain/billSearch'
+import { ReportService } from '../src/services/reports'
 import Bills from '../src/features/Bills'
 import Sales from '../src/features/Sales'
 import type { EntityEnvelope } from '../src/types/domain'
@@ -159,6 +160,19 @@ describe('Short payments in Finance and the cash check', () => {
     expect(after.operatingResultPaise - before.operatingResultPaise).toBe(19800 - 8800 - 5000)
   })
 
+  it('the sales-by-day report shows the short amount, and its net matches cash + online', async () => {
+    await sale({ shortPaidPaise: 5000 })
+    const row = (await new ReportService(repository).salesByDay(shop.fairAId)).find((item) => item.date === '2026-12-20')!
+    expect(row.shortPaise).toBe(5000)
+    expect(row.netSalePaise - row.refundsPaise - row.shortPaise).toBe(row.cashPaise + row.onlinePaise)
+  })
+
+  it('the paid-short filter leaves out void bills', async () => {
+    await sale({ shortPaidPaise: 5000 })
+    await sales.voidSale((await saved('12')).bill.id, 'mistake')
+    expect(filterBills(await repository.getAll('SalesBill') as Rec<'SalesBill'>[], { shortOnly: true })).toHaveLength(0)
+  })
+
   it('void bills don’t count', async () => {
     await sale({ shortPaidPaise: 5000 })
     await sales.voidSale((await saved('12')).bill.id, 'mistake')
@@ -197,6 +211,14 @@ describe('Till: customer paid less', () => {
     fireEvent.change(within(bill).getByLabelText('Amount received (₹)'), { target: { value: '198' } })
     expect(within(bill).getByText(/less than ₹198.00/)).toBeTruthy()
     expect((within(bill).getByRole('button', { name: /^Save bill/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('switching to split keeps the short payment open for the parts', async () => {
+    const bill = await openTillWithBook()
+    fireEvent.click(within(bill).getByRole('button', { name: 'Customer paid less' }))
+    fireEvent.click(within(bill).getByRole('button', { name: 'Split' }))
+    expect((within(bill).getByLabelText('Cash part (₹)') as HTMLInputElement).value).toBe('')
+    expect(within(bill).getByText('Enter the cash and online parts received.')).toBeTruthy()
   })
 
   it('split: the parts can add up to less than the total', async () => {

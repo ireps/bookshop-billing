@@ -66,7 +66,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
   function chooseMode(mode: typeof modes[number][0]) {
     draft.setPaymentMode(mode)
     // Split starts with everything in cash; typing either amount moves the rest to the other.
-    if (mode === 'split' && cash === '' && online === '') draft.changeSplitCash(rupees(net))
+    if (mode === 'split' && cash === '' && online === '' && !draft.paidShort) draft.changeSplitCash(rupees(net))
   }
 
   /** The customer paid less than the total: the difference is recorded on the bill as the store's loss. */

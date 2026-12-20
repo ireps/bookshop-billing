@@ -112,6 +112,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const receivedValid = paymentMode === 'split' || (received.trim() !== '' && Number.isFinite(Number(received)) && Number(received) >= 0)
   const shortProblem = !paidShort ? ''
     : !receivedValid ? 'Enter the amount received.'
+    : paymentMode === 'split' && cash.trim() === '' && online.trim() === '' ? 'Enter the cash and online parts received.'
     : shortPaise <= 0 || shortPaise > net || !Number.isSafeInteger(shortPaise)
       ? (paymentMode === 'split' ? `Cash and online must add up to less than ${formatPaise(net)}.` : `The amount received must be less than ${formatPaise(net)}.`)
     : ''

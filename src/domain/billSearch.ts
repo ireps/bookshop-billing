@@ -13,6 +13,6 @@ export function filterBills(bills: Bill[], filter: BillFilter): Bill[] {
       && (!filter.date || bill.businessDate === filter.date)
       && (!number || bill.billNumber.startsWith(number))
       && (!filter.flagged || bill.review !== undefined)
-      && (!filter.shortOnly || (bill.shortPaidPaise ?? 0) > 0))
+      && (!filter.shortOnly || (bill.status === 'posted' && (bill.shortPaidPaise ?? 0) > 0)))
     .sort((left, right) => right.enteredAt.localeCompare(left.enteredAt))
 }

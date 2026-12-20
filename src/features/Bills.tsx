@@ -184,7 +184,7 @@ export default function Bills() {
       </div>
       <CardFooter className="justify-start">
         <Button variant={flaggedOnly ? 'default' : 'outline'} aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((current) => !current)}><Flag aria-hidden />Flagged only ({flaggedCount})</Button>
-        {shortCount > 0 && <Button variant={shortOnly ? 'default' : 'outline'} aria-pressed={shortOnly} onClick={() => setShortOnly((current) => !current)}>Paid short only ({shortCount})</Button>}
+        {(shortCount > 0 || shortOnly) && <Button variant={shortOnly ? 'default' : 'outline'} aria-pressed={shortOnly} onClick={() => setShortOnly((current) => !current)}>Paid short only ({shortCount})</Button>}
         {(fairId || date || number || flaggedOnly || shortOnly) && <Button variant="outline" onClick={() => { setFairId(''); setDate(''); setNumber(''); setFlaggedOnly(false); setShortOnly(false) }}>Clear filters</Button>}
       </CardFooter>
     </Card>
@@ -258,7 +258,7 @@ export default function Bills() {
           <Field label="Return date"><input type="date" value={returnDate} onChange={(event) => setReturnDate(event.target.value)} /></Field>
           <Field label="Reason for return" className="sm:col-span-2"><input required value={returnReason} onChange={(event) => setReturnReason(event.target.value)} /></Field>
         </FormGrid>
-        <p className="text-sm text-muted-foreground">The refund is the book’s share of what the customer paid. Stock goes back to {detail.fairName}.</p>
+        <p className="text-sm text-muted-foreground">The refund is the book’s share of what the customer paid{(detail.bill.shortPaidPaise ?? 0) > 0 ? `; as this bill was paid ${money(detail.bill.shortPaidPaise!)} short, refunds never add up to more than was received` : ''}. Stock goes back to {detail.fairName}.</p>
         <CardFooter>
           <Button variant="outline" onClick={() => setReturning(false)}>Cancel</Button>
           <Button disabled={busy} onClick={() => void saveReturn()}>{busy ? 'Saving…' : 'Save return'}</Button>
