@@ -210,7 +210,8 @@ describe('Review fixes on screens', () => {
     await waitFor(() => expect(lowStock.value).toBe('2'))
     fireEvent.change(lowStock, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-    expect(await screen.findByText('Fill in every setting before saving')).toBeTruthy()
+    expect(await screen.findByText('Enter a whole number from 0 to 1000')).toBeTruthy()
+    expect(lowStock.getAttribute('aria-invalid')).toBe('true')
     expect((await new SettingsService(repository).get()).lowStockThreshold).toBe(2)
   })
 

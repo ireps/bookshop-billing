@@ -61,13 +61,16 @@ export const fairFormSchema = z.object({
   })
   .transform(({ defaultDiscount, ...fair }) => ({ ...fair, defaultDiscountBps: defaultDiscount }))
 
+/** The Active select holds 'true' or 'false'; a boolean is accepted too. */
+const activeFlag = z.union([z.boolean(), z.enum(['true', 'false'])]).transform((value) => value === true || value === 'true')
+
 export const partnerFormSchema = z.object({
   name: required('Enter a name'),
   partnerType: z.enum(['creator', 'publisher', 'mixed']),
   share: percent,
   contact: text,
   notes: text,
-  active: z.boolean(),
+  active: activeFlag,
 }).transform(({ share, ...partner }) => ({ ...partner, defaultStoreShareBps: share }))
 
 export const bookFormSchema = z.object({
@@ -75,7 +78,7 @@ export const bookFormSchema = z.object({
   creatorPartnerId: z.string().min(1, 'Choose the creator'),
   isbn: text,
   edition: text,
-  active: z.boolean(),
+  active: activeFlag,
 })
 
 export const supplyFormSchema = z.object({
