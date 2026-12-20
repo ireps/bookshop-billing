@@ -51,7 +51,7 @@ describe('Fair form', () => {
 describe('Partner and book forms', () => {
   it('validates a partner', () => {
     expect(partnerFormSchema.parse({ name: 'Asha', partnerType: 'creator', share: '45', contact: ' 98 ', notes: '', active: true }))
-      .toEqual({ name: 'Asha', partnerType: 'creator', defaultStoreShareBps: 4500, contact: '98', notes: '', active: true })
+      .toEqual({ member: false, name: 'Asha', partnerType: 'creator', defaultStoreShareBps: 4500, contact: '98', notes: '', active: true })
     expect(errors(partnerFormSchema.safeParse({ name: '', partnerType: 'creator', share: 'x', contact: '', notes: '', active: true })))
       .toEqual({ name: 'Enter a name', share: 'Enter a percentage from 0 to 100' })
   })

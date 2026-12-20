@@ -30,6 +30,13 @@ export function saveDraft(draft: StoredDraft) {
   try { localStorage.setItem(KEY, JSON.stringify(draft)) } catch { /* Storage full or blocked: the bill just isn't kept. */ }
 }
 
+/** After price lines are merged, points the unsaved bill's lines at the lines they were merged into. */
+export function repointDraft(replaced: Record<string, string>) {
+  const draft = loadDraft()
+  if (!draft || !draft.lines.some((line) => replaced[line.supplyId])) return
+  saveDraft({ ...draft, lines: draft.lines.map((line) => replaced[line.supplyId] ? { ...line, supplyId: replaced[line.supplyId] } : line) })
+}
+
 export function clearDraft() {
   try { localStorage.removeItem(KEY) } catch { /* Nothing to clear. */ }
 }

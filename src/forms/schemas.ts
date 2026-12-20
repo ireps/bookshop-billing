@@ -76,6 +76,7 @@ export const partnerFormSchema = z.object({
   contact: text,
   notes: text,
   active: activeFlag,
+  member: z.boolean().optional().transform((value) => value ?? false),
 }).transform(({ share, ...partner }) => ({ ...partner, defaultStoreShareBps: share }))
 
 export const bookFormSchema = z.object({
