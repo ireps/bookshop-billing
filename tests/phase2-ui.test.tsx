@@ -221,7 +221,7 @@ describe('Partners search', () => {
   it('filters the list by the search box', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Books' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
     const list = screen.getByRole('heading', { name: 'Books' }).closest('section')!
     await within(list).findByText('Test Book')
     fireEvent.change(screen.getByLabelText('Search book or artist'), { target: { value: 'publisher' } })

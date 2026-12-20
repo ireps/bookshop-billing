@@ -11,7 +11,6 @@ import Sales from '../src/features/Sales'
 import Finance from '../src/features/Finance'
 
 let fairAId: string
-let bookId: string
 
 beforeEach(async () => {
   await db.delete()
@@ -19,7 +18,7 @@ beforeEach(async () => {
   localStorage.clear()
   window.location.hash = ''
   useAppStore.setState({ destination: 'home', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
-  ;({ fairAId, bookId } = await seedShop())
+  ;({ fairAId } = await seedShop())
 })
 
 afterEach(async () => {
@@ -117,19 +116,18 @@ describe('Partners prices', () => {
   it('shows the supplier\'s OnlyCartoons share instead of asking for one, and shows save errors', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Prices' }))
-    const form = screen.getByRole('heading', { name: 'Add a price' }).closest('section')!
-    await waitFor(() => expect(within(form).getByLabelText('Book').querySelectorAll('option').length).toBeGreaterThan(1))
-    fireEvent.change(within(form).getByLabelText('Book'), { target: { value: bookId } })
-    const partnerSelect = within(form).getByLabelText('Supplier') as HTMLSelectElement
+    fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
+    const entry = (await screen.findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
+    fireEvent.click(within(entry).getByRole('button', { name: 'Add price for Test Book' }))
+    const partnerSelect = within(entry).getByLabelText('Supplier (who is paid)') as HTMLSelectElement
     const publisherOption = [...partnerSelect.options].find((option) => option.text === 'Publisher Co')!
     fireEvent.change(partnerSelect, { target: { value: publisherOption.value } })
-    expect(within(form).queryByLabelText('OnlyCartoons share (%)')).toBeNull()
-    expect(within(form).getByText('OnlyCartoons share: 30%, set on Publisher Co in Partners.')).toBeTruthy()
+    expect(within(entry).queryByLabelText('OnlyCartoons share (%)')).toBeNull()
+    expect(within(entry).getByText('OnlyCartoons share: 30%, set on Publisher Co in Partners.')).toBeTruthy()
 
-    fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '100' } })
-    fireEvent.change(within(form).getByLabelText('Sale price in rupees'), { target: { value: '200' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save price' }))
+    fireEvent.change(within(entry).getByLabelText('MRP in rupees per copy'), { target: { value: '100' } })
+    fireEvent.change(within(entry).getByLabelText('Sale price in rupees'), { target: { value: '200' } })
+    fireEvent.click(within(entry).getByRole('button', { name: 'Save price' }))
     expect(await screen.findByText('Sale price must be between zero and MRP')).toBeTruthy()
   })
 })

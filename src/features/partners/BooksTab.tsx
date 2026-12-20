@@ -1,41 +1,68 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import { repository } from '../../db/localRepository'
 import { BookService } from '../../services/masterData'
+import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
 import { bookFormSchema } from '../../forms/schemas'
 import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
 import { Button } from '../../components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
-import { StatusBadge } from '../../components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { Badge, StatusBadge } from '../../components/ui/badge'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
+import { AddPriceForm, PriceLine } from './PriceLines'
+import { draftFor, priceErrors, type SupplyDraft } from './priceDraft'
 import type { Book, TabProps } from './usePartnersData'
 
 type BookFormInput = z.input<typeof bookFormSchema>
 type BookFormOutput = z.output<typeof bookFormSchema>
 
 const EMPTY_BOOK: BookFormInput = { title: '', creatorPartnerId: '', isbn: '', edition: '', active: 'true' }
+const emptyPrice = () => ({ settlementPartnerId: '', mrp: '', salePrice: '', effectiveDate: todayLocal() })
 
-export default function BooksTab({ data, refresh, shown, setMessage, setError }: TabProps) {
+/** Books and their prices on one tab: a book's prices sit under it, and books without a price stand out. */
+export default function BooksTab({ data, refresh, shown, setMessage, setError, initialEditId = '' }: TabProps & { initialEditId?: string }) {
   const { partners, books, supplies, audits } = data
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<BookFormInput, unknown, BookFormOutput>({
+  const { register, handleSubmit, reset, getValues, formState: { errors } } = useForm<BookFormInput, unknown, BookFormOutput>({
     resolver: zodResolver(bookFormSchema),
     defaultValues: EMPTY_BOOK,
   })
   const [editingBookId, setEditingBookId] = useState('')
   const [correctionReason, setCorrectionReason] = useState('')
   const [reasonError, setReasonError] = useState('')
-  const creatorName = (book: Book) => partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? ''
+  // The first price of a new book; the supplier '' means the book's creator.
+  const [price, setPrice] = useState(emptyPrice)
+  const [priceFieldErrors, setPriceFieldErrors] = useState<Record<string, string>>({})
+  const [onlyUnpriced, setOnlyUnpriced] = useState(false)
+  const [addingPriceFor, setAddingPriceFor] = useState('')
+  // A price line opened from the Creator catalogue starts open once the supplies have loaded.
+  const [editingSupplyId, setEditingSupplyId] = useState(initialEditId)
+  const [editedDraft, setEditedDraft] = useState<SupplyDraft>()
+  const initialDraft = useMemo(() => {
+    const supply = supplies.find((item) => item.id === initialEditId)
+    return supply ? draftFor(supply) : undefined
+  }, [initialEditId, supplies])
+  const supplyDraft = editedDraft ?? (editingSupplyId === initialEditId ? initialDraft : undefined)
+
+  const partnerName = (partnerId: string) => partners.find((partner) => partner.id === partnerId)?.name ?? ''
+  const creatorName = (book: Book) => partnerName(book.creatorPartnerId)
+  const linesOf = (book: Book) => sortByName(supplies.filter((supply) => supply.bookId === book.id), (supply) => partnerName(supply.settlementPartnerId))
+  const unpriced = books.filter((book) => !supplies.some((supply) => supply.bookId === book.id))
+  const visibleBooks = sortByName(books, (book) => book.title)
+    .filter((book) => shown(book.title, creatorName(book), ...linesOf(book).map((supply) => partnerName(supply.settlementPartnerId))))
+    .filter((book) => !onlyUnpriced || !supplies.some((supply) => supply.bookId === book.id) || book.id === addingPriceFor)
+    // A line opened from the Creator catalogue stays visible whatever the filters.
+    .concat(books.filter((book) => supplies.some((supply) => supply.id === editingSupplyId && supply.bookId === book.id)))
+    .filter((book, index, list) => list.findIndex((item) => item.id === book.id) === index)
 
   function editBook(book: Book) {
     setEditingBookId(book.id)
     reset({ title: book.title, creatorPartnerId: book.creatorPartnerId, isbn: book.isbn, edition: book.edition, active: String(book.active) as 'true' | 'false' })
-    setCorrectionReason(''); setReasonError('')
+    setCorrectionReason(''); setReasonError(''); setPriceFieldErrors({})
     setError('')
   }
 
@@ -48,32 +75,63 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError }:
     setError(''); setMessage('')
     if (editingBookId && !correctionReason.trim()) return setReasonError('Give a reason for the correction')
     setReasonError('')
+    // A new book's price is checked before anything is saved, so a wrong price never leaves a book without one.
+    const withPrice = !editingBookId && (price.mrp.trim() !== '' || price.salePrice.trim() !== '')
+    const checked = withPrice ? priceErrors({ ...price, settlementPartnerId: price.settlementPartnerId || values.creatorPartnerId }) : undefined
+    setPriceFieldErrors(checked?.errors ?? {})
+    if (checked && !checked.values) return
     try {
       const service = new BookService(repository)
       const existing = books.find((book) => book.id === editingBookId)
       if (editingBookId && !existing) throw new Error('Book not found')
       if (existing) await service.updateBook({ ...existing, ...values }, correctionReason)
-      else await service.createBook(values)
-      // The creator stays selected after saving, as before.
+      else {
+        const book = await service.createBook(values)
+        if (checked?.values) await service.createSupply({ ...checked.values, bookId: book.id, active: true })
+      }
+      // The creator and supplier stay selected after saving, ready for the next book.
       reset({ ...EMPTY_BOOK, creatorPartnerId: values.creatorPartnerId })
+      setPrice({ ...emptyPrice(), settlementPartnerId: price.settlementPartnerId })
       setEditingBookId(''); setCorrectionReason('')
-      setMessage(existing ? 'Book updated.' : 'Book saved.')
+      setMessage(existing ? 'Book updated.' : checked?.values ? 'Book and price saved.' : 'Book saved. It has no price yet, so it can’t be sold.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Book could not be saved') }
   }
 
+  const bookCount = `${books.length} ${books.length === 1 ? 'book' : 'books'}`
   return <>
     <Card>
       <CardHeader><CardTitle>{editingBookId ? 'Edit book' : 'Add book'}</CardTitle></CardHeader>
-      <CardContent>
+      <CardContent className="grid gap-5">
         <FormGrid>
           <Field label="Title" error={errors.title?.message}><input {...register('title')} /></Field>
           <Field label="Creator" error={errors.creatorPartnerId?.message}><select {...register('creatorPartnerId')}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
           <Field label="ISBN" error={errors.isbn?.message}><input {...register('isbn')} /></Field>
           <Field label="Edition" error={errors.edition?.message}><input {...register('edition')} /></Field>
-          <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
+          {editingBookId && <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>}
           {editingBookId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
         </FormGrid>
+        {!editingBookId && <div className="grid gap-3">
+          <div className="grid gap-1">
+            <h3 className="text-sm font-semibold">Price</h3>
+            <p className="text-sm text-muted-foreground">A book needs a price before it can be sold. Leave the MRP blank to add the price later.</p>
+          </div>
+          <FormGrid>
+            <Field label="Supplier (who is paid)" error={priceFieldErrors.settlementPartnerId}>
+              <select value={price.settlementPartnerId} onChange={(event) => setPrice((current) => ({ ...current, settlementPartnerId: event.target.value }))}>
+                <option value="">Same as creator</option>
+                {sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}
+              </select>
+            </Field>
+            <Field label="MRP in rupees per copy" error={priceFieldErrors.mrp}><input type="number" min="0" step="0.01" value={price.mrp} onChange={(event) => setPrice((current) => ({ ...current, mrp: event.target.value }))} /></Field>
+            <Field label="Sale price in rupees" error={priceFieldErrors.salePrice}><input type="number" min="0" step="0.01" value={price.salePrice} placeholder={price.mrp ? `Default ₹${(Number(price.mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} onChange={(event) => setPrice((current) => ({ ...current, salePrice: event.target.value }))} /></Field>
+            <Field label="Price applies from" error={priceFieldErrors.effectiveDate}><input type="date" value={price.effectiveDate} onChange={(event) => setPrice((current) => ({ ...current, effectiveDate: event.target.value }))} /></Field>
+          </FormGrid>
+          {(() => {
+            const supplier = partners.find((partner) => partner.id === (price.settlementPartnerId || getValues('creatorPartnerId')))
+            return supplier ? <p className="text-sm text-muted-foreground">OnlyCartoons share: {supplier.defaultStoreShareBps / 100}%, set on {supplier.name} in Partners.</p> : null
+          })()}
+        </div>}
       </CardContent>
       <CardFooter>
         {editingBookId && <Button variant="outline" onClick={cancelBookEdit}>Cancel edit</Button>}
@@ -81,24 +139,49 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError }:
       </CardFooter>
     </Card>
     <Card>
-      <CardHeader><CardTitle>Books</CardTitle></CardHeader>
-      {books.length === 0 ? <p className="text-sm text-muted-foreground">No books added.</p> : <Table>
-        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Creator</TableHead><TableHead>Edition</TableHead><TableHead className="text-right">Price lines</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-        <TableBody>{sortByName(books, (book) => book.title).filter((book) => shown(book.title, creatorName(book))).map((book) => <TableRow key={book.id}>
-          <TableCell><div className="font-medium">{book.title}</div><EditHistory audits={audits} entityType="Book" entityId={book.id} /></TableCell>
-          <TableCell>{creatorName(book) || 'Unknown creator'}</TableCell>
-          <TableCell>{book.edition || 'No edition'}</TableCell>
-          <TableCell className="text-right tabular-nums">{supplies.filter((supply) => supply.bookId === book.id).length} price lines</TableCell>
-          <TableCell><StatusBadge status={book.active ? 'active' : 'inactive'} /></TableCell>
-          <TableCell className="text-right whitespace-nowrap">
-            <Button size="sm" variant="outline" onClick={() => editBook(book)}>Edit</Button>{' '}
-            <RowMenu label={book.title}>
-              <DeleteButton as="menu" type="Book" id={book.id} name={book.title} onError={setError} onDone={(done) => { if (editingBookId === book.id) cancelBookEdit(); setMessage(done); void refresh() }} />
-            </RowMenu>
-          </TableCell>
-        </TableRow>)}</TableBody>
-      </Table>}
-      {books.length > 0 && !books.some((book) => shown(book.title, creatorName(book))) && <p className="text-sm text-muted-foreground">No books match this filter.</p>}
+      <CardHeader>
+        <div className="grid gap-1">
+          <CardTitle>Books</CardTitle>
+          <CardDescription>{bookCount} · {unpriced.length} without a price</CardDescription>
+        </div>
+      </CardHeader>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Show books">
+        <Button size="sm" variant={onlyUnpriced ? 'outline' : 'default'} aria-pressed={!onlyUnpriced} onClick={() => setOnlyUnpriced(false)}>All books</Button>
+        <Button size="sm" variant={onlyUnpriced ? 'default' : 'outline'} aria-pressed={onlyUnpriced} onClick={() => setOnlyUnpriced(true)}>Without a price ({unpriced.length})</Button>
+      </div>
+      {books.length === 0 && <p className="text-sm text-muted-foreground">No books added.</p>}
+      <div className="grid gap-3">{visibleBooks.map((book) => {
+        const lines = linesOf(book)
+        return <div className="book-entry grid gap-3 border-t pt-4 first:border-t-0 first:pt-0" key={book.id}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="grid gap-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-semibold">{book.title}</h3>
+                {lines.length === 0 && <Badge variant="warning">No price yet</Badge>}
+                {!book.active && <StatusBadge status="inactive" />}
+              </div>
+              <p className="text-sm text-muted-foreground">{creatorName(book) || 'Unknown creator'}{book.edition ? ` · ${book.edition}` : ''}{book.isbn ? ` · ISBN ${book.isbn}` : ''}</p>
+              <EditHistory audits={audits} entityType="Book" entityId={book.id} />
+            </div>
+            <div className="flex items-center gap-2">
+              {addingPriceFor !== book.id && <Button size="sm" variant={lines.length ? 'outline' : 'default'} aria-label={`Add price for ${book.title}`} onClick={() => { setAddingPriceFor(book.id); setError('') }}>Add price</Button>}
+              <Button size="sm" variant="outline" aria-label={`Edit ${book.title}`} onClick={() => editBook(book)}>Edit</Button>
+              <RowMenu label={book.title}>
+                <DeleteButton as="menu" type="Book" id={book.id} name={book.title} onError={setError} onDone={(done) => { if (editingBookId === book.id) cancelBookEdit(); setMessage(done); void refresh() }} />
+              </RowMenu>
+            </div>
+          </div>
+          {lines.map((supply) => <PriceLine key={supply.id} supply={supply} book={book} partners={partners} supplies={supplies} audits={audits}
+            editing={editingSupplyId === supply.id} draft={editingSupplyId === supply.id ? supplyDraft : undefined}
+            onEdit={() => { setEditingSupplyId(supply.id); setEditedDraft(draftFor(supply)); setError('') }}
+            onCancel={() => { setEditingSupplyId(''); setEditedDraft(undefined) }}
+            onDraft={(patch) => setEditedDraft((draft) => ({ ...(draft ?? supplyDraft!), ...patch }))}
+            refresh={refresh} setMessage={setMessage} setError={setError} />)}
+          {addingPriceFor === book.id && <AddPriceForm book={book} partners={partners} supplies={supplies} onDone={() => setAddingPriceFor('')}
+            refresh={refresh} setMessage={setMessage} setError={setError} />}
+        </div>
+      })}</div>
+      {books.length > 0 && visibleBooks.length === 0 && <p className="text-sm text-muted-foreground">{onlyUnpriced && unpriced.length === 0 ? 'Every book has a price.' : 'No books match this filter.'}</p>}
     </Card>
   </>
 }

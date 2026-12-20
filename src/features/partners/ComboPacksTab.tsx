@@ -101,9 +101,9 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   const available = notInPack.filter((supply) => supply.active !== false)
   const unavailable = notInPack.filter((supply) => supply.active === false)
   const addHint = supplies.length === 0
-    ? 'No price lines yet. Add a price for each book in Partners → Prices, then add the books here.'
+    ? 'No price lines yet. Add a price for each book in Partners → Books & prices, then add the books here.'
     : available.length === 0 && unavailable.length > 0
-      ? 'All price lines are inactive, so none can be added. Make them active in Partners → Prices.'
+      ? 'All price lines are inactive, so none can be added. Make them active in Partners → Books & prices.'
       : ''
   const editing = Boolean(editingId)
   return <>

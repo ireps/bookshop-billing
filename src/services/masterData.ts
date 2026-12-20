@@ -233,7 +233,7 @@ export class BookService {
    * Merges every set of price lines for the same book and supplier into its oldest line (by first price date).
    * Runs when the app starts, so data from before prices were dated ends up with one line per book and supplier.
    * A line with a different price on a date the kept line already has a price for is left alone (merging would
-   * lose one of the prices); Partners → Prices still offers to merge it by hand.
+   * lose one of the prices); Partners → Books & prices still offers to merge it by hand.
    * Returns each merged-away line's id mapped to the line it was merged into.
    */
   async mergeAllDuplicateSupplies() {

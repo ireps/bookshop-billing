@@ -11,16 +11,15 @@ import FairsTab from './FairsTab'
 import CreatorsTab from './CreatorsTab'
 import PartnersTab from './PartnersTab'
 import BooksTab from './BooksTab'
-import SuppliesTab from './SuppliesTab'
 import ComboPacksTab from './ComboPacksTab'
 
-type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'supplies' | 'combos'
-const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books'], ['supplies', 'Prices'], ['combos', 'Combo packs']]
+type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'combos'
+const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books & prices'], ['combos', 'Combo packs']]
 
 function Partners() {
   const { data, defaults, refresh } = usePartnersData()
   const [tab, setTab] = useState<Tab>('fair')
-  /** A price line opened for editing from the Creator catalogue; the Prices tab starts with it open. */
+  /** A price line opened for editing from the Creator catalogue; Books & prices starts with it open. */
   const [supplyToEdit, setSupplyToEdit] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -45,10 +44,9 @@ function Partners() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     <div className="grid grid-cols-1 gap-6">
       {tab === 'fair' && <FairsTab {...tabProps} />}
-      {tab === 'creators' && <CreatorsTab {...tabProps} onEditSupply={(supplyId) => { setSupplyToEdit(supplyId); setTab('supplies') }} />}
+      {tab === 'creators' && <CreatorsTab {...tabProps} onEditSupply={(supplyId) => { setSupplyToEdit(supplyId); setTab('books') }} />}
       {tab === 'partners' && <PartnersTab {...tabProps} />}
-      {tab === 'books' && <BooksTab {...tabProps} />}
-      {tab === 'supplies' && <SuppliesTab {...tabProps} initialEditId={supplyToEdit} />}
+      {tab === 'books' && <BooksTab {...tabProps} initialEditId={supplyToEdit} key={supplyToEdit} />}
       {tab === 'combos' && <ComboPacksTab {...tabProps} />}
     </div>
   </>

@@ -1,0 +1,147 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../src/db/database'
+import { useAppStore } from '../src/stores/appStore'
+import { BookService } from '../src/services/masterData'
+import type { EntityEnvelope } from '../src/types/domain'
+import App from '../src/App'
+import { repository, seedShop, type SeededShop } from './uiSeed'
+
+type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
+let shop: SeededShop
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+  window.location.hash = ''
+  useAppStore.setState({ destination: 'home', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
+  shop = await seedShop()
+})
+
+afterEach(async () => {
+  cleanup()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+
+async function openBooks() {
+  window.location.hash = '#/partners'
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
+  return screen.findByRole('heading', { name: 'Add book' })
+}
+const addForm = () => screen.getByRole('heading', { name: 'Add book' }).closest('section')!
+const bookEntry = async (title: string) => (await screen.findByRole('heading', { name: title, level: 3 })).closest('.book-entry') as HTMLElement
+const pick = async (scope: HTMLElement, label: string, text: string) => {
+  const select = within(scope).getByLabelText(label) as HTMLSelectElement
+  const option = await waitFor(() => { const found = [...select.options].find((item) => item.text === text); if (!found) throw new Error(`no ${text}`); return found })
+  fireEvent.change(select, { target: { value: option.value } })
+}
+const suppliesOf = async (title: string) => {
+  const book = (await repository.getAll('Book') as Rec<'Book'>[]).find((item) => item.title === title)
+  return (await repository.getAll('BookSupply') as Rec<'BookSupply'>[]).filter((supply) => supply.bookId === book?.id)
+}
+
+describe('Books & prices', () => {
+  it('adds a book with its price in one go, supplied by its creator', async () => {
+    await openBooks()
+    const form = addForm()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Moon Comics' } })
+    await pick(form, 'Creator', 'Creator One')
+    expect((within(form).getByLabelText('Supplier (who is paid)') as HTMLSelectElement).selectedOptions[0].text).toBe('Same as creator')
+    fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '200' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+    expect(await screen.findByText('Book and price saved.')).toBeTruthy()
+    const [supply] = await suppliesOf('Moon Comics')
+    expect(supply.settlementPartnerId).toBe(shop.creatorId)
+    expect(supply.mrpPaise).toBe(20000)
+    const entry = await bookEntry('Moon Comics')
+    expect(within(entry).getByText(/MRP ₹200\.00 · Sale ₹180\.00/)).toBeTruthy()
+    expect(within(entry).queryByText('No price yet')).toBeNull()
+  })
+
+  it('can name a different supplier, such as a publisher', async () => {
+    await openBooks()
+    const form = addForm()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Moon Comics' } })
+    await pick(form, 'Creator', 'Creator One')
+    await pick(form, 'Supplier (who is paid)', 'Publisher Co')
+    fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '200' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+    await screen.findByText('Book and price saved.')
+    expect((await suppliesOf('Moon Comics'))[0].settlementPartnerId).toBe(shop.publisherSupplyId ? (await repository.getAll('BookSupply') as Rec<'BookSupply'>[]).find((item) => item.id === shop.publisherSupplyId)!.settlementPartnerId : '')
+  })
+
+  it('saves a book without a price, marks it, and filters to books without a price', async () => {
+    await openBooks()
+    const form = addForm()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Moon Comics' } })
+    await pick(form, 'Creator', 'Creator One')
+    fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+    expect(await screen.findByText('Book saved. It has no price yet, so it can’t be sold.')).toBeTruthy()
+    expect(within(await bookEntry('Moon Comics')).getByText('No price yet')).toBeTruthy()
+    expect(screen.getByText('4 books · 1 without a price')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Without a price (1)' }))
+    expect(await bookEntry('Moon Comics')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Test Book', level: 3 })).toBeNull()
+  })
+
+  it('adds a price from the book’s own entry with the creator already chosen', async () => {
+    await new BookService(repository).createBook({ title: 'Moon Comics', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
+    await openBooks()
+    const entry = await bookEntry('Moon Comics')
+    fireEvent.click(within(entry).getByRole('button', { name: 'Add price for Moon Comics' }))
+    expect((within(entry).getByLabelText('Supplier (who is paid)') as HTMLSelectElement).selectedOptions[0].text).toBe('Creator One')
+    fireEvent.change(within(entry).getByLabelText('MRP in rupees per copy'), { target: { value: '150' } })
+    fireEvent.click(within(entry).getByRole('button', { name: 'Save price' }))
+    expect(await screen.findByText('Price saved.')).toBeTruthy()
+    await waitFor(async () => expect((await suppliesOf('Moon Comics'))[0]?.mrpPaise).toBe(15000))
+    expect(within(await bookEntry('Moon Comics')).queryByText('No price yet')).toBeNull()
+  })
+
+  it('does not save the book when its price is wrong', async () => {
+    await openBooks()
+    const form = addForm()
+    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Moon Comics' } })
+    await pick(form, 'Creator', 'Creator One')
+    fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '100' } })
+    fireEvent.change(within(form).getByLabelText('Sale price in rupees'), { target: { value: '200' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
+    expect(await within(form).findByText('Sale price must be between zero and MRP')).toBeTruthy()
+    expect((await repository.getAll('Book') as Rec<'Book'>[]).some((book) => book.title === 'Moon Comics')).toBe(false)
+  })
+
+  it('lists every dated price of a line under its book', async () => {
+    await new BookService(repository).createSupply({ bookId: shop.bookId, settlementPartnerId: shop.creatorId, mrpPaise: 25000, effectiveDate: '2027-01-01', active: true })
+    await openBooks()
+    const entry = await bookEntry('Test Book')
+    expect(within(entry).getByText('From 2026-01-01: MRP ₹220.00 · Sale ₹198.00')).toBeTruthy()
+    expect(within(entry).getByText('From 2027-01-01: MRP ₹250.00 · Sale ₹225.00')).toBeTruthy()
+  })
+
+  it('offers to merge two lines for the same book and supplier', async () => {
+    const duplicate: Rec<'BookSupply'> = {
+      type: 'BookSupply', id: 'dup', bookId: shop.bookId, settlementPartnerId: shop.creatorId, mrpPaise: 24000, salePricePaise: 21600,
+      priceHistory: [{ effectiveDate: '2026-12-01', mrpPaise: 24000, salePricePaise: 21600 }], effectiveDate: '2026-12-01', active: true, updatedAt: '',
+    }
+    await repository.put(duplicate, duplicate.id)
+    await openBooks()
+    const merge = await screen.findAllByRole('button', { name: 'Merge the other Test Book · Creator One line into this one' })
+    fireEvent.click(merge[0])
+    expect(await screen.findByText('Price lines merged.')).toBeTruthy()
+    await waitFor(async () => expect(await suppliesOf('Test Book')).toHaveLength(1))
+  })
+
+  it('opens a price for editing from the Creator catalogue', async () => {
+    window.location.hash = '#/partners'
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Creator catalogue' }))
+    const row = (await screen.findByText('Test Book')).parentElement as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit price' }))
+    expect(await screen.findByRole('heading', { name: 'Add book' })).toBeTruthy()
+    const entry = await bookEntry('Test Book')
+    expect((within(entry).getByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')
+  })
+})
