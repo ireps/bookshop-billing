@@ -42,6 +42,10 @@ export default function Settings() {
 
   async function save() {
     setError(''); setMessage('')
+    // An emptied field would otherwise save as 0 (for example, turning low-stock alerts off without saying so).
+    if ([shopName, discount, share, reminderDays, lowStock].some((value) => value.trim() === '')) {
+      return setError('Fill in every setting before saving')
+    }
     try {
       const saved = await service.save({
         shopName, defaultDiscountBps: toBps(discount), defaultStoreShareBps: toBps(share),

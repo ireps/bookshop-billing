@@ -23,6 +23,8 @@ interface Props {
 
 const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+interface Loaded { key: string; booksSold?: BookSoldRow[]; days?: SalesDayRow[]; stock?: StockRow[]; statement?: PartnerStatement; closeSummary?: FairCloseSummary }
+
 const REPORTS: [Report, string][] = [['books', 'Books sold'], ['days', 'Sales by day'], ['stock', 'Stock'], ['partner', 'Partner statement'], ['close', 'Fair close summary']]
 
 export default function Reports({ fairId, onMessage, onError }: Props) {
@@ -34,11 +36,8 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
   const [closings, setClosings] = useState<FairClosing[]>([])
   const [partnerId, setPartnerId] = useState('')
   const [closeId, setCloseId] = useState('')
-  const [booksSold, setBooksSold] = useState<BookSoldRow[]>()
-  const [days, setDays] = useState<SalesDayRow[]>()
-  const [stock, setStock] = useState<StockRow[]>()
-  const [statement, setStatement] = useState<PartnerStatement>()
-  const [closeSummary, setCloseSummary] = useState<FairCloseSummary>()
+  // Rows are tagged with what they were loaded for, so a slow reload never shows or downloads the previous fair's or partner's rows.
+  const [loaded, setLoaded] = useState<Loaded>({ key: '' })
 
   useEffect(() => {
     void Promise.all([
@@ -56,24 +55,23 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
   const shownClosings = closings.filter((close) => !fair || close.fairId === fair)
   const chosenCloseId = shownClosings.some((close) => close.id === closeId) ? closeId : shownClosings[0]?.id ?? ''
 
+  const key = [report, fair ?? '', partnerId, chosenCloseId].join('|')
   useEffect(() => {
     let cancelled = false
-    const load = async () => {
-      if (report === 'books') { const rows = await service.booksSold(fair); if (!cancelled) setBooksSold(rows) }
-      if (report === 'days') { const rows = await service.salesByDay(fair); if (!cancelled) setDays(rows) }
-      if (report === 'stock') { const rows = await service.stockReport(fair); if (!cancelled) setStock(rows) }
-      if (report === 'partner') {
-        const next = partnerId ? await service.partnerStatement(partnerId, fair) : undefined
-        if (!cancelled) setStatement(next)
-      }
-      if (report === 'close') {
-        const next = chosenCloseId ? await service.fairCloseSummary(chosenCloseId) : undefined
-        if (!cancelled) setCloseSummary(next)
-      }
+    const load = async (): Promise<Omit<Loaded, 'key'>> => {
+      if (report === 'books') return { booksSold: await service.booksSold(fair) }
+      if (report === 'days') return { days: await service.salesByDay(fair) }
+      if (report === 'stock') return { stock: await service.stockReport(fair) }
+      if (report === 'partner') return { statement: partnerId ? await service.partnerStatement(partnerId, fair) : undefined }
+      return { closeSummary: chosenCloseId ? await service.fairCloseSummary(chosenCloseId) : undefined }
     }
-    load().catch((caught) => onError(caught instanceof Error ? caught.message : 'Report could not be loaded'))
+    load()
+      .then((result) => { if (!cancelled) setLoaded({ key, ...result }) })
+      .catch((caught) => onError(caught instanceof Error ? caught.message : 'Report could not be loaded'))
     return () => { cancelled = true }
-  }, [service, report, fair, partnerId, chosenCloseId, onError])
+  }, [service, key, report, fair, partnerId, chosenCloseId, onError])
+  const current: Loaded = loaded.key === key ? loaded : { key }
+  const { booksSold, days, stock, statement, closeSummary } = current
 
   async function download(csv: string, name: string) {
     // The byte-order mark lets Excel read ₹ and other non-English letters correctly.
@@ -99,7 +97,7 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
     </div>
     <p className="hint no-print">{fair ? `For ${fairName(fair)}.` : 'For all fairs.'} Choose a fair at the top to narrow the report. CSV files show money in rupees.</p>
     <div className="report-actions no-print">
-      {report !== 'close' && <button className="secondary" disabled={report === 'partner' && !statement} onClick={downloadCurrent}>Download CSV</button>}
+      {report !== 'close' && <button className="secondary" disabled={!(booksSold ?? days ?? stock ?? statement)} onClick={downloadCurrent}>Download CSV</button>}
       <button className="secondary" onClick={() => void billsCsv(repository, fair).then((csv) => download(csv, 'bills'))}>Download all bills (CSV)</button>
     </div>
 
@@ -110,8 +108,8 @@ export default function Reports({ fairId, onMessage, onError }: Props) {
     </table>}
 
     {report === 'days' && <table className="report-table" aria-label="Sales by day">
-      <thead><tr><th>Date</th><th>Bills</th><th>Gross MRP</th><th>Net sales</th><th>Cash</th><th>Online</th><th>Refunds</th></tr></thead>
-      <tbody>{days?.map((row) => <tr key={row.date}><td>{row.date}</td><td>{row.billCount}</td><td>{money(row.grossMrpPaise)}</td><td>{money(row.netSalePaise)}</td><td>{money(row.cashPaise)}</td><td>{money(row.onlinePaise)}</td><td>{row.refundsPaise ? money(row.refundsPaise) : ''}</td></tr>)}</tbody>
+      <thead><tr><th>Date</th><th>Bills</th><th>Gross MRP</th><th>Billed</th><th>Cash</th><th>Online</th><th>Refunds</th><th>Net after refunds</th></tr></thead>
+      <tbody>{days?.map((row) => <tr key={row.date}><td>{row.date}</td><td>{row.billCount}</td><td>{money(row.grossMrpPaise)}</td><td>{money(row.netSalePaise)}</td><td>{money(row.cashPaise)}</td><td>{money(row.onlinePaise)}</td><td>{row.refundsPaise ? money(row.refundsPaise) : ''}</td><td>{money(row.netSalePaise - row.refundsPaise)}</td></tr>)}</tbody>
       {days?.length === 0 && <caption>No sales yet.</caption>}
     </table>}
 

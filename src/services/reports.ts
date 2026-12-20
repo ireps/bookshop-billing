@@ -120,7 +120,8 @@ export class ReportService {
       return {
         bookSupplyId: supplyId, title: data.supplyTitle(supplyId), supplierId: supply?.settlementPartnerId ?? '',
         supplierName: data.partnerName(supply?.settlementPartnerId), quantity, threshold,
-        low: Boolean(supply?.active) && quantity <= threshold,
+        // Like Home: only books still on sale (supply and book active) raise an alert.
+        low: Boolean(supply?.active) && data.bookById.get(supply?.bookId ?? '')?.active !== false && quantity <= threshold,
       }
     }).sort(byText((row) => row.title))
   }
@@ -231,10 +232,12 @@ export class ReportService {
           quantity: item.quantity, threshold: item.threshold,
         }))
         .sort((left, right) => left.quantity - right.quantity || left.title.localeCompare(right.title))
+      // Copies from today's bills that have come back are not "sold today".
+      const returnedToday = Object.values(returnedBySalesLine(data.returns.filter((item) => todays.has(item.billId)))).reduce((sum, quantity) => sum + quantity, 0)
       return {
         fair,
         billsToday: todays.size,
-        booksToday: data.lines.filter((line) => todays.has(line.billId)).reduce((sum, line) => sum + line.quantity, 0),
+        booksToday: data.lines.filter((line) => todays.has(line.billId)).reduce((sum, line) => sum + line.quantity, 0) - returnedToday,
         lowStock,
       }
     })
@@ -284,8 +287,8 @@ export function booksSoldCsv(rows: BookSoldRow[]): string {
 
 export function salesByDayCsv(rows: SalesDayRow[]): string {
   return toCsv([
-    ['Date', 'Bills', 'Gross MRP (₹)', 'Net sales (₹)', 'Cash (₹)', 'Online (₹)', 'Refunds (₹)'],
-    ...rows.map((row) => [row.date, row.billCount, rupees(row.grossMrpPaise), rupees(row.netSalePaise), rupees(row.cashPaise), rupees(row.onlinePaise), rupees(row.refundsPaise)]),
+    ['Date', 'Bills', 'Gross MRP (₹)', 'Billed (₹)', 'Cash (₹)', 'Online (₹)', 'Refunds (₹)', 'Net after refunds (₹)'],
+    ...rows.map((row) => [row.date, row.billCount, rupees(row.grossMrpPaise), rupees(row.netSalePaise), rupees(row.cashPaise), rupees(row.onlinePaise), rupees(row.refundsPaise), rupees(row.netSalePaise - row.refundsPaise)]),
   ])
 }
 

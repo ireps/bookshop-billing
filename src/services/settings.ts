@@ -45,17 +45,28 @@ export function backupDue(lastBackupAt: string | null, now: Date, days: number):
   return daysBetween(todayLocal(last), todayLocal(now)) >= days
 }
 
+const isBps = (value: unknown) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10_000
+const isWhole = (value: unknown, min: number, max: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max
+const isOptionalText = (value: unknown) => value === null || typeof value === 'string'
+
+/** What each stored setting must look like; anything else (for example from an odd backup) falls back to the default. */
+const VALID: Record<keyof AppSettings, (value: unknown) => boolean> = {
+  shopName: (value) => typeof value === 'string' && value.trim() !== '',
+  defaultDiscountBps: isBps,
+  defaultStoreShareBps: isBps,
+  backupReminderDays: (value) => isWhole(value, 1, 30),
+  lowStockThreshold: (value) => isWhole(value, 0, 1000),
+  pinHash: isOptionalText,
+  pinSalt: isOptionalText,
+  pinResetAt: isOptionalText,
+}
+
 function validate(settings: AppSettings) {
-  if (!settings.shopName.trim()) throw new Error('Enter a shop name')
-  const isBps = (value: number) => Number.isInteger(value) && value >= 0 && value <= 10_000
-  if (!isBps(settings.defaultDiscountBps)) throw new Error('Default discount must be between 0% and 100%')
-  if (!isBps(settings.defaultStoreShareBps)) throw new Error('Default share must be between 0% and 100%')
-  if (!Number.isInteger(settings.backupReminderDays) || settings.backupReminderDays < 1 || settings.backupReminderDays > 30) {
-    throw new Error('Backup reminder must be 1 to 30 days')
-  }
-  if (!Number.isInteger(settings.lowStockThreshold) || settings.lowStockThreshold < 0 || settings.lowStockThreshold > 1000) {
-    throw new Error('Low-stock alert must be a whole number from 0 to 1000')
-  }
+  if (!VALID.shopName(settings.shopName)) throw new Error('Enter a shop name')
+  if (!VALID.defaultDiscountBps(settings.defaultDiscountBps)) throw new Error('Default discount must be between 0% and 100%')
+  if (!VALID.defaultStoreShareBps(settings.defaultStoreShareBps)) throw new Error('Default share must be between 0% and 100%')
+  if (!VALID.backupReminderDays(settings.backupReminderDays)) throw new Error('Backup reminder must be 1 to 30 days')
+  if (!VALID.lowStockThreshold(settings.lowStockThreshold)) throw new Error('Low-stock alert must be a whole number from 0 to 1000')
 }
 
 async function hashPin(pin: string, salt: string) {
@@ -78,14 +89,12 @@ export class SettingsService {
   async get(): Promise<AppSettings> {
     const record = (await this.repository.getAll('Settings') as SettingsRecord[]).find((item) => item.id === 'app')
     const stored = typeof record?.value === 'object' && record.value !== null ? record.value as Partial<AppSettings> : {}
-    // Take each stored value only if it has the expected type, so an odd restored record cannot break the app.
     const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS }
     for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]) {
-      const value = stored[key]
-      const fallback = DEFAULT_SETTINGS[key]
-      const nullable = key === 'pinHash' || key === 'pinSalt' || key === 'pinResetAt'
-      if (nullable ? value === null || typeof value === 'string' : typeof value === typeof fallback) merged[key] = value
+      if (VALID[key](stored[key])) merged[key] = stored[key]
     }
+    // A hash without its salt can never be checked; treat it as no PIN rather than lock Finance for good.
+    if (!merged.pinHash || !merged.pinSalt) { merged.pinHash = null; merged.pinSalt = null }
     return merged as unknown as AppSettings
   }
 

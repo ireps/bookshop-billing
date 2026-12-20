@@ -9,8 +9,8 @@ const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
 
 function cell(value: string | number): string {
   if (typeof value === 'number') return String(value)
-  // A cell starting with = + - @ runs as a formula in Excel and Sheets; numbers like -15.00 are left alone.
-  const text = /^[=+\-@]/.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value
+  // A cell starting with = + - @ (or a tab or carriage return) can run as a formula in Excel and Sheets; numbers like -15.00 are left alone.
+  const text = /^[=+\-@\t\r]/.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 

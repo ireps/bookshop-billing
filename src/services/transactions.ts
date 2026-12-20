@@ -471,6 +471,7 @@ export class SalesService {
       throw new Error('Return quantities must be whole numbers above zero')
     }
     if (new Set(input.items.map((item) => item.salesLineId)).size !== input.items.length) throw new Error('Each book can only be listed once per return')
+    if (input.refundMode !== 'cash' && input.refundMode !== 'online') throw new Error('Refund must be cash or online')
     return this.repository.transaction(async () => {
       const [bills, fairs, lines, returns, books] = await Promise.all([
         this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,

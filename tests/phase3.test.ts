@@ -361,3 +361,45 @@ describe('Offline update prompt', () => {
     expect(config).toContain("registerType: 'prompt'")
   })
 })
+
+describe('Review fixes', () => {
+  it('counts books sold today on Home net of returns', async () => {
+    const bill = await new SalesService(repository).saveSale({
+      fairId: shop.fairAId, billBookCode: 'A', billNumber: '80', businessDate: '2026-12-20', lines: [testBookLine(3)], paymentMode: 'cash',
+    })
+    const [line] = await linesOf(bill.id)
+    await new SalesService(repository).returnBooks({ billId: bill.id, businessDate: '2026-12-20', items: [{ salesLineId: line.id, quantity: 3 }], refundMode: 'cash', reason: 'Changed mind' })
+    const fairA = (await new ReportService(repository).homeSnapshot('2026-12-20')).find((item) => item.fair.id === shop.fairAId)!
+    expect(fairA.booksToday).toBe(0)
+  })
+
+  it('does not flag books that are no longer sold as low stock', async () => {
+    await new SettingsService(repository).save({ lowStockThreshold: 10 })
+    const rows = await new ReportService(repository).stockReport(shop.fairAId)
+    expect(rows.find((row) => row.bookSupplyId === shop.oldSupplyId)?.low).toBe(false)
+  })
+
+  it('treats a PIN hash without its salt as no PIN, so Finance cannot be locked for good', async () => {
+    await repository.put({ type: 'Settings', id: 'app', key: 'app', value: { ...DEFAULT_SETTINGS, pinHash: 'abc', pinSalt: null }, updatedAt: '' })
+    expect(await new SettingsService(repository).hasPin()).toBe(false)
+  })
+
+  it('falls back to defaults for out-of-range settings read from a restored backup', async () => {
+    await repository.put({ type: 'Settings', id: 'app', key: 'app', value: { ...DEFAULT_SETTINGS, shopName: ' ', lowStockThreshold: -3, backupReminderDays: 1.5, defaultStoreShareBps: 4000 }, updatedAt: '' })
+    expect(await new SettingsService(repository).get()).toMatchObject({
+      shopName: DEFAULT_SETTINGS.shopName, lowStockThreshold: DEFAULT_SETTINGS.lowStockThreshold, backupReminderDays: DEFAULT_SETTINGS.backupReminderDays, defaultStoreShareBps: 4000,
+    })
+  })
+
+  it('rejects an unknown refund mode', async () => {
+    const bill = await sellThree()
+    const [line] = await linesOf(bill.id)
+    await expect(new SalesService(repository).returnBooks({
+      billId: bill.id, businessDate: '2026-12-20', items: [{ salesLineId: line.id, quantity: 1 }], refundMode: 'card' as 'cash', reason: 'Torn',
+    })).rejects.toThrow('Refund must be cash or online')
+  })
+
+  it('defuses cells that start with a tab or carriage return', () => {
+    expect(toCsv([['\t=1+1', '\r=1']])).toBe("'\t=1+1,\"'\r=1\"")
+  })
+})

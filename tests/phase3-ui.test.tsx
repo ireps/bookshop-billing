@@ -202,3 +202,24 @@ describe('Update prompt', () => {
     expect(apply).toHaveBeenCalled()
   })
 })
+
+describe('Review fixes on screens', () => {
+  it('does not save an emptied setting as zero', async () => {
+    open('#/settings')
+    const lowStock = await screen.findByLabelText('Low-stock alert at (copies)') as HTMLInputElement
+    await waitFor(() => expect(lowStock.value).toBe('2'))
+    fireEvent.change(lowStock, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByText('Fill in every setting before saving')).toBeTruthy()
+    expect((await new SettingsService(repository).get()).lowStockThreshold).toBe(2)
+  })
+
+  it('labels sales-by-day amounts as billed, with refunds separate', async () => {
+    open('#/finance')
+    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sales by day' }))
+    const table = await screen.findByRole('table', { name: 'Sales by day' })
+    expect(within(table).getByRole('columnheader', { name: 'Billed' })).toBeTruthy()
+    expect(within(table).getByRole('columnheader', { name: 'Net after refunds' })).toBeTruthy()
+  })
+})

@@ -64,6 +64,7 @@ function App() {
         ))}
       </aside>
       <main className="content">
+        <UpdatePrompt />
         {destination === 'home' && <Home />}
         {destination === 'partners' && <Partners />}
         {destination === 'sales' && <Sales />}
@@ -72,12 +73,12 @@ function App() {
         {destination === 'finance' && <FinanceArea onLock={() => setDestination('home')} />}
         {destination === 'settings' && <SettingsScreen />}
       </main>
-      <UpdatePrompt />
     </div>
   )
 }
 
 const LOW_STOCK_SHOWN = 8
+const INITIAL_FORM_DEFAULTS = { discount: String(DEFAULT_SETTINGS.defaultDiscountBps / 100), share: String(DEFAULT_SETTINGS.defaultStoreShareBps) }
 
 function Home() {
   const { setDestination, openInventory, storageProtection, lastBackupAt, shopName } = useAppStore()
@@ -143,13 +144,13 @@ function Partners() {
   const [fairBillBooks, setFairBillBooks] = useState('A')
   const [fairStart, setFairStart] = useState(todayLocal())
   const [fairEnd, setFairEnd] = useState(todayLocal())
-  const [fairDiscount, setFairDiscount] = useState('10')
+  const [fairDiscount, setFairDiscount] = useState(INITIAL_FORM_DEFAULTS.discount)
   const [editingFairId, setEditingFairId] = useState('')
   const [fairDraft, setFairDraft] = useState<{ name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscount: string; billBooks: string }>()
   const [fairCorrectionReason, setFairCorrectionReason] = useState('')
   const [name, setName] = useState('')
   const [partnerType, setPartnerType] = useState<'creator' | 'publisher' | 'mixed'>('creator')
-  const [share, setShare] = useState('5000')
+  const [share, setShare] = useState(INITIAL_FORM_DEFAULTS.share)
   const [partnerContact, setPartnerContact] = useState('')
   const [partnerNotes, setPartnerNotes] = useState('')
   const [editingPartnerId, setEditingPartnerId] = useState('')
@@ -201,13 +202,14 @@ function Partners() {
 
   useEffect(() => { void refresh() }, [])
   // New fairs and partners start from the shop's defaults in Settings.
-  const [defaults, setDefaults] = useState({ discount: String(DEFAULT_SETTINGS.defaultDiscountBps / 100), share: String(DEFAULT_SETTINGS.defaultStoreShareBps) })
+  const [defaults, setDefaults] = useState(INITIAL_FORM_DEFAULTS)
   useEffect(() => {
     void new SettingsService(new LocalRepository()).get().then((settings) => {
       const next = { discount: String(settings.defaultDiscountBps / 100), share: String(settings.defaultStoreShareBps) }
       setDefaults(next)
-      setFairDiscount(next.discount)
-      setShare(next.share)
+      // Only replace a field the user has not touched yet (it still holds the built-in starting value).
+      setFairDiscount((current) => current === INITIAL_FORM_DEFAULTS.discount ? next.discount : current)
+      setShare((current) => current === INITIAL_FORM_DEFAULTS.share ? next.share : current)
     })
   }, [])
 
