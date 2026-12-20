@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 320 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 330 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -159,3 +159,10 @@ Status: complete by explicit owner authorization.
 - No other bill can be saved or parked under a parked number. **Discard** (⋯ menu) needs a reason; the number is not reused, so the bill book shows a gap. Parking needs an open fair; erasing a fair erases its parked bills.
 - Home shows "N parked bills" and opens Sales.
 - While a parked bill is open, its fair, bill book and number are locked, and Edit last bill is off. A parked bill whose fair is closed or whose bill book is gone can't be resumed (discard it instead). A kept unsaved bill pointing to a parked bill that no longer exists comes back as a normal new bill. Saving a parked bill is recorded in the history.
+
+## Till fixes (iPad)
+
+- **Taps off-target after typing:** iPad Safari can leave the page shifted after the keyboard closes, so taps land above or below what is drawn (and the screen seems frozen). On touch devices the app now sets the scroll position again once focus leaves every text box and when the visible area changes size.
+- **Error screen:** a screen that fails now shows what happened with Reload app and Go to Home, instead of a blank page. A screen file missing after an update reloads the app once by itself.
+- **Bill details in view:** the fair, bill book, number and date sit on the bill instead of under "Change…", and a past date shows a Backdated badge.
+- **Combo price on the bill:** each pack in the bill has a price box. The changed price is split between the pack's books by their pack shares; the saved pack keeps its price; more than the books' MRP is refused.

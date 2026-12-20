@@ -11,6 +11,8 @@ const Bills = lazy(() => import('./features/Bills'))
 const SettingsScreen = lazy(() => import('./features/Settings'))
 const Partners = lazy(() => import('./features/partners/Partners'))
 import UpdatePrompt from './components/UpdatePrompt'
+import ErrorBoundary from './components/ErrorBoundary'
+import { installTouchViewportFix } from './lib/touchViewport'
 import { SettingsService } from './services/settings'
 import type { Destination } from './domain/routes'
 import { House, Package, ReceiptText, Settings, ShoppingCart, Users, Wallet, type LucideIcon } from 'lucide-react'
@@ -43,6 +45,13 @@ function App() {
     return () => window.removeEventListener('hashchange', follow)
   }, [applyHash])
 
+  useEffect(() => installTouchViewportFix(), [])
+  // A reload after an update is allowed once; after the app has run fine for a while, allow it again for a later update.
+  useEffect(() => {
+    const timer = setTimeout(() => sessionStorage.removeItem('onlycartoons.reloadedForUpdate'), 15_000)
+    return () => clearTimeout(timer)
+  }, [])
+
   useEffect(() => {
     loadLastBackup()
     let cancelled = false
@@ -70,6 +79,8 @@ function App() {
       </aside>
       <main data-section={destination} className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 md:px-8 md:pt-8 side:pb-12">
         <UpdatePrompt />
+        {/* Keyed by screen, so opening another screen clears an error. */}
+        <ErrorBoundary key={destination} onHome={() => setDestination('home')}>
         <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading…</p>}>
         {destination === 'home' && <Home />}
         {destination === 'partners' && <Partners />}
@@ -79,6 +90,7 @@ function App() {
         {destination === 'finance' && <FinanceArea onLock={() => setDestination('home')} />}
         {destination === 'settings' && <SettingsScreen />}
         </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   )
