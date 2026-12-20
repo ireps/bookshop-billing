@@ -113,3 +113,25 @@ describe('Merging price lines', () => {
     await expect(books().mergeSupplies(shop.supplyId, shop.publisherSupplyId)).rejects.toThrow('same book and supplier')
   })
 })
+
+describe('Prices: review fixes', () => {
+  it('makes an inactive line active again when a new price is added to it', async () => {
+    const line = await supply(shop.oldSupplyId)
+    await repository.put({ ...line, active: false }, line.id)
+    const oldBook = line.bookId
+    await books().createSupply({ bookId: oldBook, settlementPartnerId: shop.creatorId, mrpPaise: 12000, effectiveDate: '2027-01-01', active: true })
+    expect((await supply(shop.oldSupplyId)).active).toBe(true)
+  })
+
+  it('keeps the merged line\'s low-stock level and erases its edit history', async () => {
+    const duplicate: Supply = {
+      type: 'BookSupply', id: 'dup2', bookId: shop.bookId, settlementPartnerId: shop.creatorId, mrpPaise: 24000, salePricePaise: 21600,
+      priceHistory: [{ effectiveDate: '2026-12-01', mrpPaise: 24000, salePricePaise: 21600 }], effectiveDate: '2026-12-01', active: true, lowStockThreshold: 7, updatedAt: '',
+    }
+    await repository.put(duplicate, duplicate.id)
+    await repository.put({ type: 'AuditLog', id: 'audit-dup2', entityType: 'BookSupply', entityId: 'dup2', operation: 'update', beforeSnapshot: null, afterSnapshot: null, reason: 'x', createdAt: '' }, 'audit-dup2')
+    await books().mergeSupplies(shop.supplyId, 'dup2')
+    expect((await supply(shop.supplyId)).lowStockThreshold).toBe(7)
+    expect((await repository.getAll('AuditLog')).some((item) => item.id === 'audit-dup2')).toBe(false)
+  })
+})

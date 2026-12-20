@@ -64,9 +64,11 @@ describe('Erasing transactions', () => {
       fairId: shop.fairAId, partnerId: shop.creatorId, direction: 'paid-to-partner', amountPaise: 500, paymentMode: 'cash', reference: '', businessDate: '2026-12-20',
     })
     const closing = await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-20', openingFloatPaise: 0, reason: '' }, 0)
+    // The cash check counts the cash expense and settlement, so it goes first.
+    expect((await deletion().plan('Expense', expense.id)).blocked).toContain('daily cash check')
+    await deletion().erase('DailyClosing', closing.id)
     await deletion().erase('Expense', expense.id)
     await deletion().erase('PartnerSettlement', settlement.id)
-    await deletion().erase('DailyClosing', closing.id)
     expect(await all('Expense')).toHaveLength(0)
     expect(await all('PartnerSettlement')).toHaveLength(0)
     expect(await all('DailyClosing')).toHaveLength(0)
@@ -142,5 +144,38 @@ describe('Erasing master data', () => {
     expect((await all('BookSupply')).find((item) => item.id === shop.supplyId)!.active).toBe(false)
     expect((await deletion().plan('Fair', shop.fairAId)).blocked).toBeTruthy()
     expect((await deletion().plan('Fair', shop.fairAId)).canDeactivate).toBe(false)
+  })
+})
+
+describe('Erasing: review fixes', () => {
+  it('refuses to erase a bill already counted in that day\'s cash check', async () => {
+    const bill = await billA11()
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: bill.businessDate, openingFloatPaise: 0, reason: '' }, bill.netSalePaise)
+    const plan = await deletion().plan('SalesBill', bill.id)
+    expect(plan.blocked).toContain('daily cash check for Fair A on 2026-12-19')
+  })
+
+  it('refuses to erase a bill whose return is at a closed fair', async () => {
+    const bill = await billA11()
+    const line = (await all('SalesLine')).find((item) => item.billId === bill.id)!
+    const returned = await new SalesService(repository).returnBooks({ billId: bill.id, businessDate: '2026-12-20', items: [{ salesLineId: line.id, quantity: 1 }], refundMode: 'cash', reason: 'Damaged' })
+    // Returns go back to the bill's fair today; an older return could sit at another fair.
+    const movement = (await all('InventoryMovement')).find((item) => item.sourceId === returned.id)!
+    await repository.put({ ...movement, fairId: shop.fairBId }, movement.id)
+    const fairB = (await all('Fair')).find((item) => item.id === shop.fairBId)!
+    await new FairService(repository).update({ ...fairB, status: 'closed' }, 'Closed')
+    expect((await deletion().plan('SalesBill', bill.id)).blocked).toContain('Fair B is closed')
+  })
+
+  it('erases an older fair close whose stock moves point at the fair instead of the close', async () => {
+    const stock = await new InventoryService(repository).availableStock(shop.fairAId)
+    const close = await new FairCloseService(repository).closeFair(shop.fairAId, null, '2026-12-21', 'Fair ended',
+      Object.entries(stock).filter(([, quantity]) => quantity > 0).map(([bookSupplyId, quantity]) => ({ bookSupplyId, returned: quantity, carried: 0, damaged: 0, missing: 0 })))
+    for (const movement of (await all('InventoryMovement')).filter((item) => item.sourceId === close.id)) {
+      await repository.put({ ...movement, sourceId: shop.fairAId }, movement.id)
+    }
+    await deletion().erase('FairClosing', close.id)
+    expect((await all('InventoryMovement')).some((item) => item.sourceType === 'FairClose')).toBe(false)
+    expect(await stockA()).toBe(4)
   })
 })
