@@ -3,6 +3,8 @@ import { LocalRepository } from '../db/localRepository'
 import { FinancialService, ExpenseService, SettlementService, ReconciliationService, FairCloseService, ReportingService } from '../services/finance'
 import { BackupService } from '../services/backup'
 import type { EntityEnvelope } from '../types/domain'
+import AlphabetFilter from '../components/AlphabetFilter'
+import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 
 export default function Finance(_props: { onLock: () => void }) {
   const repository = new LocalRepository()
@@ -10,6 +12,7 @@ export default function Finance(_props: { onLock: () => void }) {
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
+  const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
   const [bills, setBills] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>([])
   const [expenses, setExpenses] = useState<Extract<EntityEnvelope, { type: 'Expense' }>[]>([])
   const [balances, setBalances] = useState<Record<string, number>>({})
@@ -40,6 +43,7 @@ export default function Finance(_props: { onLock: () => void }) {
   const [nextFairId, setNextFairId] = useState('')
   const [fairCloseReason, setFairCloseReason] = useState('')
   const [closeCounts, setCloseCounts] = useState<Record<string, { returned: number; carried: number; damaged: number; missing: number }>>({})
+  const [recordLetter, setRecordLetter] = useState('')
 
   async function refresh() {
     if (!repository) return
@@ -47,6 +51,7 @@ export default function Finance(_props: { onLock: () => void }) {
     const nextFairs = all.filter((item): item is Extract<EntityEnvelope, { type: 'Fair' }> => item.type === 'Fair')
     setFairs(nextFairs)
     setPartners(all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner'))
+    setBooks(all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book'))
     setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill'))
     setExpenses(all.filter((item): item is Extract<EntityEnvelope, { type: 'Expense' }> => item.type === 'Expense'))
     setSupplies(all.filter((item): item is Extract<EntityEnvelope, { type: 'BookSupply' }> => item.type === 'BookSupply'))
@@ -156,7 +161,7 @@ export default function Finance(_props: { onLock: () => void }) {
 
   return <>
     <header className="page-header"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div></header>
-    <label className="fair-select">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+    <label className="fair-select">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
     <div className="segmented finance-tabs">
       {([['summary','Money'],['partners','Partner balances'],['expenses','Expenses'],['settlements','Settlements'],['reports','Reports'],['close','Fair close'],['backup','Backup']] as const).map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
     </div>
@@ -168,27 +173,27 @@ export default function Finance(_props: { onLock: () => void }) {
       <button><strong>{money(summary.overheadPaise)}</strong><span>Business expenses</span></button>
       <button><strong>{money(summary.operatingResultPaise)}</strong><span>Operating result</span></button>
     </section>}
-    {tab === 'partners' && <section className="list-panel"><h2>Partner balances</h2>{partners.map((partner) => {
+    {tab === 'partners' && <section className="list-panel"><h2>Partner balances</h2><AlphabetFilter label="Partner first letter" value={recordLetter} onChange={setRecordLetter} />{sortByName(partners, (partner) => partner.name).filter((partner) => matchesAlphabetFilter(partner.name, recordLetter)).map((partner) => {
       const balance = balances[partner.id] ?? 0
       return <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{balance >= 0 ? `We owe ${money(balance)}` : `${partner.name} owes ${money(-balance)}`}</span></div>
-    })}{partners.length === 0 && <p>No partners.</p>}</section>}
+    })}{partners.length === 0 && <p>No partners.</p>}{partners.length > 0 && !partners.some((partner) => matchesAlphabetFilter(partner.name, recordLetter)) && <p>No partners match this letter.</p>}</section>}
     {tab === 'expenses' && <>
       <section className="panel form-grid"><h2>Add expense</h2>
         <label>Date<input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} /></label>
-        <label>Category<select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}><option value="stall">Stall rent</option><option value="electricity">Electricity</option><option value="transport">Transport</option><option value="food">Food</option><option value="printing">Printing</option><option value="packaging">Packaging</option><option value="miscellaneous">Miscellaneous</option></select></label>
+        <label>Category<select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}><option value="electricity">Electricity</option><option value="food">Food</option><option value="miscellaneous">Miscellaneous</option><option value="packaging">Packaging</option><option value="printing">Printing</option><option value="stall">Stall rent</option><option value="transport">Transport</option></select></label>
         <label>Amount in rupees<input type="number" min="0" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} /></label>
         <label>Payment method<select value={expenseMode} onChange={(event) => setExpenseMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
         <label>Charge type<select value={expenseCharge} onChange={(event) => setExpenseCharge(event.target.value as 'overhead' | 'partner')}><option value="overhead">Stall overhead</option><option value="partner">Partner-specific</option></select></label>
-        {expenseCharge === 'partner' && <label>Partner<select value={expensePartner} onChange={(event) => setExpensePartner(event.target.value)}><option value="">Select partner</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>}
+        {expenseCharge === 'partner' && <label>Partner<select value={expensePartner} onChange={(event) => setExpensePartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>}
         {expenseCharge === 'partner' && <label>Reason required<input value={expenseReason} onChange={(event) => setExpenseReason(event.target.value)} /></label>}
         <label>Notes<input value={expenseNotes} onChange={(event) => setExpenseNotes(event.target.value)} /></label>
         <button className="primary" onClick={saveExpense}>Save expense</button>
       </section>
-      <section className="list-panel"><h2>Expense ledger</h2>{expenses.map((expense) => <div className="list-row" key={expense.id}><strong>{expense.category}</strong><span>{money(expense.amountPaise)}</span></div>)}</section>
+      <section className="list-panel"><h2>Expense ledger</h2><AlphabetFilter label="Category first letter" value={recordLetter} onChange={setRecordLetter} />{sortByName(expenses, (expense) => expense.category).filter((expense) => matchesAlphabetFilter(expense.category, recordLetter)).map((expense) => <div className="list-row" key={expense.id}><strong>{expense.category}</strong><span>{money(expense.amountPaise)}</span></div>)}{expenses.length === 0 && <p>No expenses.</p>}{expenses.length > 0 && !expenses.some((expense) => matchesAlphabetFilter(expense.category, recordLetter)) && <p>No expenses match this letter.</p>}</section>
     </>}
     {tab === 'settlements' && <>
       <section className="panel form-grid"><h2>Record settlement</h2>
-        <label>Partner<select value={settlementPartner} onChange={(event) => setSettlementPartner(event.target.value)}><option value="">Select partner</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Partner<select value={settlementPartner} onChange={(event) => setSettlementPartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>Direction<select value={settlementDirection} onChange={(event) => setSettlementDirection(event.target.value as typeof settlementDirection)}><option value="paid-to-partner">Paid to partner</option><option value="received-from-partner">Received from partner</option></select></label>
         <label>Amount in rupees<input type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} /></label>
         <label>Payment method<select value={settlementMode} onChange={(event) => setSettlementMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
@@ -200,18 +205,19 @@ export default function Finance(_props: { onLock: () => void }) {
     {tab === 'reports' && <section className="action-grid"><button onClick={exportPlainReport}><strong>Sales report</strong><span>Export plain CSV after confirmation</span></button><button><strong>Stock remaining</strong><span>Inventory summary in Finance</span></button><button><strong>Fair closing</strong><span>Use fair-close workflow</span></button></section>}
     {tab === 'close' && <section className="panel form-grid"><h2>Fair closing</h2>
       <label>Closing date<input type="date" value={closeDate} onChange={(event) => setCloseDate(event.target.value)} /></label>
-      <label>Carry forward to<select value={nextFairId} onChange={(event) => setNextFairId(event.target.value)}><option value="">No next fair yet</option>{fairs.filter((fair) => fair.id !== fairId).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+      <label>Carry forward to<select value={nextFairId} onChange={(event) => setNextFairId(event.target.value)}><option value="">No next fair yet</option>{sortByName(fairs.filter((fair) => fair.id !== fairId), (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
       <label>Closing reason<input value={fairCloseReason} onChange={(event) => setFairCloseReason(event.target.value)} /></label>
-      <div className="full-row list-panel"><h3>Physical inventory classification</h3>{supplies.map((supply) => {
+      <div className="full-row list-panel"><h3>Physical inventory classification</h3><AlphabetFilter label="Book first letter" value={recordLetter} onChange={setRecordLetter} />{sortByName(supplies, (supply) => books.find((book) => book.id === supply.bookId)?.title ?? supply.id).filter((supply) => matchesAlphabetFilter(books.find((book) => book.id === supply.bookId)?.title ?? supply.id, recordLetter)).map((supply) => {
         const count = closeCounts[supply.id] ?? { returned: 0, carried: stockRemaining[supply.id] ?? 0, damaged: 0, missing: 0 }
         const update = (field: 'returned' | 'carried' | 'damaged' | 'missing', value: number) => setCloseCounts((current) => ({ ...current, [supply.id]: { ...(current[supply.id] ?? count), [field]: Math.max(0, value) } }))
-        return <div className="close-row" key={supply.id}><strong>Supply {supply.id.slice(0, 8)} · calculated {stockRemaining[supply.id] ?? 0}</strong>
+        const bookTitle = books.find((book) => book.id === supply.bookId)?.title ?? `Supply ${supply.id.slice(0, 8)}`
+        return <div className="close-row" key={supply.id}><strong>{bookTitle} · calculated {stockRemaining[supply.id] ?? 0}</strong>
           <label>Returned<input type="number" min="0" value={count.returned} onChange={(event) => update('returned', Number(event.target.value) || 0)} /></label>
           <label>Carry forward<input type="number" min="0" value={count.carried} onChange={(event) => update('carried', Number(event.target.value) || 0)} /></label>
           <label>Damaged<input type="number" min="0" value={count.damaged} onChange={(event) => update('damaged', Number(event.target.value) || 0)} /></label>
           <label>Missing<input type="number" min="0" value={count.missing} onChange={(event) => update('missing', Number(event.target.value) || 0)} /></label>
         </div>
-      })}{supplies.length === 0 && <p>No book supplies.</p>}</div>
+      })}{supplies.length === 0 && <p>No book supplies.</p>}{supplies.length > 0 && !supplies.some((supply) => matchesAlphabetFilter(books.find((book) => book.id === supply.bookId)?.title ?? supply.id, recordLetter)) && <p>No supplies match this letter.</p>}</div>
       <button className="primary" onClick={closeFair}>Post fair close</button>
     </section>}
     {tab === 'backup' && <section className="panel form-grid"><h2>Plain local backup</h2><p className="full-row">This backup is not encrypted and contains sensitive business data. Store it securely outside this iPad.</p>{backupPreview && <p className="full-row">{backupPreview}</p>}<button className="primary" onClick={exportBackup}>Create plain backup</button><label className="full-row">Restore backup<input type="file" accept=".ocbackup,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreBackup(file) }} /></label></section>}

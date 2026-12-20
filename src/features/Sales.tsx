@@ -4,6 +4,8 @@ import { FairService } from '../services/masterData'
 import { InventoryService, SalesService } from '../services/transactions'
 import { supplyPriceAtDate } from '../domain/pricing'
 import type { EntityEnvelope } from '../types/domain'
+import AlphabetFilter from '../components/AlphabetFilter'
+import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 
 interface DraftLine {
   supply: Extract<EntityEnvelope, { type: 'BookSupply' }>
@@ -40,6 +42,10 @@ export default function Sales() {
   const [newBillBookCode, setNewBillBookCode] = useState('')
   const [editingBillId, setEditingBillId] = useState<string>()
   const [originalLineQuantities, setOriginalLineQuantities] = useState<Record<string, number>>({})
+  const [creatorLetter, setCreatorLetter] = useState('')
+  const [catalogLetter, setCatalogLetter] = useState('')
+  const [billLetter, setBillLetter] = useState('')
+  const [cartLetter, setCartLetter] = useState('')
 
   async function refresh() {
     const all = await repository.getAll()
@@ -58,6 +64,7 @@ export default function Sales() {
 
   const activeFair = fairs.find((fair) => fair.id === fairId)
   const billBooks = activeFair?.billBooks?.length ? activeFair.billBooks : ['A']
+  const fairOptions = sortByName(fairs, (fair) => fair.name)
   useEffect(() => {
     if (billBooks.length && !billBooks.includes(billBook)) setBillBook(billBooks[0])
   }, [billBooks.join('|'), billBook])
@@ -66,7 +73,7 @@ export default function Sales() {
     new SalesService(repository).nextBillNumber(fairId, billBook).then((nextNumber) => setBillNumber(String(nextNumber)))
   }, [fairId, billBook, editingBillId])
 
-  const gross = lines.reduce((sum, line) => sum + line.quantity * line.supply.mrpPaise, 0)
+  const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
   const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
   const net = combo !== '' ? Math.round(Number(combo) * 100) : regularTotal
   const cartQuantity = (supplyId: string) => lines.find((line) => line.supply.id === supplyId)?.quantity ?? 0
@@ -96,7 +103,7 @@ export default function Sales() {
 
   function startNewBill() {
     setLines([]); setCombo(''); setCash(''); setOnline(''); setOnlineReference('')
-    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setError(''); setView('catalog')
+    setCheckout(false); setEditingBillId(undefined); setOriginalLineQuantities({}); setCartLetter(''); setError(''); setView('catalog')
   }
 
   async function createBillBook() {
@@ -197,8 +204,8 @@ export default function Sales() {
 
     {view === 'catalog' && <>
       <section className="panel sale-header">
-        <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-        <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{billBooks.map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
+        <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairOptions.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+        <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{sortByName(billBooks, (book) => book).map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
         <label>Bill number<input inputMode="numeric" value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
         <label>Sale date<input type="date" value={date} onChange={(event) => {
           const nextDate = event.target.value
@@ -211,9 +218,12 @@ export default function Sales() {
       </section>
 
       <h2 className="section-title">Choose books</h2>
+      <AlphabetFilter label="Creator first letter" value={creatorLetter} onChange={setCreatorLetter} />
+      <AlphabetFilter label="Book first letter" value={catalogLetter} onChange={setCatalogLetter} />
       <section className="creator-grid">
-        {creators.map((creator) => {
-          const creatorBookList = creatorBooks(creator.id)
+        {sortByName(creators, (creator) => creator.name).filter((creator) => matchesAlphabetFilter(creator.name, creatorLetter)).map((creator) => {
+          const creatorBookList = sortByName(creatorBooks(creator.id), (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, catalogLetter))
+          if (!creatorBookList.length) return null
           const open = expandedCreator === creator.id
           const creatorSupplyIds = supplies.filter((supply) => creatorBookList.some((book) => book.id === supply.bookId))
           return <article className="creator-card" key={creator.id}>
@@ -223,7 +233,7 @@ export default function Sales() {
             </button>
             {open && <div className="creator-card-body">
               <div className="book-tile-grid">
-                {creatorBookList.flatMap((book) => supplies.filter((supply) => supply.bookId === book.id).map((supply) => {
+                {creatorBookList.flatMap((book) => sortByName(supplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => {
                   const quantity = cartQuantity(supply.id)
                   const available = stock[supply.id] ?? 0
                   const partner = partners.find((item) => item.id === supply.settlementPartnerId)
@@ -242,23 +252,27 @@ export default function Sales() {
           </article>
         })}
         {creators.length === 0 && <p>Add creators and book supplies in Partners before recording sales.</p>}
+        {creators.length > 0 && !creators.some((creator) => matchesAlphabetFilter(creator.name, creatorLetter) && creatorBooks(creator.id).some((book) => matchesAlphabetFilter(book.title, catalogLetter))) && <p>No books match these letters.</p>}
       </section>
       {lines.length > 0 && <button className="cart-dock" onClick={() => { setView('cart'); setCheckout(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
         <span><strong>Cart</strong><small>{receiptCount} {receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong>{money(net)} · View cart →</strong>
       </button>}
       <section className="list-panel">
         <h2>Recent bills</h2>
-        {bills.slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
+        <AlphabetFilter label="Bill book first letter" value={billLetter} onChange={setBillLetter} />
+        {bills.filter((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)).slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
           <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small></div>
           {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => void editBill(bill)}>Edit</button><button className="secondary" onClick={() => voidBill(bill.id)}>Void</button></div>}
         </div>)}
         {bills.length === 0 && <p>No bills recorded yet.</p>}
+        {bills.length > 0 && !bills.some((bill) => matchesAlphabetFilter(bill.billBookCode, billLetter)) && <p>No bills match this letter.</p>}
       </section>
     </>}
 
     {view === 'cart' && <section className="panel cart-screen">
       <div className="cart-heading"><div><h2>Selected books</h2><small>Bill {billBook} · {billNumber} · {date}</small></div><strong>{receiptCount} {receiptCount === 1 ? 'book' : 'books'}</strong></div>
-      {lines.length === 0 ? <div className="empty-cart"><p>Your cart is empty.</p><button className="secondary" onClick={() => setView('catalog')}>Back to books</button></div> : lines.map((line) => {
+      {lines.length > 0 && <AlphabetFilter label="Book first letter" value={cartLetter} onChange={setCartLetter} />}
+      {lines.length === 0 ? <div className="empty-cart"><p>Your cart is empty.</p><button className="secondary" onClick={() => setView('catalog')}>Back to books</button></div> : sortByName(lines.filter((line) => matchesAlphabetFilter(books.find((book) => book.id === line.supply.bookId)?.title ?? '', cartLetter)), (line) => books.find((book) => book.id === line.supply.bookId)?.title ?? '').map((line) => {
         const book = books.find((item) => item.id === line.supply.bookId)
         return <div className="cart-row" key={line.supply.id}>
           <div><strong>{book?.title ?? 'Book'}</strong><small>{money(line.saleUnitPaise)} each · {money(line.quantity * line.saleUnitPaise)}</small></div>
@@ -266,6 +280,7 @@ export default function Sales() {
           <button className="remove-link" onClick={() => setLines((current) => current.filter((item) => item.supply.id !== line.supply.id))}>Remove</button>
         </div>
       })}
+      {lines.length > 0 && !lines.some((line) => matchesAlphabetFilter(books.find((book) => book.id === line.supply.bookId)?.title ?? '', cartLetter)) && <p>No selected books match this letter.</p>}
       {lines.length > 0 && <>
         <div className="totals"><span>Total MRP</span><strong>{money(gross)}</strong><span>Customer pays</span><strong>{money(net)}</strong></div>
         <label>Custom price for this whole bill (optional)<input type="number" min="0" max={gross / 100} step="0.01" value={combo} onChange={(event) => setCombo(event.target.value)} placeholder="Default sale prices apply" /></label>

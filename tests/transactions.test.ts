@@ -46,6 +46,18 @@ describe('sales and inventory services', () => {
     expect(supplies.find((supply) => supply.id === supplyId)?.salePricePaise).toBe(19800)
   })
 
+  it('creates supplies with a backdated effective date and initial price history', async () => {
+    const supply = await new BookService(repository).createSupply({
+      bookId, settlementPartnerId: creatorId, mrpPaise: 24000, salePricePaise: 21600,
+      storeShareBps: 5000, effectiveDate: '2026-12-10', active: true,
+    })
+
+    expect(supply.effectiveDate).toBe('2026-12-10')
+    expect(supply.priceHistory).toEqual([
+      { effectiveDate: '2026-12-10', mrpPaise: 24000, salePricePaise: 21600 },
+    ])
+  })
+
   it('updates partner details without changing its identity', async () => {
     const partners = await new PartnerService(repository).list()
     const creator = partners.find((partner) => partner.id === creatorId)!

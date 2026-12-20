@@ -8,6 +8,8 @@ import type { EntityEnvelope } from './types/domain'
 import Inventory from './features/Inventory'
 import Sales from './features/Sales'
 import FinanceArea from './features/Finance'
+import AlphabetFilter from './components/AlphabetFilter'
+import { matchesAlphabetFilter, sortByName } from './domain/alphabetFilter'
 
 type Screen = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
 
@@ -78,6 +80,7 @@ function Partners() {
   const [supplyMrp, setSupplyMrp] = useState('')
   const [supplySalePrice, setSupplySalePrice] = useState('')
   const [supplyShare, setSupplyShare] = useState('5000')
+  const [supplyEffectiveDate, setSupplyEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [editingSupplyId, setEditingSupplyId] = useState('')
   const [supplyDraft, setSupplyDraft] = useState<{
     bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
@@ -87,6 +90,7 @@ function Partners() {
   const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [alphabetLetter, setAlphabetLetter] = useState('')
   const setDestination = useAppStore((state) => state.setDestination)
 
   async function refresh() {
@@ -181,9 +185,9 @@ function Partners() {
       mrpPaise,
       salePricePaise: supplySalePrice === '' ? Math.floor(mrpPaise * 0.9) : Math.round(Number(supplySalePrice) * 100),
       storeShareBps: Number(supplyShare),
-      effectiveDate: new Date().toISOString().slice(0, 10), active: true,
+      effectiveDate: supplyEffectiveDate, active: true,
     })
-    setSupplyMrp(''); setSupplySalePrice(''); setMessage('Book supply saved.')
+    setSupplyMrp(''); setSupplySalePrice(''); setSupplyEffectiveDate(new Date().toISOString().slice(0, 10)); setMessage('Book supply saved.')
     await refresh()
   }
 
@@ -233,6 +237,7 @@ function Partners() {
       <button className={tab === 'books' ? 'active' : ''} onClick={() => setTab('books')}>Books</button>
       <button className={tab === 'supplies' ? 'active' : ''} onClick={() => setTab('supplies')}>Supplies</button>
     </div>
+    <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
     {message && <p className="success">{message}</p>}
     {error && <p className="error">{error}</p>}
     {tab === 'fair' && <>
@@ -244,22 +249,22 @@ function Partners() {
         <label>End date<input type="date" value={fairEnd} onChange={(event) => setFairEnd(event.target.value)} /></label>
         <button className="primary" onClick={addFair}>Save fair</button>
       </section>
-      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : fairs.map((fair) => <div className="fair-row" key={fair.id}>
+      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : sortByName(fairs, (fair) => fair.name).filter((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)).map((fair) => <div className="fair-row" key={fair.id}>
         <div><strong>{fair.name}</strong><small>{fair.startDate} – {fair.endDate}</small></div>
         <label>Bill books<input value={fairSeriesDraft[fair.id] ?? fair.billBooks.join(', ')} onChange={(event) => setFairSeriesDraft((current) => ({ ...current, [fair.id]: event.target.value }))} /></label>
         <button className="secondary" onClick={() => void saveFairSeries(fair)}>Save series</button>
-      </div>)}</section>
+      </div>)}{fairs.length > 0 && !fairs.some((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)) && <p>No fairs match this letter.</p>}</section>
     </>}
     {tab === 'creators' && <section className="creator-grid">
-      {partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed').map((creator) => {
-        const creatorBooks = books.filter((book) => book.creatorPartnerId === creator.id)
+      {sortByName(partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'), (creator) => creator.name).filter((creator) => matchesAlphabetFilter(creator.name, alphabetLetter)).map((creator) => {
+        const creatorBooks = sortByName(books.filter((book) => book.creatorPartnerId === creator.id), (book) => book.title)
         const creatorSupplies = supplies.filter((supply) => creatorBooks.some((book) => book.id === supply.bookId))
         return <article className="creator-card" key={creator.id}>
           <div className="creator-card-header static"><span><strong>{creator.name}</strong><small>{creatorBooks.length} books · {creatorSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} available</small></span></div>
           <div className="creator-card-body">
             {creatorBooks.map((book) => <div className="creator-book" key={book.id}>
               <strong>{book.title}</strong>
-              {creatorSupplies.filter((supply) => supply.bookId === book.id).map((supply) => <div className="supply-meta" key={supply.id}>
+              {sortByName(creatorSupplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => <div className="supply-meta" key={supply.id}>
                 <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
                 <span>Sale ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).salePricePaise / 100).toFixed(2)}</span>
                 <button className="secondary" onClick={() => { editSupply(supply); setTab('supplies') }}>Edit supply</button>
@@ -270,6 +275,7 @@ function Partners() {
           </div>
         </article>
       })}
+      {partners.some((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed') && !partners.some((partner) => (partner.partnerType === 'creator' || partner.partnerType === 'mixed') && matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No creators match this letter.</p>}
     </section>}
     {tab === 'partners' && <>
       <section className="panel form-grid"><h2>{editingPartnerId ? 'Edit partner' : 'Add partner'}</h2>
@@ -281,35 +287,44 @@ function Partners() {
         <button className="primary" onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
         {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000') }}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : partners.map((partner) => <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{partner.partnerType}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}</section>
+      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)).map((partner) => <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{partner.partnerType}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No partners match this letter.</p>}</section>
     </>}
     {tab === 'books' && <>
       <section className="panel form-grid"><h2>Add book</h2>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label>Creator<select value={creatorId} onChange={(event) => setCreatorId(event.target.value)}><option value="">Select creator</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Creator<select value={creatorId} onChange={(event) => setCreatorId(event.target.value)}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>ISBN<input value={isbn} onChange={(event) => setIsbn(event.target.value)} /></label>
         <button className="primary" onClick={addBook} disabled={!creatorId}>Save book</button>
       </section>
-      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : books.map((book) => <div className="list-row" key={book.id}><strong>{book.title}</strong><span>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</span></div>)}</section>
+      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, alphabetLetter)).map((book) => <div className="list-row" key={book.id}><strong>{book.title}</strong><span>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</span></div>)}{books.length > 0 && !books.some((book) => matchesAlphabetFilter(book.title, alphabetLetter)) && <p>No books match this letter.</p>}</section>
     </>}
     {tab === 'supplies' && <>
       <section className="panel form-grid"><h2>Add stock supply</h2>
-        <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{books.map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
-        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => setSupplyPartnerId(event.target.value)}><option value="">Select partner</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
+        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => setSupplyPartnerId(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>MRP in rupees per copy<input type="number" min="0" step="0.01" value={supplyMrp} onChange={(event) => setSupplyMrp(event.target.value)} /></label>
         <label>Sale price in rupees<input type="number" min="0" step="0.01" value={supplySalePrice} onChange={(event) => setSupplySalePrice(event.target.value)} placeholder={supplyMrp ? `Default ₹${(Number(supplyMrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(supplyShare) / 100} onChange={(event) => setSupplyShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
-        <button className="primary" onClick={addSupply} disabled={!supplyBookId || !supplyPartnerId || !supplyMrp}>Save supply</button>
+        <label>Supply and prices effective from<input type="date" required value={supplyEffectiveDate} onChange={(event) => setSupplyEffectiveDate(event.target.value)} /></label>
+        <button className="primary" onClick={addSupply} disabled={!supplyBookId || !supplyPartnerId || !supplyMrp || !supplyEffectiveDate}>Save supply</button>
       </section>
-      <section className="list-panel"><h2>Supplies</h2>{supplies.length === 0 ? <p>No supplies added.</p> : supplies.map((supply) => {
+      <section className="list-panel"><h2>Supplies</h2>{supplies.length === 0 ? <p>No supplies added.</p> : sortByName(supplies, (supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return `${bookTitle} ${partnerName}`
+      }).filter((supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
+      }).map((supply) => {
         const book = books.find((item) => item.id === supply.bookId)
         const partner = partners.find((item) => item.id === supply.settlementPartnerId)
         const prices = supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10))
         return <div className="supply-entry" key={supply.id}>
           <div className="supply-meta"><strong>{book?.title ?? 'Unknown book'} · {partner?.name ?? 'Unknown partner'} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit supply'}</button></div>
           {editingSupplyId === supply.id && supplyDraft && <div className="form-grid supply-editor">
-            <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{books.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
-            <label>Settlement partner<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{partners.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+            <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{sortByName(books, (item) => item.title).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+            <label>Settlement partner<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
             <label>MRP (₹)<input type="number" min="0" step="0.01" value={supplyDraft.mrp} onChange={(event) => setSupplyDraft({ ...supplyDraft, mrp: event.target.value })} /></label>
             <label>Sale price (₹)<input type="number" min="0" step="0.01" value={supplyDraft.salePrice} onChange={(event) => setSupplyDraft({ ...supplyDraft, salePrice: event.target.value })} /></label>
             <label>OnlyCartoons share (%)<input type="number" min="0" max="100" step="0.01" value={supplyDraft.storeShare} onChange={(event) => setSupplyDraft({ ...supplyDraft, storeShare: event.target.value })} /></label>
@@ -317,7 +332,11 @@ function Partners() {
             <button className="primary" onClick={() => void saveSupply(supply)}>Save supply</button>
           </div>}
         </div>
-      })}</section>
+      })}{supplies.length > 0 && !supplies.some((supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
+      }) && <p>No supplies match this letter.</p>}</section>
     </>}
   </>
 }
