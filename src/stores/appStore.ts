@@ -1,14 +1,27 @@
 import { create } from 'zustand'
 import { getLastBackupAt, setLastBackupAt, type StorageProtection } from '../services/deviceStorage'
+import { hashToRoute, routeToHash, type Destination, type InventoryTab, type Route } from '../domain/routes'
 
-type Destination = 'home' | 'sales' | 'inventory' | 'partners' | 'finance' | 'more'
-export type InventoryTab = 'receive' | 'count' | 'postings'
+export type { InventoryTab }
+
+function currentHash() {
+  return typeof window === 'undefined' ? '' : window.location.hash
+}
+
+/** Screens live in the URL hash (#/sales, #/inventory/count) so the back gesture and reloads keep the user's place. */
+function navigateTo(route: Route) {
+  if (typeof window === 'undefined') return
+  const hash = routeToHash(route)
+  if (window.location.hash !== hash) window.location.hash = hash
+}
 
 interface AppState {
   destination: Destination
   setDestination: (destination: Destination) => void
   inventoryTab: InventoryTab
   openInventory: (tab: InventoryTab) => void
+  /** Follows the URL hash (back/forward, reload, typed link) without writing it again. */
+  applyHash: (hash: string) => void
   storageProtection: StorageProtection | 'checking'
   setStorageProtection: (status: StorageProtection) => void
   lastBackupAt: string | null
@@ -17,10 +30,18 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  destination: 'home',
-  setDestination: (destination) => set(destination === 'inventory' ? { destination, inventoryTab: 'receive' } : { destination }),
-  inventoryTab: 'receive',
-  openInventory: (inventoryTab) => set({ destination: 'inventory', inventoryTab }),
+  ...hashToRoute(currentHash()),
+  setDestination: (destination) => {
+    const route: Route = { destination, inventoryTab: 'receive' }
+    set(route)
+    navigateTo(route)
+  },
+  openInventory: (inventoryTab) => {
+    const route: Route = { destination: 'inventory', inventoryTab }
+    set(route)
+    navigateTo(route)
+  },
+  applyHash: (hash) => set(hashToRoute(hash)),
   storageProtection: 'checking',
   setStorageProtection: (storageProtection) => set({ storageProtection }),
   lastBackupAt: getLastBackupAt(),

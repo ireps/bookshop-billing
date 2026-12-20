@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { LocalRepository } from './db/localRepository'
 import { FairService, PartnerService, BookService } from './services/masterData'
 import { InventoryService } from './services/transactions'
@@ -11,12 +11,22 @@ import Inventory from './features/Inventory'
 import Sales from './features/Sales'
 import FinanceArea from './features/Finance'
 import AlphabetFilter from './components/AlphabetFilter'
+import SearchBox from './components/SearchBox'
+import Toast from './components/Toast'
+import { matchesSearch } from './domain/search'
 import { matchesAlphabetFilter, sortByName } from './domain/alphabetFilter'
 
 type Screen = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
 
 function App() {
-  const { destination, setDestination, setStorageProtection, loadLastBackup } = useAppStore()
+  const { destination, setDestination, setStorageProtection, loadLastBackup, applyHash } = useAppStore()
+
+  useEffect(() => {
+    const follow = () => applyHash(window.location.hash)
+    follow()
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [applyHash])
 
   useEffect(() => {
     loadLastBackup()
@@ -120,6 +130,12 @@ function Partners() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [alphabetLetter, setAlphabetLetter] = useState('')
+  const [search, setSearch] = useState('')
+  /** One letter bar (on the record's name) plus the search box (name and related names). */
+  const shown = (name: string, ...related: string[]) => matchesAlphabetFilter(name, alphabetLetter) && matchesSearch(search, name, ...related)
+  const dismissMessage = useCallback(() => setMessage(''), [])
+  const dismissError = useCallback(() => setError(''), [])
+  const creatorTitles = (creatorId: string) => books.filter((book) => book.creatorPartnerId === creatorId).map((book) => book.title)
   const setDestination = useAppStore((state) => state.setDestination)
   const editHistory = (entityType: string, entityId: string) => masterAudits
     .filter((audit) => audit.entityType === entityType && audit.entityId === entityId && audit.operation === `${entityType.toLowerCase()}-edited`)
@@ -342,12 +358,12 @@ function Partners() {
       <button className={tab === 'books' ? 'active' : ''} onClick={() => setTab('books')}>Books</button>
       <button className={tab === 'supplies' ? 'active' : ''} onClick={() => setTab('supplies')}>Supplies</button>
     </div>
+    <SearchBox value={search} onChange={setSearch} />
     <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
-    {message && <p className="success">{message}</p>}
-    {error && <p className="error">{error}</p>}
+    <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {tab === 'fair' && <>
       <section className="panel form-grid"><h2>Create fair</h2>
-        <label>Name<input value={fairName} onChange={(event) => setFairName(event.target.value)} /></label>
+        <label>Name<input required value={fairName} onChange={(event) => setFairName(event.target.value)} /></label>
         <label>Location<input value={fairLocation} onChange={(event) => setFairLocation(event.target.value)} /></label>
         <label>Bill books / series (comma separated)<input value={fairBillBooks} onChange={(event) => setFairBillBooks(event.target.value)} placeholder="A, B, Online" /></label>
         <label>Start date<input type="date" value={fairStart} onChange={(event) => setFairStart(event.target.value)} /></label>
@@ -355,7 +371,7 @@ function Partners() {
         <label>Default discount (%)<input type="number" min="0" max="100" step="0.01" value={fairDiscount} onChange={(event) => setFairDiscount(event.target.value)} /></label>
         <button className="primary" onClick={addFair}>Save fair</button>
       </section>
-      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : sortByName(fairs, (fair) => fair.name).filter((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)).map((fair) => {
+      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : sortByName(fairs, (fair) => fair.name).filter((fair) => shown(fair.name)).map((fair) => {
         const editing = editingFairId === fair.id && fairDraft
         return <div className={`fair-row${editing ? ' editing' : ''}`} key={fair.id}>
           {editing ? <>
@@ -375,10 +391,10 @@ function Partners() {
             <button className="secondary" onClick={() => editFair(fair)}>Edit fair</button>
           </>}
         </div>
-      })}{fairs.length > 0 && !fairs.some((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)) && <p>No fairs match this letter.</p>}</section>
+      })}{fairs.length > 0 && !fairs.some((fair) => shown(fair.name)) && <p>No fairs match this filter.</p>}</section>
     </>}
     {tab === 'creators' && <section className="creator-grid">
-      {sortByName(partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'), (creator) => creator.name).filter((creator) => matchesAlphabetFilter(creator.name, alphabetLetter)).map((creator) => {
+      {sortByName(partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'), (creator) => creator.name).filter((creator) => shown(creator.name, ...creatorTitles(creator.id))).map((creator) => {
         const creatorBooks = sortByName(books.filter((book) => book.creatorPartnerId === creator.id), (book) => book.title)
         const creatorSupplies = supplies.filter((supply) => creatorBooks.some((book) => book.id === supply.bookId))
         return <article className="creator-card" key={creator.id}>
@@ -397,11 +413,11 @@ function Partners() {
           </div>
         </article>
       })}
-      {partners.some((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed') && !partners.some((partner) => (partner.partnerType === 'creator' || partner.partnerType === 'mixed') && matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No creators match this letter.</p>}
+      {partners.some((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed') && !partners.some((partner) => (partner.partnerType === 'creator' || partner.partnerType === 'mixed') && shown(partner.name, ...creatorTitles(partner.id))) && <p>No creators match this filter.</p>}
     </section>}
     {tab === 'partners' && <>
       <section className="panel form-grid"><h2>{editingPartnerId ? 'Edit partner' : 'Add partner'}</h2>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>Name<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Type<select value={partnerType} onChange={(event) => setPartnerType(event.target.value as typeof partnerType)}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Mixed</option></select></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(share) / 100} onChange={(event) => setShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
         <label>Contact<input value={partnerContact} onChange={(event) => setPartnerContact(event.target.value)} /></label>
@@ -411,11 +427,11 @@ function Partners() {
         <button className="primary" disabled={Boolean(editingPartnerId) && !partnerCorrectionReason.trim()} onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
         {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setPartnerActive(true); setPartnerCorrectionReason('') }}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small>{editHistory('Partner', partner.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No partners match this letter.</p>}</section>
+      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small>{editHistory('Partner', partner.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p>No partners match this filter.</p>}</section>
     </>}
     {tab === 'books' && <>
       <section className="panel form-grid"><h2>{editingBookId ? 'Edit book' : 'Add book'}</h2>
-        <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label>Title<input required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label>Creator<select value={creatorId} onChange={(event) => setCreatorId(event.target.value)}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>ISBN<input value={isbn} onChange={(event) => setIsbn(event.target.value)} /></label>
         <label>Edition<input value={edition} onChange={(event) => setEdition(event.target.value)} /></label>
@@ -424,13 +440,13 @@ function Partners() {
         <button className="primary" onClick={addBook} disabled={!creatorId || (Boolean(editingBookId) && !bookCorrectionReason.trim())}>{editingBookId ? 'Save changes' : 'Save book'}</button>
         {editingBookId && <button className="secondary" onClick={cancelBookEdit}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, alphabetLetter)).map((book) => <div className="list-row" key={book.id}><span><strong>{book.title}</strong><small>{partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? 'Unknown creator'} · {book.edition || 'No edition'} · {book.active ? 'Active' : 'Inactive'}</small><small>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</small>{editHistory('Book', book.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => editBook(book)}>Edit</button></div>)}{books.length > 0 && !books.some((book) => matchesAlphabetFilter(book.title, alphabetLetter)) && <p>No books match this letter.</p>}</section>
+      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => shown(book.title, partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? '')).map((book) => <div className="list-row" key={book.id}><span><strong>{book.title}</strong><small>{partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? 'Unknown creator'} · {book.edition || 'No edition'} · {book.active ? 'Active' : 'Inactive'}</small><small>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</small>{editHistory('Book', book.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => editBook(book)}>Edit</button></div>)}{books.length > 0 && !books.some((book) => shown(book.title, partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? '')) && <p>No books match this filter.</p>}</section>
     </>}
     {tab === 'supplies' && <>
       <section className="panel form-grid"><h2>Add stock supply</h2>
         <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
         <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => chooseSupplyPartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
-        <label>MRP in rupees per copy<input type="number" min="0" step="0.01" value={supplyMrp} onChange={(event) => setSupplyMrp(event.target.value)} /></label>
+        <label>MRP in rupees per copy<input required type="number" min="0" step="0.01" value={supplyMrp} onChange={(event) => setSupplyMrp(event.target.value)} /></label>
         <label>Sale price in rupees<input type="number" min="0" step="0.01" value={supplySalePrice} onChange={(event) => setSupplySalePrice(event.target.value)} placeholder={supplyMrp ? `Default ₹${(Number(supplyMrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(supplyShare) / 100} onChange={(event) => setSupplyShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
         <label>Supply and prices effective from<input type="date" required value={supplyEffectiveDate} onChange={(event) => setSupplyEffectiveDate(event.target.value)} /></label>
@@ -443,7 +459,7 @@ function Partners() {
       }).filter((supply) => {
         const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
         const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
-        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
+        return shown(bookTitle, partnerName) || shown(partnerName, bookTitle)
       }).map((supply) => {
         const book = books.find((item) => item.id === supply.bookId)
         const partner = partners.find((item) => item.id === supply.settlementPartnerId)
@@ -466,8 +482,8 @@ function Partners() {
       })}{supplies.length > 0 && !supplies.some((supply) => {
         const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
         const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
-        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
-      }) && <p>No supplies match this letter.</p>}</section>
+        return shown(bookTitle, partnerName) || shown(partnerName, bookTitle)
+      }) && <p>No supplies match this filter.</p>}</section>
     </>}
   </>
 }
