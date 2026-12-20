@@ -1,110 +1,146 @@
-import { avatarColour } from '../../lib/sections'
 import { inactiveBooksInPack } from '../../services/comboPacks'
-import { useMemo, useState } from 'react'
-import AlphabetFilter from '../../components/AlphabetFilter'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Dialog } from '../../components/Dialog'
+import { Button } from '../../components/ui/button'
 import SearchBox from '../../components/SearchBox'
-import { matchesAlphabetFilter, sortByName } from '../../domain/alphabetFilter'
+import { sortByName } from '../../domain/alphabetFilter'
 import type { SalesCatalogGroup } from '../../domain/catalog'
 import { supplyPriceAtDate } from '../../domain/pricing'
 import { matchesSearch } from '../../domain/search'
-import { ChevronDown } from 'lucide-react'
-import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
-import { FilterBar } from '../../components/SearchBox'
 import { cn } from '../../lib/utils'
-import { money, type Book, type BookSupply, type ComboPack, type DraftLine, type Partner } from './types'
+import { TILE_COLORS, artistColors, tileColorOf } from '../../domain/tileColors'
+import type { SoldCounts } from './useSalesData'
+import { money, type Book, type BookSupply, type ComboPack, type Partner } from './types'
 
 interface Props {
   catalogGroups: SalesCatalogGroup[]
   partnersById: Map<string, Partner>
   stock: Record<string, number>
-  lines: DraftLine[]
   date: string
+  /** Copies of a book already in the bill, as single books and inside packs. */
+  usedInCart: (supplyId: string) => number
   onAdd: (supply: BookSupply) => void
   packs: ComboPack[]
   booksById: Map<string, Book>
   suppliesById: Map<string, BookSupply>
   /** True when one more of the pack would need more copies of some book than the fair has. */
   packAtLimit: (pack: ComboPack) => boolean
+  /** How many of a pack are in the bill. */
+  packsInBill: (packId: string) => number
   onAddPack: (pack: ComboPack) => void
+  /** Copies sold per price line, at this fair and at all fairs: best sellers come first. */
+  sold: SoldCounts
+  /** Press and hold a tile: add this many copies at once. */
+  onAddCopies: (supply: BookSupply, count: number) => void
+  /** Copies of a book that can still go on the bill. */
+  roomFor: (supplyId: string) => number
 }
 
-export default function Catalog({ catalogGroups, partnersById, stock, lines, date, onAdd, packs, booksById, suppliesById, packAtLimit, onAddPack }: Props) {
+const COMBOS = '__combos__'
+const tileClass = 'relative flex select-none [-webkit-touch-callout:none] min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
+
+/** Every book as a tile, narrowed by search or one tap on an artist. Combo packs are tiles too. */
+export default function Catalog({ catalogGroups, partnersById, stock, date, usedInCart, onAdd, packs, booksById, suppliesById, packAtLimit, packsInBill, onAddPack, sold, onAddCopies, roomFor }: Props) {
   const [search, setSearch] = useState('')
-  const [creatorLetter, setCreatorLetter] = useState('')
-  const [expandedCreator, setExpandedCreator] = useState('')
-  const searching = search.trim() !== ''
-  const inCart = useMemo(() => new Map(lines.map((line) => [line.supply.id, line.quantity])), [lines])
+  const [artist, setArtist] = useState('')
+  const [order, setOrder] = useState<'best' | 'name'>('best')
+  // Press and hold a tile to pick how many copies to add; the tap that ends the hold adds nothing more.
+  const [holding, setHolding] = useState<{ supply: BookSupply; title: string }>()
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const held = useRef(false)
+  const startHold = (supply: BookSupply, title: string) => {
+    held.current = false
+    clearTimeout(holdTimer.current)
+    holdTimer.current = setTimeout(() => { held.current = true; setHolding({ supply, title }) }, 500)
+  }
+  const endHold = () => clearTimeout(holdTimer.current)
+  useEffect(() => () => clearTimeout(holdTimer.current), [])
+  // Colours follow every partner in name order, so an artist keeps their colour whatever is filtered.
+  const colorByArtist = useMemo(() => artistColors(sortByName([...partnersById.values()], (partner) => partner.name).map((partner) => partner.id)), [partnersById])
+  const creators = useMemo(() => sortByName(catalogGroups.map((group) => group.creator), (creator) => creator.name), [catalogGroups])
 
-  const cards = useMemo(() => {
+  const tiles = useMemo(() => {
     const supplierName = (supply: BookSupply) => partnersById.get(supply.settlementPartnerId)?.name ?? ''
-    return sortByName(catalogGroups, (group) => group.creator.name)
-      .filter((group) => matchesAlphabetFilter(group.creator.name, creatorLetter))
-      .map((group) => ({
-        creator: group.creator,
-        books: sortByName(group.books, (entry) => entry.book.title).map((entry) => ({
-          book: entry.book,
-          supplies: sortByName(
-            entry.supplies.filter((supply) => matchesSearch(search, entry.book.title, group.creator.name, supplierName(supply))),
-            supplierName,
-          ),
-        })).filter((entry) => entry.supplies.length > 0),
-      }))
-      .filter((card) => card.books.length > 0)
-  }, [catalogGroups, partnersById, search, creatorLetter])
+    return catalogGroups
+      .filter((group) => !artist || group.creator.id === artist)
+      .flatMap((group) => group.books.flatMap((entry) => entry.supplies
+        .filter((supply) => matchesSearch(search, entry.book.title, group.creator.name, supplierName(supply)))
+        .map((supply) => ({ book: entry.book, creator: group.creator, supply, supplier: supplierName(supply), shared: entry.supplies.length > 1 }))))
+      .sort((a, b) => (order === 'best'
+        ? (sold.fair[b.supply.id] ?? 0) - (sold.fair[a.supply.id] ?? 0) || (sold.all[b.supply.id] ?? 0) - (sold.all[a.supply.id] ?? 0)
+        : 0)
+        || a.book.title.localeCompare(b.book.title, undefined, { sensitivity: 'base' }) || a.supplier.localeCompare(b.supplier))
+  }, [catalogGroups, partnersById, search, artist, order, sold])
 
-  return <section className="grid gap-3">
-    <h2 className="text-base font-semibold">Choose books</h2>
-    <FilterBar>
-      <SearchBox value={search} onChange={setSearch} />
-      <AlphabetFilter label="Creator first letter" value={creatorLetter} onChange={setCreatorLetter} />
-    </FilterBar>
-    {packs.length > 0 && <Card>
-      <CardHeader><div className="grid gap-1"><CardTitle>Combo packs</CardTitle><CardDescription>Books sold together for one price.</CardDescription></div></CardHeader>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {packs.map((pack) => {
-          const titles = pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
-          const mrp = pack.items.reduce((sum, item) => { const supply = suppliesById.get(item.bookSupplyId); return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0)
-          const inactive = inactiveBooksInPack(pack, [...suppliesById.values()], [...booksById.values()])
-          const soldOut = packAtLimit(pack)
-          return <button className="grid cursor-pointer content-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut || inactive.length > 0} onClick={() => onAddPack(pack)}>
-            <strong className="font-medium">{pack.name}</strong>
-            <small className="text-sm text-muted-foreground">{titles.join(' + ')}</small>
-            <span className="tabular-nums">Pack {money(pack.pricePaise)}</span>
-            {mrp > pack.pricePaise && <small className="text-sm text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}
-            {inactive.length > 0
-              ? <span className="text-sm text-destructive">{inactive.join(', ')} {inactive.length === 1 ? 'is' : 'are'} inactive</span>
-              : <span className="text-sm font-medium text-primary">{soldOut ? 'Out of stock' : '+ Add to cart'}</span>}
-          </button>
-        })}
+  const titlesOf = (pack: ComboPack) => pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
+  const shownPacks = artist && artist !== COMBOS ? [] : packs.filter((pack) => matchesSearch(search, pack.name, ...titlesOf(pack)))
+  const showBooks = artist !== COMBOS
+
+  const chip = (id: string, label: string) => <button key={id || 'all'} type="button" aria-pressed={artist === id}
+    className={cn('h-11 shrink-0 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors', artist === id ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}
+    onClick={() => setArtist(id)}>{label}</button>
+
+  return <section className="grid gap-3" aria-label="Books">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-48 flex-1 [&_input]:h-12"><SearchBox value={search} onChange={setSearch} /></div>
+      <div className="inline-flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Order">
+        {([['best', 'Best sellers'], ['name', 'A–Z']] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={order === key}
+          className={cn('h-10 cursor-pointer rounded-md px-4 text-sm font-medium text-muted-foreground', order === key && 'bg-card text-foreground shadow-xs')}
+          onClick={() => setOrder(key)}>{text}</button>)}
       </div>
-    </Card>}
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      {cards.map(({ creator, books }) => {
-        const open = searching || expandedCreator === creator.id
-        const available = books.reduce((sum, entry) => sum + entry.supplies.reduce((inner, supply) => inner + (stock[supply.id] ?? 0), 0), 0)
-        return <Card className="gap-3 p-0" key={creator.id}>
-          <button className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-5 py-3 text-left hover:bg-accent/50" aria-expanded={open} onClick={() => setExpandedCreator(expandedCreator === creator.id ? '' : creator.id)}>
-            <span className="flex items-center gap-3"><span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold', avatarColour(creator.name))}>{creator.name.trim().charAt(0).toUpperCase()}</span><span className="grid"><strong className="font-medium">{creator.name}</strong><small className="text-sm text-muted-foreground">{books.length} books · {available} available</small></span></span>
-            <span className="flex items-center gap-1 text-sm text-muted-foreground">{open ? 'Close' : 'Browse'}<ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden /></span>
-          </button>
-          {open && <div className="grid grid-cols-1 gap-3 px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">
-            {books.flatMap(({ book, supplies }) => supplies.map((supply) => {
-              const quantity = inCart.get(supply.id) ?? 0
-              const stocked = stock[supply.id] ?? 0
-              const price = supplyPriceAtDate(supply, date)
-              return <button className="grid cursor-pointer content-start gap-1 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" key={supply.id} disabled={stocked <= quantity} onClick={() => onAdd(supply)}>
-                <strong className="font-medium">{book.title}</strong>
-                <small className="text-sm text-muted-foreground">{partnersById.get(supply.settlementPartnerId)?.name ?? creator.name}</small>
-                <span className="tabular-nums">Sale {money(price.salePricePaise)}</span>
-                <small className="text-sm text-muted-foreground">{quantity > 0 ? `${quantity} in cart · ` : ''}{Math.max(0, stocked - quantity)} available</small>
-                <span className="text-sm font-medium text-primary">{stocked <= quantity ? 'Out of stock' : quantity > 0 ? '+ Add another' : '+ Add to cart'}</span>
-              </button>
-            }))}
-          </div>}
-        </Card>
-      })}
-      {catalogGroups.length === 0 && <p className="text-sm text-muted-foreground">Add active books and their prices in Partners before recording sales.</p>}
-      {catalogGroups.length > 0 && cards.length === 0 && <p className="text-sm text-muted-foreground">No books match this search.</p>}
     </div>
+    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Artists">
+      {chip('', 'All')}
+      {packs.length > 0 && chip(COMBOS, 'Combo packs')}
+      {creators.map((creator) => chip(creator.id, creator.name))}
+    </div>
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
+      {shownPacks.map((pack) => {
+        const titles = titlesOf(pack)
+        const mrp = pack.items.reduce((sum, item) => { const supply = suppliesById.get(item.bookSupplyId); return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0)
+        const inactive = inactiveBooksInPack(pack, [...suppliesById.values()], [...booksById.values()])
+        const soldOut = packAtLimit(pack)
+        const inBill = packsInBill(pack.id)
+        return <button className={cn(tileClass, 'border-primary/40 bg-primary/5')} key={pack.id} aria-label={`Add ${pack.name} combo pack`} disabled={soldOut || inactive.length > 0} onClick={() => onAddPack(pack)}>
+          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
+          <strong className="pr-6 font-medium">{pack.name}</strong>
+          <small className="line-clamp-1 text-xs text-muted-foreground">{titles.join(' + ')}</small>
+          <span className="mt-auto flex items-baseline justify-between gap-2 pt-1"><span className="font-semibold tabular-nums">{money(pack.pricePaise)}</span>{mrp > pack.pricePaise && <small className="text-xs text-success tabular-nums">Save {money(mrp - pack.pricePaise)}</small>}</span>
+          {inactive.length > 0 && <span className="text-xs text-destructive">{inactive.join(', ')} {inactive.length === 1 ? 'is' : 'are'} inactive</span>}
+          {soldOut && inactive.length === 0 && <span className="text-xs text-muted-foreground">Out of stock</span>}
+        </button>
+      })}
+      {showBooks && tiles.map(({ book, creator, supply, supplier, shared }) => {
+        const inBill = usedInCart(supply.id)
+        const left = Math.max(0, (stock[supply.id] ?? 0) - inBill)
+        const price = supplyPriceAtDate(supply, date)
+        const color = tileColorOf(book, colorByArtist)
+        return <button className={cn(tileClass, TILE_COLORS[color].tile)} data-color={color} key={supply.id} aria-label={`Add ${book.title} to the bill`} disabled={left === 0}
+          onPointerDown={(event) => { if (event.button === 0) startHold(supply, book.title) }} onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={() => { if (held.current) { held.current = false; return } onAdd(supply) }}>
+          {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
+          <strong className="line-clamp-2 pr-6 font-medium leading-snug">{book.title}</strong>
+          {/* The artist is only repeated when the tiles are not already filtered to one artist. */}
+          {(!artist || (shared && supplier !== creator.name)) && <small className="line-clamp-1 text-xs text-muted-foreground">{shared && supplier !== creator.name ? `${creator.name} · from ${supplier}` : creator.name}</small>}
+          <span className="mt-auto flex items-baseline justify-between gap-2 pt-1">
+            <span className="font-semibold tabular-nums">{money(price.salePricePaise)}</span>
+            <small className={cn('text-xs tabular-nums', left <= 2 ? 'font-medium text-warning' : 'text-muted-foreground')}>{left === 0 ? 'None left' : `${left} left`}</small>
+          </span>
+        </button>
+      })}
+    </div>
+    {catalogGroups.length === 0 && packs.length === 0 && <p className="text-sm text-muted-foreground">Add active books and their prices in Partners before recording sales.</p>}
+    {(catalogGroups.length > 0 || packs.length > 0) && shownPacks.length === 0 && (!showBooks || tiles.length === 0) && <p className="text-sm text-muted-foreground">No books match this search.</p>}
+    {holding && (() => {
+      const room = roomFor(holding.supply.id)
+      const choose = (count: number) => { onAddCopies(holding.supply, count); setHolding(undefined) }
+      return <Dialog title={`How many copies of ${holding.title}?`} description={`${room} more can go on this bill.`} onClose={() => setHolding(undefined)}
+        footer={<Button variant="outline" onClick={() => setHolding(undefined)}>Cancel</Button>}>
+        <div className="grid grid-cols-5 gap-2">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => <Button key={count} variant="outline" className="h-14 text-lg tabular-nums" disabled={count > room} onClick={() => choose(count)}>{count}</Button>)}
+        </div>
+      </Dialog>
+    })()}
   </section>
 }

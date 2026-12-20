@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 245 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 287 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -82,7 +82,7 @@ Status: complete by explicit owner authorization.
 
 ## Prices and deleting
 
-- Partners → Prices (was Supplies): one price line per book and supplier, with dated prices. A new price for a book and supplier that already have a line is added to that line from its date; it can be backdated. Each bill uses the price in effect on its date, and saved bills keep their price. Lines that repeat a book and supplier can be merged. Receive and Stock count show the MRP on each row.
+- Partners → Books & prices (was Supplies): one price line per book and supplier, with dated prices. A new price for a book and supplier that already have a line is added to that line from its date; it can be backdated. Each bill uses the price in effect on its date, and saved bills keep their price. Lines that repeat a book and supplier can be merged. Receive and Stock count show the MRP on each row.
 - The OnlyCartoons share is the supplier's default share (Partners). New bills use it; an edited bill keeps the share it was sold at.
 - Delete: bills (with their lines, payments, returns, stock and partner earnings), returns, expenses, settlements, daily cash checks, stock receipts, stock count lines, fair closes (the fair opens again), and unused fairs, partners, books and price lines. Erasing is complete: nothing is kept. It is refused when stock would go below zero or a closed fair would change. Partners, books and price lines that are in use can be made inactive instead.
 - Backup: if the iPad share sheet reports a cancel, the app asks whether the file was saved. Unprotected storage is not shown as an error while the backup is up to date.
@@ -116,10 +116,30 @@ Status: complete by explicit owner authorization.
 - Every screen opens on the open fair picked last (remembered in localStorage), or else the newest open fair (`src/domain/currentFair.ts`).
 - The combo pack form is laid out in rows per book (share of pack price, OnlyCartoons share, what it works out to) with a summary of MRP, pack price and saving.
 - Inventory's save bar floats only when something has been entered, on a solid panel. On phones the cart hides the Price column and shows the price under the book.
-- Where a book has more than one price line with the same supplier, received stock, its edit form, count adjustments and fair close show the MRP and "price line N of M". The receipt edit form offers only the receipt's lines and active lines, and suggests merging duplicates in Partners → Prices.
+- Where a book has more than one price line with the same supplier, received stock, its edit form, count adjustments and fair close show the MRP and "price line N of M". The receipt edit form offers only the receipt's lines and active lines, and suggests merging duplicates in Partners → Books & prices.
 
 ## Duplicate price lines and the OnlyCartoons profit split
 
-- When the app starts it merges every set of price lines for the same book and supplier into the oldest one, moving stock, bills, returns and combo pack items onto it, and pointing an unsaved bill at the kept line. Lines with a different price on the same date are left for a manual merge in Partners → Prices.
+- When the app starts it merges every set of price lines for the same book and supplier into the oldest one, moving stock, bills, returns and combo pack items onto it, and pointing an unsaved bill at the kept line. Lines with a different price on the same date are left for a manual merge in Partners → Books & prices.
 - A partner can be marked "OnlyCartoons member". Finance → Money shows the profit split for the chosen fair or all fairs: each member keeps the earnings from their own books, and the operating result (OnlyCartoons' share of sales less business expenses) is split equally, to the paisa. The split is a report; payouts are recorded as settlements as before.
+
+## Books & prices
+
+- Books and prices share one tab. A new book can be saved with its first price (supplier defaults to the creator; a publisher can be chosen). A book saved without a price is marked "No price yet", and the list can show only books without a price.
+- Each book lists its price lines (supplier, current MRP and sale price, dated history) with Edit price, delete, and merging of duplicate lines. "Add price" on a book starts with the creator as supplier. Creator catalogue's Edit price opens the line here.
+
+## One-screen till
+
+- Sales is one screen: book tiles on the left, the bill on the right (a sheet from the "View bill" bar on phones and iPad portrait). On the iPad the books and the bill scroll separately; the total, payment and Save stay fixed at the bottom of the bill.
+- Each book's price can be changed on the bill, up to its MRP; the creator's part takes the difference. "Use list price" puts it back.
+- Split payment has one cash and one online amount that fill each other in. Cash offers Exact and the next round amounts as one-tap buttons.
+- Tiles are coloured by artist, or by a colour picked on the book; best sellers (this fair, then all fairs) come first, with an A–Z switch. Books sent back at fair close do not count as sales.
+- Repeat puts the last bill's books on an empty bill; press and hold a tile to add several copies. Edit is blocked while a new bill has books in it.
+- Controls are sized for fingers (about 44 px); the app is used by touch only.
+
+## Partner cards and pages
+
+- Partners opens on a card per partner: books, copies in stock, balance, books without a price, Member.
+- A partner's page has their details (a reason is asked only when the share changes), their books and prices, and buttons that open Receive books, Stock count, Settlements and the partner statement with that partner already chosen.
+- The Creator catalogue tab is replaced by the cards; Books & prices still lists every book.
 

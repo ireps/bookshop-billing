@@ -28,11 +28,11 @@ afterEach(async () => {
 describe('OnlyCartoons members', () => {
   it('marks a partner as a member from the partner form', async () => {
     render(<PartnersAndBooks />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Partners' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Creator One' }))
-    fireEvent.click(screen.getByLabelText('OnlyCartoons member (shares the profit equally)'))
-    fireEvent.change(screen.getByLabelText('Reason for correction'), { target: { value: 'Founder' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
+    const details = await screen.findByRole('region', { name: 'Details' })
+    fireEvent.click(within(details).getByLabelText('OnlyCartoons member (shares the profit equally)'))
+    fireEvent.click(within(details).getByRole('button', { name: 'Save details' }))
+    expect(await screen.findByText('Creator One updated.')).toBeTruthy()
     await waitFor(async () => {
       const partners = await repository.getAll('Partner') as Extract<EntityEnvelope, { type: 'Partner' }>[]
       expect(partners.find((partner) => partner.id === shop.creatorId)?.member).toBe(true)

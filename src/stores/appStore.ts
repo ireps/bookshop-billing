@@ -31,7 +31,13 @@ interface AppState {
   /** From Settings; shown on Home and in the navigation. */
   shopName: string
   setShopName: (name: string) => void
+  /** Set by a partner page's task buttons: the screen opened next starts on that partner. Read once, then cleared. */
+  partnerFocus: PartnerFocus | null
+  openForPartner: (focus: PartnerFocus) => void
+  clearPartnerFocus: () => void
 }
+
+export interface PartnerFocus { partnerId: string; name: string; task: 'receive' | 'count' | 'payment' | 'statement' }
 
 export const useAppStore = create<AppState>((set) => ({
   ...hashToRoute(currentHash()),
@@ -56,4 +62,13 @@ export const useAppStore = create<AppState>((set) => ({
   loadLastBackup: () => set({ lastBackupAt: getLastBackupAt() }),
   shopName: DEFAULT_SETTINGS.shopName,
   setShopName: (shopName) => set({ shopName }),
+  partnerFocus: null,
+  openForPartner: (focus) => {
+    const route: Route = focus.task === 'receive' || focus.task === 'count'
+      ? { destination: 'inventory', inventoryTab: focus.task }
+      : { destination: 'finance', inventoryTab: 'receive' }
+    set({ ...route, partnerFocus: focus })
+    navigateTo(route)
+  },
+  clearPartnerFocus: () => set({ partnerFocus: null }),
 }))

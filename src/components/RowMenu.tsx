@@ -22,7 +22,7 @@ export default function RowMenu({ label, children }: { label: string; children: 
   }
   useEffect(() => {
     if (!open) return
-    items()[0]?.focus()
+    items()[0]?.focus({ preventScroll: true })
     const outside = (event: Event) => { if (!root.current?.contains(event.target as Node)) close(false) }
     const away = () => close(false)
     document.addEventListener('pointerdown', outside)
@@ -40,7 +40,7 @@ export default function RowMenu({ label, children }: { label: string; children: 
     event.preventDefault()
     const all = items()
     const index = all.indexOf(document.activeElement as HTMLButtonElement)
-    all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
+    all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus({ preventScroll: true })
   }
   return <div ref={root} className="row-menu relative inline-block" onKeyDown={onKeyDown}>
     <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={`More actions for ${label}`} aria-expanded={open} onClick={toggle}><MoreHorizontal /></Button>

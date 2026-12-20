@@ -4,12 +4,12 @@ import { repository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { SalesService } from '../services/transactions'
 import { Button } from '../components/ui/button'
+import { cn } from '../lib/utils'
 import Toast from '../components/Toast'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import VoidBillDialog from '../components/VoidBillDialog'
-import Cart from './sales/Cart'
+import BillPanel from './sales/BillPanel'
 import Catalog from './sales/Catalog'
-import Checkout from './sales/Checkout'
 import NewBillBookForm from './sales/NewBillBookForm'
 import RecentBills from './sales/RecentBills'
 import { SaleDetails, SalePageHeader } from './sales/SaleHeader'
@@ -25,8 +25,8 @@ export default function Sales() {
   const openFairIds = useMemo(() => new Set(data.fairOptions.filter((fair) => fair.status === 'active').map((fair) => fair.id)), [data.fairOptions])
   const { fairId, activeFair, billBooks } = data
   const draft = useSaleDraft({ fairId, setFairChoice, billBooks, stock: data.stock, suppliesById: data.suppliesById, comboPacks: data.packs, openFairIds })
-  const [view, setView] = useState<'catalog' | 'cart'>('catalog')
-  const [checkout, setCheckout] = useState(false)
+  // On narrow screens the bill is a sheet opened from the bottom bar; beside the books it is always shown.
+  const [billOpen, setBillOpen] = useState(false)
   const [creatingBillBook, setCreatingBillBook] = useState(false)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
@@ -41,13 +41,11 @@ export default function Sales() {
 
   const startNewBill = useCallback(() => {
     reset()
-    setCheckout(false); setError(''); setView('catalog')
+    setError(''); setBillOpen(false)
   }, [reset])
 
-  const openCart = () => {
-    setView('cart'); setCheckout(false)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+  const lastBill = useMemo(() => data.fairBills.filter((bill) => bill.status === 'posted')
+    .reduce<SalesBill | undefined>((latest, bill) => !latest || bill.enteredAt > latest.enteredAt ? bill : latest, undefined), [data.fairBills])
 
   const createBillBook = useCallback(async (rawCode: string) => {
     const code = rawCode.trim()
@@ -71,8 +69,7 @@ export default function Sales() {
 
   const startEdit = useCallback(async (bill: SalesBill) => {
     await editBill(bill)
-    setCheckout(false); setView('cart'); setError('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setError(''); setBillOpen(true)
   }, [editBill])
 
   async function save() {
@@ -142,41 +139,54 @@ export default function Sales() {
     }
   }
 
+  const hasItems = draft.lines.length > 0 || draft.packs.length > 0
+
   return <>
     <SalePageHeader
-      editingBillId={draft.editingBillId} view={view} billNumber={draft.billNumber} canCreateBillBook={Boolean(activeFair)}
+      editingBillId={draft.editingBillId} billNumber={draft.billNumber} canCreateBillBook={Boolean(activeFair)}
       onNewBill={startNewBill}
       onToggleBillBookForm={() => { setCreatingBillBook((current) => !current); setError('') }}
     />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voidingBill && <VoidBillDialog billLabel={`${voidingBill.billBookCode} · ${voidingBill.billNumber}`} busy={voiding} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoidingBill(undefined)} />}
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-    {draft.restored && <Alert variant="warning" className="flex flex-wrap items-center gap-3">
-      <AlertDescription className="flex-1">The app closed before this bill was saved, so we brought back the bill you hadn’t saved. Check it and carry on.</AlertDescription>
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={startNewBill}>Start over</Button>
-        <Button size="sm" onClick={draft.dismissRestored}>OK</Button>
-      </div>
-    </Alert>}
-    {creatingBillBook && <NewBillBookForm onCreate={createBillBook} onCancel={() => setCreatingBillBook(false)} />}
-
-    {view === 'catalog' && <>
-      <SaleDetails
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      {draft.restored && <Alert variant="warning" className="flex flex-wrap items-center gap-3">
+        <AlertDescription className="flex-1">The app closed before this bill was saved, so we brought back the bill you hadn’t saved. Check it and carry on.</AlertDescription>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={startNewBill}>Start over</Button>
+          <Button size="sm" onClick={draft.dismissRestored}>OK</Button>
+        </div>
+      </Alert>}
+      {creatingBillBook && <NewBillBookForm onCreate={createBillBook} onCancel={() => setCreatingBillBook(false)} />}
+      {/* On the iPad the books and the bill each fill the screen and scroll on their own, so Save never scrolls away. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 side:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 side:h-[calc(100dvh-9rem)] side:overflow-y-auto side:pr-1">
+          <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} date={draft.date}
+            usedInCart={draft.usedInCart} onAdd={draft.addLine}
+            packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
+            packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
+            onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
+          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} editBlocked={hasItems && !draft.editingBillId} />
+        </div>
+        {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
+        <div className={cn(
+          'side:flex side:h-[calc(100dvh-9rem)] side:flex-col',
+          billOpen ? 'fixed inset-0 z-50 flex flex-col bg-background p-3 side:static side:bg-transparent side:p-0' : 'hidden',
+        )}>
+          {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
+          <BillPanel draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} partnersById={data.partnersById} fairId={fairId}
+            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
+            fairName={activeFair?.name ?? ''} details={<SaleDetails
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
         onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
-      />
-      <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} lines={draft.lines} date={draft.date} onAdd={draft.addLine}
-        packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit} onAddPack={draft.addPack} />
-      <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} />
-    </>}
-
-    {view === 'cart' && <Cart draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} fairId={fairId} onBackToCatalog={() => setView('catalog')} onCheckout={() => setCheckout(true)} />}
-
-    {checkout && view === 'cart' && (draft.lines.length > 0 || draft.packs.length > 0) && <Checkout draft={draft} saving={saving} onBack={() => setCheckout(false)} onSave={() => void save()} />}
-  </div>
-    {view === 'catalog' && (draft.lines.length > 0 || draft.packs.length > 0) && <div className="sticky bottom-20 z-30 mt-6 side:bottom-4">
-      <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={openCart}>
-        <span className="grid text-left"><strong>Cart</strong><small className="text-sm font-normal opacity-90">{draft.receiptCount} {draft.receiptCount === 1 ? 'book' : 'books'} selected</small></span><strong className="tabular-nums">{money(draft.net)} · View cart →</strong>
+      />} />
+        </div>
+      </div>
+    </div>
+    {!billOpen && <div className="sticky bottom-20 z-30 mt-6 side:hidden">
+      <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={() => setBillOpen(true)}>
+        <span className="grid text-left"><strong>View bill</strong><small className="text-sm font-normal opacity-90">{hasItems ? `${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : 'Empty'}</small></span>
+        <strong className="tabular-nums">{money(draft.net)}</strong>
       </Button>
     </div>}
   </>

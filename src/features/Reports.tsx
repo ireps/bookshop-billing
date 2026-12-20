@@ -35,12 +35,12 @@ const REPORTS: readonly (readonly [Report, string])[] = [['books', 'Books sold']
 
 const service = new ReportService(repository)
 
-export default function Reports({ fairId, onMessage, onError }: Props) {
-  const [report, setReport] = useState<Report>('books')
+export default function Reports({ fairId, onMessage, onError, initialPartnerId = '' }: Props & { initialPartnerId?: string }) {
+  const [report, setReport] = useState<Report>(initialPartnerId ? 'partner' : 'books')
   const [partners, setPartners] = useState<Partner[]>([])
   const [fairs, setFairs] = useState<Fair[]>([])
   const [closings, setClosings] = useState<FairClosing[]>([])
-  const [partnerId, setPartnerId] = useState('')
+  const [partnerId, setPartnerId] = useState(initialPartnerId)
   const [closeId, setCloseId] = useState('')
   // Rows are tagged with what they were loaded for, so a slow reload never shows or downloads the previous fair's or partner's rows.
   const [loaded, setLoaded] = useState<Loaded>({ key: '' })

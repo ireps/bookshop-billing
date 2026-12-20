@@ -16,6 +16,10 @@ export interface DraftLine {
   mrpUnitPaise: number
   saleUnitPaise: number
   bundleShareBps: number
+  /** The price was changed for this bill, so a new sale date keeps it instead of the list price. */
+  customPrice?: boolean
+  /** What was typed in the price box, while it is not a valid amount. */
+  priceText?: string
 }
 
 /** A saved combo pack in the cart, and how many of it. */

@@ -9,27 +9,24 @@ const choose = (page: Page, label: string, option: string) =>
 /** Fair, creator, book and supply set up through Partners, then 5 copies received. */
 async function setUpShop(page: Page) {
   await page.goto('./#/partners')
+  await page.getByRole('main').getByRole('button', { name: 'Fairs', exact: true }).click()
   await page.getByLabel('Name').fill('Book Fair')
   await page.getByRole('button', { name: 'Save fair' }).click()
   await expect(toast(page)).toContainText('Fair saved.')
 
   await page.getByRole('main').getByRole('button', { name: 'Partners', exact: true }).click()
+  await page.getByRole('button', { name: 'Add partner' }).click()
   await page.getByLabel('Name').fill('Asha Artist')
   await page.getByRole('button', { name: 'Save partner' }).click()
-  await expect(toast(page)).toContainText('Partner saved.')
+  await expect(page.getByRole('heading', { name: 'Asha Artist', level: 2 })).toBeVisible()
+  await expect(toast(page)).toContainText('Asha Artist added.')
 
-  await page.getByRole('button', { name: 'Books', exact: true }).click()
+  await page.getByRole('button', { name: 'Books & prices', exact: true }).click()
   await page.getByLabel('Title').fill('Moon Comics')
   await choose(page, 'Creator', 'Asha Artist')
-  await page.getByRole('button', { name: 'Save book' }).click()
-  await expect(toast(page)).toContainText('Book saved.')
-
-  await page.getByRole('button', { name: 'Prices', exact: true }).click()
-  await choose(page, 'Book', 'Moon Comics')
-  await choose(page, 'Supplier', 'Asha Artist')
   await page.getByLabel('MRP in rupees per copy').fill('200')
-  await page.getByRole('button', { name: 'Save price' }).click()
-  await expect(toast(page)).toContainText('Price saved.')
+  await page.getByRole('button', { name: 'Save book' }).click()
+  await expect(toast(page)).toContainText('Book and price saved.')
 
   await nav(page, 'Inventory').click()
   await choose(page, 'Fair', 'Book Fair')
@@ -41,13 +38,11 @@ async function setUpShop(page: Page) {
 
 async function sellOne(page: Page, billNumber: number) {
   await nav(page, 'Sales').click()
-  await page.getByLabel('Search book or artist').fill('moon')
-  await page.getByRole('button', { name: /Moon Comics/ }).click()
-  await page.getByRole('button', { name: /View cart/ }).click()
-  await page.getByRole('button', { name: 'Continue to checkout' }).click()
-  await page.getByLabel('Cash received (₹)').fill('200')
-  await expect(page.getByText('Change due ₹20.00')).toBeVisible()
-  await page.getByRole('button', { name: 'Save & next bill' }).click()
+  await page.getByRole('button', { name: 'Add Moon Comics to the bill' }).click()
+  const bill = page.getByRole('region', { name: 'Bill' })
+  await bill.getByLabel('Customer gave (₹)').fill('200')
+  await expect(bill.getByText('Change due ₹20.00')).toBeVisible()
+  await bill.getByRole('button', { name: /^Save bill/ }).click()
   await expect(toast(page)).toContainText(`Bill ${billNumber} saved. Next: bill A · ${billNumber + 1}.`)
 }
 

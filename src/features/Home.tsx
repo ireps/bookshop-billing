@@ -72,7 +72,7 @@ function Home() {
           ['Find a bill', 'Check, return books or void', ReceiptText, 'bills', () => setDestination('bills')],
           ['Receive books', 'Add supplied stock', PackagePlus, 'inventory', () => openInventory('receive')],
           ['Add stock count', 'Correct an inventory count', ClipboardList, 'inventory', () => openInventory('count')],
-          ['Find a book', 'Search catalogue and stock', BookSearch, 'partners', () => setDestination('partners')],
+          ['Partners & books', 'Find a partner or book, change prices', BookSearch, 'partners', () => setDestination('partners')],
         ] as [string, string, LucideIcon, Destination, () => void][]).map(([title, text, Icon, section, go]) => <button key={title} type="button" onClick={go}
           className="flex cursor-pointer items-center gap-4 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-accent">
           <span className={cn('grid size-10 shrink-0 place-items-center rounded-lg', SECTION_COLOURS[section].soft)}><Icon className="size-5" aria-hidden /></span>

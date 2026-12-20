@@ -45,10 +45,10 @@ describe('Per-type and per-fair queries', () => {
 describe('Screens load only what they need', () => {
   const screens: Array<[string, string, string]> = [
     ['Home', '#/', 'bills today'],
-    ['Sales', '#/sales', 'Choose books'],
+    ['Sales', '#/sales', 'Tap a book to add it to the bill'],
     ['Bills', '#/bills', 'Details'],
     ['Inventory', '#/inventory/receive', 'Receive books'],
-    ['Partners', '#/partners', 'Create fair'],
+    ['Partners', '#/partners', 'Tap a partner to see and change their details'],
     ['Finance', '#/finance', 'Partner balances'],
     ['Settings', '#/settings', 'Shop'],
   ]
@@ -74,7 +74,7 @@ describe('Screens load only what they need', () => {
     const getAll = vi.spyOn(LocalRepository.prototype, 'getAll')
     const edit = await screen.findAllByRole('button', { name: 'Edit' })
     fireEvent.click(edit[0])
-    expect(await screen.findByText('Selected books')).toBeTruthy()
+    expect(await screen.findByLabelText('Reason for correction')).toBeTruthy()
     expect(getAll.mock.calls.filter(([type]) => type === undefined)).toEqual([])
   })
 })
@@ -105,15 +105,16 @@ describe('Partner and book forms', () => {
   it('saves a new partner and a new book as active when Active is left alone', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Partners', exact: true })).at(-1)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Zed Artist' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save partner' }))
+    expect(await screen.findByRole('heading', { name: 'Zed Artist', level: 2 })).toBeTruthy()
     await waitFor(async () => {
       const partners = await repository.getAll('Partner') as Extract<EntityEnvelope, { type: 'Partner' }>[]
       expect(partners.find((partner) => partner.name === 'Zed Artist')?.active).toBe(true)
     })
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Books', exact: true }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Books & prices', exact: true }).at(-1)!)
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Zed Book' } })
     const creator = screen.getByLabelText('Creator') as HTMLSelectElement
     fireEvent.change(creator, { target: { value: shop.creatorId } })

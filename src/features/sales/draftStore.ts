@@ -5,7 +5,7 @@ export interface StoredDraft {
   fairId: string
   billBook: string
   date: string
-  lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number }[]
+  lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number; customPrice?: boolean }[]
   packs: { packId: string; quantity: number }[]
   combo: string
   customComboAllocation: boolean
