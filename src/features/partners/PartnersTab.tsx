@@ -7,6 +7,7 @@ import { PartnerService } from '../../services/masterData'
 import { sortByName } from '../../domain/alphabetFilter'
 import { partnerFormSchema } from '../../forms/schemas'
 import Field from '../../components/Field'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import { INITIAL_FORM_DEFAULTS, type FormDefaults, type Partner, type TabProps } from './usePartnersData'
 
@@ -79,6 +80,6 @@ export default function PartnersTab({ data, defaults, refresh, shown, setMessage
       <button className="primary" onClick={() => void handleSubmit(savePartner)()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
       {editingPartnerId && <button className="secondary" onClick={clearForm}>Cancel edit</button>}
     </section>
-    <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p>No partners match this filter.</p>}</section>
+    <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button><DeleteButton type="Partner" id={partner.id} name={partner.name} onError={setError} onDone={(done) => { if (editingPartnerId === partner.id) clearForm(); setMessage(done); void refresh() }} /></div>)}{partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p>No partners match this filter.</p>}</section>
   </>
 }

@@ -7,6 +7,7 @@ import { BookService } from '../../services/masterData'
 import { sortByName } from '../../domain/alphabetFilter'
 import { bookFormSchema } from '../../forms/schemas'
 import Field from '../../components/Field'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import type { Book, TabProps } from './usePartnersData'
 
@@ -67,6 +68,6 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError }:
       <button className="primary" onClick={() => void handleSubmit(saveBook)()}>{editingBookId ? 'Save changes' : 'Save book'}</button>
       {editingBookId && <button className="secondary" onClick={cancelBookEdit}>Cancel edit</button>}
     </section>
-    <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => shown(book.title, creatorName(book))).map((book) => <div className="list-row" key={book.id}><span><strong>{book.title}</strong><small>{partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? 'Unknown creator'} · {book.edition || 'No edition'} · {book.active ? 'Active' : 'Inactive'}</small><small>{supplies.filter((supply) => supply.bookId === book.id).length} price lines</small><EditHistory audits={audits} entityType="Book" entityId={book.id} /></span><button className="secondary" onClick={() => editBook(book)}>Edit</button></div>)}{books.length > 0 && !books.some((book) => shown(book.title, creatorName(book))) && <p>No books match this filter.</p>}</section>
+    <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => shown(book.title, creatorName(book))).map((book) => <div className="list-row" key={book.id}><span><strong>{book.title}</strong><small>{partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? 'Unknown creator'} · {book.edition || 'No edition'} · {book.active ? 'Active' : 'Inactive'}</small><small>{supplies.filter((supply) => supply.bookId === book.id).length} price lines</small><EditHistory audits={audits} entityType="Book" entityId={book.id} /></span><button className="secondary" onClick={() => editBook(book)}>Edit</button><DeleteButton type="Book" id={book.id} name={book.title} onError={setError} onDone={(done) => { if (editingBookId === book.id) cancelBookEdit(); setMessage(done); void refresh() }} /></div>)}{books.length > 0 && !books.some((book) => shown(book.title, creatorName(book))) && <p>No books match this filter.</p>}</section>
   </>
 }

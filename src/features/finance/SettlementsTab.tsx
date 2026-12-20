@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import AlphabetFilter from '../../components/AlphabetFilter'
+import DeleteButton from '../../components/DeleteButton'
 import Field from '../../components/Field'
 import { matchesAlphabetFilter, sortByName } from '../../domain/alphabetFilter'
 import { todayLocal } from '../../domain/dates'
@@ -96,7 +97,7 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
     <section className="list-panel"><h2>Settlement ledger</h2><AlphabetFilter label="Partner first letter" value={letter} onChange={setLetter} />
       {sortByName(shownSettlements, (settlement) => partnerName(settlement.partnerId)).filter((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter)).map((settlement) => {
         const edits = auditsFor(auditLogs, 'PartnerSettlement', settlement.id, ['settlement-edited'])
-        return <div className="list-row" key={settlement.id}><span><strong>{partnerNames.get(settlement.partnerId) ?? 'Unknown partner'}</strong><small>{settlement.businessDate} · {settlement.direction} · {money(settlement.amountPaise)} · {settlement.paymentMode}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(settlement)}>Edit</button></div>
+        return <div className="list-row" key={settlement.id}><span><strong>{partnerNames.get(settlement.partnerId) ?? 'Unknown partner'}</strong><small>{settlement.businessDate} · {settlement.direction} · {money(settlement.amountPaise)} · {settlement.paymentMode}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(settlement)}>Edit</button><DeleteButton type="PartnerSettlement" id={settlement.id} name={`settlement with ${partnerNames.get(settlement.partnerId) ?? 'partner'} on ${settlement.businessDate}`} onError={setError} onDone={(done) => { if (editing?.id === settlement.id) cancelEdit(); setMessage(done); void refresh() }} /></div>
       })}
       {!shownSettlements.some((settlement) => matchesAlphabetFilter(partnerName(settlement.partnerId), letter)) && <p>No settlements match this filter.</p>}
     </section>
@@ -106,7 +107,7 @@ export default function SettlementsTab({ data, fairId, setFairId, refresh, setMe
     <section className="list-panel"><h2>Daily closing records</h2><AlphabetFilter label="Fair first letter" value={closingLetter} onChange={setClosingLetter} />
       {sortByName(shownClosings, (closing) => `${closingName(closing)} ${closing.businessDate}`).map((closing) => {
         const edits = auditsFor(auditLogs, 'DailyClosing', closing.id, ['daily-closing-edited'])
-        return <div className="list-row" key={closing.id}><span><strong>{fairNames.get(closing.fairId) ?? 'Unknown fair'} · {closing.businessDate}</strong><small>Expected {money(closing.expectedClosingCashPaise)} · Physical {money(closing.physicalClosingCashPaise)} · Difference {money(closing.differencePaise)}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startClosingEdit(closing)}>Edit</button></div>
+        return <div className="list-row" key={closing.id}><span><strong>{fairNames.get(closing.fairId) ?? 'Unknown fair'} · {closing.businessDate}</strong><small>Expected {money(closing.expectedClosingCashPaise)} · Physical {money(closing.physicalClosingCashPaise)} · Difference {money(closing.differencePaise)}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startClosingEdit(closing)}>Edit</button><DeleteButton type="DailyClosing" id={closing.id} name={`cash check of ${closing.businessDate}`} onError={setError} onDone={(done) => { if (editingClosing?.id === closing.id) setEditingClosing(null); if (closingResult?.id === closing.id) setClosingResult(null); setMessage(done); void refresh() }} /></div>
       })}
       {!shownClosings.some((closing) => matchesAlphabetFilter(closingName(closing), closingLetter)) && <p>No daily closings match this filter.</p>}
     </section>

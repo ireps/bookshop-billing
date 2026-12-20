@@ -3,6 +3,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import AlphabetFilter from '../../components/AlphabetFilter'
+import DeleteButton from '../../components/DeleteButton'
 import Field from '../../components/Field'
 import { matchesAlphabetFilter, sortByName } from '../../domain/alphabetFilter'
 import { todayLocal } from '../../domain/dates'
@@ -88,7 +89,7 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
     <section className="list-panel"><h2>Expense ledger</h2><AlphabetFilter label="Category first letter" value={letter} onChange={setLetter} />
       {sortByName(shown, (expense) => expense.category).filter((expense) => matchesAlphabetFilter(expense.category, letter)).map((expense) => {
         const edits = auditsFor(auditLogs, 'Expense', expense.id, ['expense-edited'])
-        return <div className="list-row" key={expense.id}><span><strong>{expense.category}</strong><small>{expense.businessDate} · {money(expense.amountPaise)} · {fairNames.get(expense.fairId) ?? 'Unknown fair'}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(expense)}>Edit</button></div>
+        return <div className="list-row" key={expense.id}><span><strong>{expense.category}</strong><small>{expense.businessDate} · {money(expense.amountPaise)} · {fairNames.get(expense.fairId) ?? 'Unknown fair'}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(expense)}>Edit</button><DeleteButton type="Expense" id={expense.id} name={`${expense.category} expense of ${expense.businessDate}`} onError={setError} onDone={(done) => { if (editing?.id === expense.id) cancelEdit(); setMessage(done); void refresh() }} /></div>
       })}
       {shown.length === 0 && <p>No expenses.</p>}
       {shown.length > 0 && !shown.some((expense) => matchesAlphabetFilter(expense.category, letter)) && <p>No expenses match this letter.</p>}

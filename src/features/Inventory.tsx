@@ -3,6 +3,7 @@ import { repository } from '../db/localRepository'
 import { InventoryService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
+import DeleteButton from '../components/DeleteButton'
 import SearchBox from '../components/SearchBox'
 import Toast from '../components/Toast'
 import { matchesSearch } from '../domain/search'
@@ -334,6 +335,8 @@ export default function Inventory() {
             <div className="creator-card-header static">
               <span><strong>{partnerName(receipt.partnerId)}</strong><small>{receipt.businessDate} · {receiptMovements.length} supply lines</small></span>
               {!isEditing && <button className="secondary" onClick={() => startReceiptEdit(receipt)}>Edit receipt</button>}
+              {!isEditing && <DeleteButton type="InventoryReceipt" id={receipt.id} name={`receipt from ${partnerName(receipt.partnerId)} on ${receipt.businessDate}`} onError={setError}
+                onDone={(done) => { if (editingReceiptId === receipt.id) setEditingReceiptId(''); setMessage(done); void refresh() }} />}
             </div>
             {isEditing ? <div className="creator-card-body">
               <label>Receipt date<input type="date" value={receiptEditDate} onChange={(event) => setReceiptEditDate(event.target.value)} /></label>
@@ -373,6 +376,8 @@ export default function Inventory() {
             <div className="creator-card-header static">
               <span><strong>{book?.title ?? 'Unknown book'}</strong><small>{supplierForSupplyId(movement.bookSupplyId)} · {movement.businessDate} · count {currentCount ?? 'unknown'}</small></span>
               {!isEditing && <button className="secondary" disabled={currentCount === undefined} onClick={() => startCountEdit(movement)}>Edit count</button>}
+              {!isEditing && <DeleteButton type="StockCount" id={movement.id} name={`stock count of ${book?.title ?? 'book'} on ${movement.businessDate}`} onError={setError}
+                onDone={(done) => { setMessage(done); void refresh() }} />}
             </div>
             {isEditing ? <div className="creator-card-body">
               <label>Count date<input type="date" value={countEditDate} onChange={(event) => setCountEditDate(event.target.value)} /></label>

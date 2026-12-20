@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import AlphabetFilter from '../../components/AlphabetFilter'
+import DeleteButton from '../../components/DeleteButton'
 import { matchesAlphabetFilter, sortByName } from '../../domain/alphabetFilter'
 import { todayLocal } from '../../domain/dates'
 import { repository } from '../../db/localRepository'
@@ -101,7 +102,7 @@ export default function FairCloseTab({ data, fairId, setFairId, refresh, setMess
     <section className="list-panel"><h2>Fair closing records</h2><AlphabetFilter label="Fair first letter" value={recordLetter} onChange={setRecordLetter} />
       {sortByName(shownClosings, fairName).filter((close) => matchesAlphabetFilter(fairName(close), recordLetter)).map((close) => {
         const edits = auditsFor(auditLogs, 'FairClosing', close.id, ['fair-closing-edited', 'fair-closing-posted'])
-        return <div className="list-row" key={close.id}><span><strong>{fairNames.get(close.fairId) ?? 'Unknown fair'}</strong><small>{close.businessDate} · {close.nextFairId ? `Carry forward to ${fairNames.get(close.nextFairId) ?? 'unknown fair'}` : 'No carry-forward fair'} · {close.reason}</small>{edits.map((audit) => <small key={audit.id}>{audit.operation === 'fair-closing-posted' ? 'Posted' : `Edited ${audit.createdAt.slice(0, 10)}`} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(close)}>Edit</button></div>
+        return <div className="list-row" key={close.id}><span><strong>{fairNames.get(close.fairId) ?? 'Unknown fair'}</strong><small>{close.businessDate} · {close.nextFairId ? `Carry forward to ${fairNames.get(close.nextFairId) ?? 'unknown fair'}` : 'No carry-forward fair'} · {close.reason}</small>{edits.map((audit) => <small key={audit.id}>{audit.operation === 'fair-closing-posted' ? 'Posted' : `Edited ${audit.createdAt.slice(0, 10)}`} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startEdit(close)}>Edit</button><DeleteButton type="FairClosing" id={close.id} name={`fair close of ${fairNames.get(close.fairId) ?? 'fair'}`} onError={setError} onDone={(done) => { if (editingId === close.id) { setEditingId(''); setCorrectionReason('') }; setMessage(done); void refresh() }} /></div>
       })}
       {!shownClosings.some((close) => matchesAlphabetFilter(fairName(close), recordLetter)) && <p>No fair closings match this filter.</p>}
     </section>

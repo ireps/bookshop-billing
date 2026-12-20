@@ -9,6 +9,7 @@ import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
 import { supplyFormSchema } from '../../forms/schemas'
 import Field from '../../components/Field'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import type { Supply, TabProps } from './usePartnersData'
 
@@ -138,7 +139,7 @@ export default function SuppliesTab({ data, refresh, shown, setMessage, setError
       const history = supply.priceHistory?.length ? supply.priceHistory : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
       const duplicates = supplies.filter((item) => item.id !== supply.id && item.bookId === supply.bookId && item.settlementPartnerId === supply.settlementPartnerId)
       return <div className="supply-entry" key={supply.id}>
-        <div className="supply-meta"><strong>{name} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit price'}</button></div>
+        <div className="supply-meta"><strong>{name} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit price'}</button><DeleteButton type="BookSupply" id={supply.id} name={name} onError={setError} onDone={(done) => { if (editingSupplyId === supply.id) setEditingSupplyId(''); setMessage(done); void refresh() }} /></div>
         <ul className="price-history">{history.map((price) => <li key={price.effectiveDate}>From {price.effectiveDate}: MRP ₹{(price.mrpPaise / 100).toFixed(2)} · Sale ₹{(price.salePricePaise / 100).toFixed(2)}</li>)}</ul>
         {duplicates.map((other) => <p className="hint" key={other.id}>
           This book has another price line from {partner?.name ?? 'this supplier'} (from {other.effectiveDate}, MRP ₹{(other.mrpPaise / 100).toFixed(2)}).{' '}

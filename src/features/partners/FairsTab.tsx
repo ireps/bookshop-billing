@@ -8,6 +8,7 @@ import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
 import { fairFormSchema } from '../../forms/schemas'
 import Field from '../../components/Field'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import { INITIAL_FORM_DEFAULTS, type Fair, type FormDefaults, type TabProps } from './usePartnersData'
 
@@ -109,6 +110,7 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
           <div><strong>{fair.name}</strong><small>{fair.startDate} – {fair.endDate} · {fair.status} · {fair.billBooks.join(', ')}</small><EditHistory audits={audits} entityType="Fair" entityId={fair.id} /></div>
           <span>{fair.location}</span>
           <button className="secondary" onClick={() => editFair(fair)}>Edit fair</button>
+          <DeleteButton type="Fair" id={fair.id} name={fair.name} onError={setError} onDone={(done) => { if (editingFairId === fair.id) cancelFairEdit(); setMessage(done); void refresh() }} />
         </>}
       </div>
     })}{fairs.length > 0 && !fairs.some((fair) => shown(fair.name)) && <p>No fairs match this filter.</p>}</section>

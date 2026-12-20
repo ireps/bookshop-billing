@@ -7,6 +7,7 @@ import { todayLocal } from '../domain/dates'
 import type { EntityEnvelope } from '../types/domain'
 import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
+import DeleteButton from '../components/DeleteButton'
 
 type Bill = Extract<EntityEnvelope, { type: 'SalesBill' }>
 type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
@@ -142,7 +143,9 @@ export default function Bills() {
         {payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash' ? 'Cash' : 'Online'} {money(payment.amountPaise)}{payment.reference ? ` · ${payment.reference}` : ''}
       </li>)}</ul>}
       {detail.returns.length > 0 && <><h3>Returns</h3><ul>{detail.returns.map((item) => <li key={item.id}>
-        {item.businessDate} · {item.lines.map((line) => `${detail.lines.find((entry) => entry.line.id === line.salesLineId)?.title ?? 'Book'} × ${line.quantity}`).join(', ')} · refund {money(item.refundPaise)} ({item.refundMode}) · {item.reason}
+        {item.businessDate} · {item.lines.map((line) => `${detail.lines.find((entry) => entry.line.id === line.salesLineId)?.title ?? 'Book'} × ${line.quantity}`).join(', ')} · refund {money(item.refundPaise)} ({item.refundMode}) · {item.reason}{' '}
+        <DeleteButton type="SalesReturn" id={item.id} name={`return from ${item.businessDate}`} onError={setError}
+          onDone={(done) => { setMessage(done); void openDetail(detail.bill.id).then(refresh) }} />
       </li>)}</ul></>}
       <h3>History</h3>
       <ul>{detail.audits.map((audit) => <li key={audit.id}>
@@ -153,6 +156,10 @@ export default function Bills() {
         {returnable.length > 0 && <button className="primary" onClick={() => setReturning(true)}>Return books</button>}
         {detail.returns.length === 0 && <button className="secondary" onClick={() => setVoiding(true)}>Void bill</button>}
       </div>}
+      <div className="bill-actions">
+        <DeleteButton type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
+          onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
+      </div>
       {canChange && returning && <div className="return-form form-grid">
         <h3 className="full-row">Return books</h3>
         {returnable.map((item) => {
