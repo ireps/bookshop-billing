@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { changeDue } from '../../domain/cash'
 import { quickCashAmounts } from '../../domain/tileColors'
 import { sortByName } from '../../domain/alphabetFilter'
@@ -24,6 +24,8 @@ interface Props {
   onCancelEdit: () => void
   /** Keeps this bill's number aside (with what is in it) to finish later. */
   onPark: () => void
+  /** Narrow screens: closes the bill sheet so books can be tapped into it. */
+  onAddBooks: () => void
   onEditLastBill: (bill: SalesBill) => void
   onRepeatLastBill: (bill: SalesBill) => void
   /** Name of the fair the bill is for. */
@@ -35,7 +37,7 @@ interface Props {
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onAddBooks, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -150,6 +152,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
       })}
     </ul>}
 
+    {/* Beside the books the tiles are already in view; over them (narrow screens) this goes back to them. */}
+    {!empty && <Button variant="outline" className="side:hidden" onClick={onAddBooks}><Plus aria-hidden />Add books</Button>}
     {!empty && packs.length === 0 && lines.length > 1 && <details className="group text-sm" open={combo !== ''}>
       <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">One price for these books (combo)</summary>
       <div className="mt-2 grid gap-2">
