@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 61 tests pass: pricing, transactions, database migration, phase 1 audit fixes, and UI tests (happy-dom and Testing Library).
+- 84 tests pass: pricing, transactions, database migration, phase 1 and 2 audit work, and UI tests (happy-dom and Testing Library).
 - TypeScript and production Vite build pass.
 - Lint completes with React hook warnings only, and runs in CI.
 - Production dependency audit has been run.
@@ -49,3 +49,14 @@ Status: complete by explicit owner authorization.
 - Dates: todayLocal() gives the device's local date for defaults and price lookups.
 - Catalogue: inactive books, supplies and partners are hidden in Sales and Receive; Sales lists books by creator whatever the creator's partner type.
 - Receipt edits that would push stock below zero are rejected; stock counts that match post nothing and say so.
+
+## Phase 2: faster selling
+
+- Search: one "Search book or artist" box in Sales, Inventory (Receive and Count) and Partners, plus one letter bar per screen. Searching opens every matching card.
+- Save & next bill: after saving, the fair, bill book and date stay, the cart clears and the next bill number is filled in.
+- Cash received: for cash and split payments, checkout shows the change due or how much is short (display only, not stored).
+- Toasts: success and error messages are pinned to the bottom of the screen; errors move focus to the first invalid field.
+- Void dialog: preset reasons (wrong book, customer cancelled, duplicate entry) or another reason with details, instead of window.prompt.
+- Hash routes: #/sales, #/inventory/count and so on, so the back gesture and reloads keep the screen.
+- Receive: quantities can be typed (numeric keypad) as well as tapped.
+- Stock count: enter counts for any number of books and post them in one go; each row says the difference in plain words.

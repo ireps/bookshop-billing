@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { InventoryService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
+import SearchBox from '../components/SearchBox'
+import Toast from '../components/Toast'
+import { matchesSearch } from '../domain/search'
+import { describeDifference } from '../domain/stockCount'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 import { activeCatalog } from '../domain/catalog'
 import { todayLocal } from '../domain/dates'
@@ -22,8 +26,8 @@ function snapshotNumber(snapshot: unknown, key: string): number | undefined {
 
 export default function Inventory() {
   const repository = new LocalRepository()
-  const initialTab = useAppStore((state) => state.inventoryTab)
-  const [tab, setTab] = useState<'receive' | 'count' | 'postings'>(initialTab)
+  const tab = useAppStore((state) => state.inventoryTab)
+  const setTab = useAppStore((state) => state.openInventory)
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [creators, setCreators] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
@@ -37,15 +41,17 @@ export default function Inventory() {
   const [movements, setMovements] = useState<InventoryMovement[]>([])
   const [audits, setAudits] = useState<AuditLog[]>([])
   const [date, setDate] = useState(todayLocal)
-  const [selected, setSelected] = useState<Record<string, number>>({})
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({})
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [reason, setReason] = useState('')
   const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const dismissMessage = useCallback(() => setMessage(''), [])
+  const dismissError = useCallback(() => setError(''), [])
   const [expandedCreator, setExpandedCreator] = useState('')
   const [partnerLetter, setPartnerLetter] = useState('')
-  const [bookLetter, setBookLetter] = useState('')
+  const [search, setSearch] = useState('')
   const [postingLetter, setPostingLetter] = useState('')
   const [editingReceiptId, setEditingReceiptId] = useState('')
   const [receiptEditDate, setReceiptEditDate] = useState('')
@@ -82,28 +88,43 @@ export default function Inventory() {
 
   useEffect(() => { void refresh() }, [fairId])
 
+  function wholeNumber(text: string) {
+    const value = Number(text)
+    return text.trim() !== '' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+  }
+
   async function receive() {
     setError(''); setMessage('')
     if (!fairId) return setError('Select a fair')
-    const lines = Object.entries(selected).filter(([, quantity]) => quantity > 0).map(([bookSupplyId, quantity]) => ({ bookSupplyId, quantity }))
+    const entries = Object.entries(receiveQuantities).filter(([, text]) => text.trim() !== '')
+    if (entries.some(([, text]) => wholeNumber(text) === undefined)) return setError('Quantities must be whole numbers of 0 or more')
+    const lines = entries.map(([bookSupplyId, text]) => ({ bookSupplyId, quantity: wholeNumber(text)! })).filter((line) => line.quantity > 0)
     try {
       await new InventoryService(repository).receive(fairId, date, lines)
-      setSelected({}); setMessage('Stock receipt saved.')
+      const total = lines.reduce((sum, line) => sum + line.quantity, 0)
+      setReceiveQuantities({}); setMessage(`Stock receipt saved: ${total} ${total === 1 ? 'copy' : 'copies'}.`)
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Receipt could not be saved') }
   }
 
-  async function adjust(bookSupplyId: string) {
+  async function postWholeCount() {
     setError(''); setMessage('')
     if (!fairId) return setError('Select a fair')
+    const entries = Object.entries(counts)
+    if (entries.some(([, text]) => wholeNumber(text) === undefined)) return setError('Each count must be a whole number of 0 or more')
     try {
-      const counted = counts[bookSupplyId] ?? String(stock[bookSupplyId] ?? 0)
-      if (!counted.trim()) return setError('Enter the counted quantity')
-      const posted = await new InventoryService(repository).adjust(fairId, bookSupplyId, Number(counted), reason, date)
-      setCounts((current) => { const next = { ...current }; delete next[bookSupplyId]; return next })
-      setMessage(posted ? 'Stock count posted.' : 'The count matches the calculated stock, so nothing was posted.')
+      const posted = await new InventoryService(repository).postCount(
+        fairId, entries.map(([bookSupplyId, text]) => ({ bookSupplyId, countedQuantity: wholeNumber(text)! })), reason, date,
+      )
+      setCounts({})
+      setMessage(posted === 0 ? 'Every count matches the calculated stock, so nothing was posted.' : `${posted} ${posted === 1 ? 'count' : 'counts'} posted.`)
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Stock count could not be saved') }
+  }
+
+  function chooseFair(nextFairId: string) {
+    // Typed quantities and counts belong to the fair they were entered for.
+    setFairId(nextFairId); setReceiveQuantities({}); setCounts({})
   }
 
   function startReceiptEdit(receipt: InventoryReceipt) {
@@ -163,16 +184,11 @@ export default function Inventory() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Stock count could not be updated') }
   }
 
-  const creatorBooks = (creatorId: string) => books.filter((book) => book.creatorPartnerId === creatorId && activeBookIds.has(book.id))
   const activeSupplies = supplies.filter((supply) => activeSupplyIds.has(supply.id))
-  const booksForLetter = (items: Book[]) => sortByName(items, (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, bookLetter))
   const publisherSupply = (supply: BookSupply) => {
     const partner = partners.find((item) => item.id === supply.settlementPartnerId)
     return partner?.partnerType === 'publisher' || partner?.partnerType === 'mixed'
   }
-  const suppliesForCreator = (bookList: Book[]) => activeSupplies.filter((supply) =>
-    bookList.some((book) => book.id === supply.bookId) && !publisherSupply(supply))
-  const suppliesForPublisher = (publisherId: string) => activeSupplies.filter((supply) => supply.settlementPartnerId === publisherId)
   const supplierFor = (supply: BookSupply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? ''
   const suppliesForPartner = (partnerId: string) => supplies.filter((supply) => supply.settlementPartnerId === partnerId)
   const bookForSupply = (supplyId: string) => {
@@ -184,30 +200,83 @@ export default function Inventory() {
     return supply ? supplierFor(supply) : ''
   }
   const partnerName = (partnerId: string) => partners.find((partner) => partner.id === partnerId)?.name ?? ''
-  const visibleCreators = sortByName(creators, (creator) => creator.name).filter((creator) => matchesAlphabetFilter(creator.name, partnerLetter))
-  const visiblePublishers = sortByName(publishers, (publisher) => publisher.name).filter((publisher) => matchesAlphabetFilter(publisher.name, partnerLetter))
-  const hasBooksForLetter = visibleCreators.some((creator) => suppliesForCreator(booksForLetter(creatorBooks(creator.id))).length > 0)
-    || visiblePublishers.some((publisher) => {
-      const publisherSupplies = suppliesForPublisher(publisher.id)
-      return booksForLetter(books.filter((book) => publisherSupplies.some((supply) => supply.bookId === book.id))).length > 0
-    })
+  const creatorName = (book: Book) => partnerName(book.creatorPartnerId)
+
+  // Receive and Count list creators (their own supplies) then publishers (supplies they settle), filtered by one
+  // letter bar (partner name) and the search box (book, creator or supplier). Searching opens every matching card.
+  const searching = search.trim() !== ''
+  const groupFor = (key: string, partner: Extract<EntityEnvelope, { type: 'Partner' }>, kind: 'creator' | 'publisher', candidates: BookSupply[]) => {
+    const entries = sortByName(books.filter((book) => activeBookIds.has(book.id)), (book) => book.title).map((book) => ({
+      book,
+      supplies: candidates.filter((supply) => supply.bookId === book.id
+        && matchesSearch(search, book.title, creatorName(book), supplierFor(supply))),
+    })).filter((entry) => entry.supplies.length > 0)
+    return { key, partner, kind, entries }
+  }
+  const stockGroups = [
+    ...sortByName(creators, (creator) => creator.name).map((creator) => groupFor(creator.id, creator, 'creator',
+      activeSupplies.filter((supply) => !publisherSupply(supply) && books.find((book) => book.id === supply.bookId)?.creatorPartnerId === creator.id))),
+    ...sortByName(publishers, (publisher) => publisher.name).map((publisher) => groupFor(`publisher:${publisher.id}`, publisher, 'publisher',
+      activeSupplies.filter((supply) => supply.settlementPartnerId === publisher.id))),
+  ].filter((group) => group.entries.length > 0 && matchesAlphabetFilter(group.partner.name, partnerLetter))
+  const hasPartners = creators.length > 0 || publishers.length > 0
+
+  const renderGroups = (row: (book: Book, supply: BookSupply) => ReactNode, closedLabel: string) => <>
+    {stockGroups.map((group) => {
+      const open = searching || expandedCreator === group.key
+      const groupSupplies = group.entries.flatMap((entry) => entry.supplies)
+      return <section className="creator-card" key={group.key}>
+        <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(expandedCreator === group.key ? '' : group.key)}>
+          <span><strong>{group.partner.name}</strong><small>{group.kind === 'publisher' ? 'Publisher · ' : ''}{group.entries.length} books · {groupSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} in stock</small></span>
+          <span>{open ? 'Hide books' : closedLabel}</span>
+        </button>
+        {open && <div className="creator-card-body">{group.entries.map((entry) => <div className="creator-book" key={entry.book.id}>
+          <strong>{entry.book.title}</strong>
+          {entry.supplies.map((supply) => row(entry.book, supply))}
+        </div>)}</div>}
+      </section>
+    })}
+    {hasPartners && stockGroups.length === 0 && <p>No books match this search.</p>}
+  </>
+
   const visibleReceipts = sortByName(receipts.filter((receipt) => receipt.fairId === fairId && receipt.status === 'posted'), (receipt) => partnerName(receipt.partnerId))
     .filter((receipt) => matchesAlphabetFilter(partnerName(receipt.partnerId), postingLetter))
   const visibleCountMovements = sortByName(
     movements.filter((movement) => movement.fairId === fairId && movement.sourceType === 'StockCount' && movement.movementType === 'adjustment'),
     (movement) => bookForSupply(movement.bookSupplyId)?.title ?? '',
   ).filter((movement) => matchesAlphabetFilter(bookForSupply(movement.bookSupplyId)?.title ?? '', postingLetter))
+  const receiveTotal = Object.values(receiveQuantities).reduce((sum, text) => sum + (wholeNumber(text) ?? 0), 0)
+  const changeQuantity = (supplyId: string, delta: number) => setReceiveQuantities((current) => {
+    const text = current[supplyId] ?? ''
+    const value = text.trim() === '' ? 0 : wholeNumber(text)
+    if (value === undefined) return current // leave an invalid typed value for the user to correct
+    return { ...current, [supplyId]: String(Math.max(0, value + delta)) }
+  })
   const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity" key={supply.id}>
     <span>{supplierFor(supply)} · stock {stock[supply.id] ?? 0}</span>
-    <button className="quantity-button" aria-label={`Remove one ${book.title}`} onClick={() => setSelected((value) => ({ ...value, [supply.id]: Math.max(0, (value[supply.id] ?? 0) - 1) }))}>−</button>
-    <output>{selected[supply.id] ?? 0}</output>
-    <button className="quantity-button" aria-label={`Add one ${book.title}`} onClick={() => setSelected((value) => ({ ...value, [supply.id]: (value[supply.id] ?? 0) + 1 }))}>+</button>
+    <button className="quantity-button" aria-label={`Remove one ${book.title}`} onClick={() => changeQuantity(supply.id, -1)}>−</button>
+    <input className="quantity-input" type="number" inputMode="numeric" min="0" step="1" placeholder="0"
+      aria-label={`Quantity received of ${book.title} from ${supplierFor(supply)}`}
+      value={receiveQuantities[supply.id] ?? ''}
+      onChange={(event) => setReceiveQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
+    <button className="quantity-button" aria-label={`Add one ${book.title}`} onClick={() => changeQuantity(supply.id, 1)}>+</button>
   </div>
-  const countRow = (book: Book, supply: BookSupply) => <div className="count-book" key={supply.id}>
-    <div><strong>{book.title}</strong><small>{supplierFor(supply)} · calculated {stock[supply.id] ?? 0}</small></div>
-    <label>Count<input type="number" min="0" inputMode="numeric" value={counts[supply.id] ?? String(stock[supply.id] ?? 0)} onChange={(event) => setCounts((current) => ({ ...current, [supply.id]: event.target.value }))} /></label>
-    <button className="secondary" disabled={!reason.trim()} onClick={() => adjust(supply.id)}>Post count</button>
-  </div>
+  const enteredCounts = Object.keys(counts).length
+  const countRow = (book: Book, supply: BookSupply) => {
+    const expected = stock[supply.id] ?? 0
+    const entered = counts[supply.id]
+    const counted = entered === undefined ? undefined : wholeNumber(entered)
+    return <div className="count-book" key={supply.id}>
+      <div><strong>{book.title}</strong><small>{supplierFor(supply)} · expected {expected}</small></div>
+      <input className="quantity-input" type="number" min="0" step="1" inputMode="numeric"
+        aria-label={`Counted ${book.title} from ${supplierFor(supply)}`}
+        value={entered ?? String(expected)}
+        onChange={(event) => setCounts((current) => ({ ...current, [supply.id]: event.target.value }))} />
+      <span className={counted === undefined ? 'count-difference' : counted === expected ? 'count-difference success' : 'count-difference error'}>
+        {entered === undefined ? '' : counted === undefined ? 'Enter a whole number' : describeDifference(counted, expected)}
+      </span>
+    </div>
+  }
 
   return <>
     <header className="page-header"><h1>Inventory</h1></header>
@@ -216,97 +285,35 @@ export default function Inventory() {
       <button className={tab === 'count' ? 'active' : ''} onClick={() => setTab('count')}>Stock count</button>
       <button className={tab === 'postings' ? 'active' : ''} onClick={() => setTab('postings')}>Postings</button>
     </div>
-    {message && <p className="success">{message}</p>}
-    {error && <p className="error">{error}</p>}
+    <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {tab === 'receive' ? (
       <section className="panel">
         <h2>Receive books</h2>
-        <label>Fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
         <label>Receipt date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+        <SearchBox value={search} onChange={setSearch} />
         <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
-        <AlphabetFilter label="Book first letter" value={bookLetter} onChange={setBookLetter} />
-        {visibleCreators.map((creator) => {
-          const creatorBookList = booksForLetter(creatorBooks(creator.id))
-          const creatorSupplies = suppliesForCreator(creatorBookList)
-          const visibleCreatorBooks = creatorBookList.filter((book) => creatorSupplies.some((supply) => supply.bookId === book.id))
-          const open = expandedCreator === creator.id
-          if (!visibleCreatorBooks.length) return null
-          return <section className="creator-card" key={creator.id}>
-            <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
-              <span><strong>{creator.name}</strong><small>{visibleCreatorBooks.length} books · {creatorSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} in stock</small></span>
-              <span>{open ? 'Hide books' : 'Show books'}</span>
-            </button>
-            {open && <div className="creator-card-body">{visibleCreatorBooks.map((book) => {
-              const bookSupplies = creatorSupplies.filter((supply) => supply.bookId === book.id)
-              return <div className="creator-book" key={book.id}>
-                <strong>{book.title}</strong>
-                {bookSupplies.map((supply) => receiptRow(book, supply))}
-              </div>
-            })}</div>}
-          </section>
-        })}
-        {visiblePublishers.map((publisher) => {
-          const publisherSupplies = suppliesForPublisher(publisher.id)
-          const publisherBooks = booksForLetter(books.filter((book) => publisherSupplies.some((supply) => supply.bookId === book.id)))
-          const visiblePublisherSupplies = publisherSupplies.filter((supply) => publisherBooks.some((book) => book.id === supply.bookId))
-          const open = expandedCreator === `publisher:${publisher.id}`
-          if (!publisherBooks.length) return null
-          return <section className="creator-card" key={`publisher:${publisher.id}`}>
-            <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : `publisher:${publisher.id}`)}>
-              <span><strong>{publisher.name}</strong><small>Publisher · {publisherBooks.length} books · {visiblePublisherSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} in stock</small></span>
-              <span>{open ? 'Hide books' : 'Show books'}</span>
-            </button>
-            {open && <div className="creator-card-body">{publisherBooks.map((book) => <div className="creator-book" key={book.id}>
-              <strong>{book.title}</strong>
-              {visiblePublisherSupplies.filter((supply) => supply.bookId === book.id).map((supply) => receiptRow(book, supply))}
-            </div>)}</div>}
-          </section>
-        })}
-        {(creators.length > 0 || publishers.length > 0) && !hasBooksForLetter && <p>No inventory books match this letter.</p>}
-        <button className="primary wide-action" onClick={receive}>Save received books</button>
+        {renderGroups(receiptRow, 'Show books')}
+        <button className="primary wide-action" disabled={receiveTotal === 0} onClick={() => void receive()}>{receiveTotal ? `Save received books (${receiveTotal})` : 'Save received books'}</button>
       </section>
     ) : tab === 'count' ? (
       <section className="panel">
         <h2>Post a physical count</h2>
-        <label>Fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
         <label>Count date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <label>Reason for stock counts<input value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <label>Reason for stock counts<input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <SearchBox value={search} onChange={setSearch} />
         <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
-        <AlphabetFilter label="Book first letter" value={bookLetter} onChange={setBookLetter} />
-        {visibleCreators.map((creator) => {
-          const creatorBookList = booksForLetter(creatorBooks(creator.id))
-          const creatorSupplies = suppliesForCreator(creatorBookList)
-          const visibleCreatorBooks = creatorBookList.filter((book) => creatorSupplies.some((supply) => supply.bookId === book.id))
-          const open = expandedCreator === creator.id
-          if (!visibleCreatorBooks.length) return null
-          return <section className="creator-card" key={creator.id}>
-            <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : creator.id)}>
-              <span><strong>{creator.name}</strong><small>{visibleCreatorBooks.length} books</small></span>
-              <span>{open ? 'Hide books' : 'Count stock'}</span>
-            </button>
-            {open && <div className="creator-card-body">{visibleCreatorBooks.flatMap((book) => creatorSupplies.filter((supply) => supply.bookId === book.id).map((supply) => countRow(book, supply)))}</div>}
-          </section>
-        })}
-        {visiblePublishers.map((publisher) => {
-          const publisherSupplies = suppliesForPublisher(publisher.id)
-          const publisherBooks = booksForLetter(books.filter((book) => publisherSupplies.some((supply) => supply.bookId === book.id)))
-          const visiblePublisherSupplies = publisherSupplies.filter((supply) => publisherBooks.some((book) => book.id === supply.bookId))
-          const open = expandedCreator === `publisher:${publisher.id}`
-          if (!publisherBooks.length) return null
-          return <section className="creator-card" key={`publisher:${publisher.id}`}>
-            <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(open ? '' : `publisher:${publisher.id}`)}>
-              <span><strong>{publisher.name}</strong><small>Publisher · {publisherBooks.length} books</small></span>
-              <span>{open ? 'Hide books' : 'Count stock'}</span>
-            </button>
-            {open && <div className="creator-card-body">{publisherBooks.flatMap((book) => visiblePublisherSupplies.filter((supply) => supply.bookId === book.id).map((supply) => countRow(book, supply)))}</div>}
-          </section>
-        })}
-        {(creators.length > 0 || publishers.length > 0) && !hasBooksForLetter && <p>No inventory books match this letter.</p>}
+        {renderGroups(countRow, 'Count stock')}
+        <button className="primary wide-action" disabled={!reason.trim() || enteredCounts === 0} onClick={() => void postWholeCount()}>
+          {enteredCounts ? `Post count (${enteredCounts} entered)` : 'Post count'}
+        </button>
+        {!reason.trim() && enteredCounts > 0 && <p className="error">Enter a reason before posting the count.</p>}
       </section>
     ) : (
       <section className="panel">
         <h2>Edit inventory postings</h2>
-        <label>Fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
         <AlphabetFilter label="Posting first letter" value={postingLetter} onChange={setPostingLetter} />
         <h3>Received stock</h3>
         {visibleReceipts.map((receipt) => {

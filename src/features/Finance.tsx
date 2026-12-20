@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { FinancialService, ExpenseService, SettlementService, ReconciliationService, FairCloseService, ReportingService } from '../services/finance'
 import { BackupService, deliverBackup, takeSelectedFile } from '../services/backup'
@@ -6,6 +6,7 @@ import { todayLocal } from '../domain/dates'
 import { useAppStore } from '../stores/appStore'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
+import Toast from '../components/Toast'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 
 export default function Finance(_props: { onLock: () => void }) {
@@ -26,6 +27,8 @@ export default function Finance(_props: { onLock: () => void }) {
   const [summary, setSummary] = useState({ billCount: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, operatingResultPaise: 0 })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const dismissMessage = useCallback(() => setMessage(''), [])
+  const dismissError = useCallback(() => setError(''), [])
 
   const recordBackup = useAppStore((state) => state.recordBackup)
   const lastBackupAt = useAppStore((state) => state.lastBackupAt)
@@ -300,8 +303,7 @@ export default function Finance(_props: { onLock: () => void }) {
     <div className="segmented finance-tabs">
       {([['summary','Money'],['partners','Partner balances'],['expenses','Expenses'],['settlements','Settlements'],['reports','Reports'],['close','Fair close'],['backup','Backup']] as const).map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
     </div>
-    {message && <p className="success">{message}</p>}
-    {error && <p className="error">{error}</p>}
+    <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {tab === 'summary' && <section className="action-grid finance-grid">
       <button><strong>{money(summary.storeRetainedPaise)}</strong><span>Store retained revenue</span></button>
       <button><strong>{money(summary.partnerEarningsPaise)}</strong><span>Partner earnings</span></button>
@@ -316,7 +318,7 @@ export default function Finance(_props: { onLock: () => void }) {
       <section className="panel form-grid"><h2>{editingExpenseId ? 'Edit expense' : 'Add expense'}</h2>
         <label>Date<input type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} /></label>
         <label>Category<select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}><option value="electricity">Electricity</option><option value="food">Food</option><option value="miscellaneous">Miscellaneous</option><option value="packaging">Packaging</option><option value="printing">Printing</option><option value="stall">Stall rent</option><option value="transport">Transport</option></select></label>
-        <label>Amount in rupees<input type="number" min="0" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} /></label>
+        <label>Amount in rupees<input required type="number" min="0.01" step="0.01" value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} /></label>
         <label>Payment method<select value={expenseMode} onChange={(event) => setExpenseMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
         <label>Charge type<select value={expenseCharge} onChange={(event) => setExpenseCharge(event.target.value as 'overhead' | 'partner')}><option value="overhead">Stall overhead</option><option value="partner">Partner-specific</option></select></label>
         {expenseCharge === 'partner' && <label>Partner<select value={expensePartner} onChange={(event) => setExpensePartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>}
@@ -336,7 +338,7 @@ export default function Finance(_props: { onLock: () => void }) {
       <section className="panel form-grid"><h2>{editingSettlementId ? 'Edit settlement' : 'Record settlement'}</h2>
         <label>Partner<select value={settlementPartner} onChange={(event) => setSettlementPartner(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>Direction<select value={settlementDirection} onChange={(event) => setSettlementDirection(event.target.value as typeof settlementDirection)}><option value="paid-to-partner">Paid to partner</option><option value="received-from-partner">Received from partner</option></select></label>
-        <label>Amount in rupees<input type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} /></label>
+        <label>Amount in rupees<input required type="number" min="0.01" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} /></label>
         <label>Payment method<select value={settlementMode} onChange={(event) => setSettlementMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
         <label>Reference<input value={settlementReference} onChange={(event) => setSettlementReference(event.target.value)} /></label>
         <label>Settlement date<input type="date" value={settlementDate} onChange={(event) => setSettlementDate(event.target.value)} /></label>
@@ -369,7 +371,7 @@ export default function Finance(_props: { onLock: () => void }) {
       <section className="panel form-grid"><h2>{editingFairCloseId ? 'Edit fair closing' : 'Fair closing'}</h2>
       <label>Closing date<input type="date" value={fairCloseDate} onChange={(event) => setFairCloseDate(event.target.value)} /></label>
       <label>Carry forward to<select value={nextFairId} onChange={(event) => setNextFairId(event.target.value)}><option value="">No next fair yet</option>{sortByName(fairs.filter((fair) => fair.id !== fairId), (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-      <label>Closing reason<input value={fairCloseReason} onChange={(event) => setFairCloseReason(event.target.value)} /></label>
+      <label>Closing reason<input required value={fairCloseReason} onChange={(event) => setFairCloseReason(event.target.value)} /></label>
       {editingFairCloseId && <label>Reason for correction<input value={fairCloseCorrectionReason} onChange={(event) => setFairCloseCorrectionReason(event.target.value)} /></label>}
       <div className="full-row list-panel"><h3>Physical inventory classification</h3>
         {unlinkedSupplies.length > 0 && <p className="error">{unlinkedSupplies.length} supply record(s) have no matching book record. They are labeled Unlinked book supply below.</p>}
