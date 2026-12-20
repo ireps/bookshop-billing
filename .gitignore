@@ -27,3 +27,5 @@ dist-ssr
 *.sqlite*
 .env*
 coverage/
+test-results/
+playwright-report/
