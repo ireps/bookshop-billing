@@ -8,6 +8,8 @@ import type { EntityEnvelope } from './types/domain'
 import Inventory from './features/Inventory'
 import Sales from './features/Sales'
 import FinanceArea from './features/Finance'
+import AlphabetFilter from './components/AlphabetFilter'
+import { matchesAlphabetFilter, sortByName } from './domain/alphabetFilter'
 
 type Screen = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
 
@@ -58,36 +60,51 @@ function Partners() {
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
   const [supplies, setSupplies] = useState<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>([])
+  const [masterAudits, setMasterAudits] = useState<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>([])
   const [tab, setTab] = useState<'fair' | 'creators' | 'partners' | 'books' | 'supplies'>('fair')
   const [fairName, setFairName] = useState('')
   const [fairLocation, setFairLocation] = useState('')
   const [fairBillBooks, setFairBillBooks] = useState('A')
   const [fairStart, setFairStart] = useState(new Date().toISOString().slice(0, 10))
   const [fairEnd, setFairEnd] = useState(new Date().toISOString().slice(0, 10))
+  const [fairDiscount, setFairDiscount] = useState('10')
+  const [editingFairId, setEditingFairId] = useState('')
+  const [fairDraft, setFairDraft] = useState<{ name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscount: string; billBooks: string }>()
+  const [fairCorrectionReason, setFairCorrectionReason] = useState('')
   const [name, setName] = useState('')
   const [partnerType, setPartnerType] = useState<'creator' | 'publisher' | 'mixed'>('creator')
   const [share, setShare] = useState('5000')
   const [partnerContact, setPartnerContact] = useState('')
   const [partnerNotes, setPartnerNotes] = useState('')
   const [editingPartnerId, setEditingPartnerId] = useState('')
+  const [partnerActive, setPartnerActive] = useState(true)
+  const [partnerCorrectionReason, setPartnerCorrectionReason] = useState('')
   const [title, setTitle] = useState('')
   const [creatorId, setCreatorId] = useState('')
   const [isbn, setIsbn] = useState('')
+  const [edition, setEdition] = useState('')
+  const [bookActive, setBookActive] = useState(true)
+  const [editingBookId, setEditingBookId] = useState('')
+  const [bookCorrectionReason, setBookCorrectionReason] = useState('')
   const [supplyBookId, setSupplyBookId] = useState('')
   const [supplyPartnerId, setSupplyPartnerId] = useState('')
   const [supplyMrp, setSupplyMrp] = useState('')
   const [supplySalePrice, setSupplySalePrice] = useState('')
   const [supplyShare, setSupplyShare] = useState('5000')
+  const [supplyEffectiveDate, setSupplyEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [editingSupplyId, setEditingSupplyId] = useState('')
   const [supplyDraft, setSupplyDraft] = useState<{
     bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
-    storeShare: string; effectiveDate: string
+    storeShare: string; effectiveDate: string; active: boolean; correctionReason: string
   }>()
-  const [fairSeriesDraft, setFairSeriesDraft] = useState<Record<string, string>>({})
   const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [alphabetLetter, setAlphabetLetter] = useState('')
   const setDestination = useAppStore((state) => state.setDestination)
+  const editHistory = (entityType: string, entityId: string) => masterAudits
+    .filter((audit) => audit.entityType === entityType && audit.entityId === entityId && audit.operation === `${entityType.toLowerCase()}-edited`)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
 
   async function refresh() {
     setFairs(await new FairService(repository).list())
@@ -95,6 +112,7 @@ function Partners() {
     const catalogue = await new BookService(repository).list()
     setBooks(catalogue.books)
     setSupplies(catalogue.supplies)
+    setMasterAudits((await repository.getAll('AuditLog')) as Extract<EntityEnvelope, { type: 'AuditLog' }>[])
     const inventory = await new InventoryService(repository).availableStock()
     setStock(inventory)
   }
@@ -102,26 +120,50 @@ function Partners() {
   useEffect(() => { void refresh() }, [])
 
   async function addFair() {
-    if (!fairName.trim()) return
-    await new FairService(repository).create({
-      name: fairName.trim(), location: fairLocation.trim(), startDate: fairStart, endDate: fairEnd,
-      status: 'active', defaultDiscountBps: 1000,
-      billBooks: [...new Set(fairBillBooks.split(',').map((code) => code.trim()).filter(Boolean))],
-    })
-    setFairName(''); setFairLocation(''); setFairBillBooks('A'); setMessage('Fair saved.')
-    await refresh()
+    setError(''); setMessage('')
+    try {
+      await new FairService(repository).create({
+        name: fairName.trim(), location: fairLocation.trim(), startDate: fairStart, endDate: fairEnd,
+        status: 'active', defaultDiscountBps: Math.round(Number(fairDiscount) * 100),
+        billBooks: [...new Set(fairBillBooks.split(',').map((code) => code.trim()).filter(Boolean))],
+      })
+      setFairName(''); setFairLocation(''); setFairBillBooks('A'); setFairDiscount('10'); setMessage('Fair saved.')
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Fair could not be saved') }
   }
 
-  async function saveFairSeries(fair: Extract<EntityEnvelope, { type: 'Fair' }>) {
-    const billBooks = [...new Set((fairSeriesDraft[fair.id] ?? fair.billBooks.join(',')).split(',').map((code) => code.trim()).filter(Boolean))]
+  function editFair(fair: Extract<EntityEnvelope, { type: 'Fair' }>) {
+    setEditingFairId(fair.id)
+    setFairDraft({
+      name: fair.name, location: fair.location, startDate: fair.startDate, endDate: fair.endDate,
+      status: fair.status, defaultDiscount: String(fair.defaultDiscountBps / 100), billBooks: fair.billBooks.join(', '),
+    })
+    setFairCorrectionReason('')
+    setError('')
+  }
+
+  async function saveFair(fair: Extract<EntityEnvelope, { type: 'Fair' }>) {
+    if (!fairDraft) return
+    const billBooks = [...new Set(fairDraft.billBooks.split(',').map((code) => code.trim()).filter(Boolean))]
     if (!billBooks.length) {
       setMessage('Keep at least one bill book series for each fair.')
       return
     }
-    await new FairService(repository).update({ ...fair, billBooks })
-    setFairSeriesDraft((current) => ({ ...current, [fair.id]: billBooks.join(', ') }))
-    setMessage(`Bill books updated for ${fair.name}.`)
-    await refresh()
+    setError(''); setMessage('')
+    try {
+      await new FairService(repository).update({
+        ...fair, name: fairDraft.name.trim(), location: fairDraft.location.trim(),
+        startDate: fairDraft.startDate, endDate: fairDraft.endDate, status: fairDraft.status,
+        defaultDiscountBps: Math.round(Number(fairDraft.defaultDiscount) * 100), billBooks,
+      }, fairCorrectionReason)
+      setEditingFairId(''); setFairDraft(undefined); setFairCorrectionReason('')
+      setMessage(`Fair ${fairDraft.name} updated.`)
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Fair could not be updated') }
+  }
+
+  function cancelFairEdit() {
+    setEditingFairId(''); setFairDraft(undefined); setFairCorrectionReason('')
   }
 
   function editPartner(partner: Extract<EntityEnvelope, { type: 'Partner' }>) {
@@ -131,6 +173,8 @@ function Partners() {
     setShare(String(partner.defaultStoreShareBps))
     setPartnerContact(partner.contact)
     setPartnerNotes(partner.notes)
+    setPartnerActive(partner.active)
+    setPartnerCorrectionReason('')
     setError('')
   }
 
@@ -149,14 +193,16 @@ function Partners() {
           contact: partnerContact.trim(),
           notes: partnerNotes.trim(),
           defaultStoreShareBps: Number(share),
-        })
+          active: partnerActive,
+        }, partnerCorrectionReason)
       } else {
         await partnerService.create({
           name: name.trim(), partnerType, contact: partnerContact.trim(), notes: partnerNotes.trim(),
-          defaultStoreShareBps: Number(share), active: true,
+          defaultStoreShareBps: Number(share), active: partnerActive,
         })
       }
       setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setEditingPartnerId('')
+      setPartnerActive(true); setPartnerCorrectionReason('')
       setMessage(existing ? 'Partner updated.' : 'Partner saved.')
       await refresh()
     } catch (caught) {
@@ -164,13 +210,44 @@ function Partners() {
     }
   }
 
+  function editBook(book: Extract<EntityEnvelope, { type: 'Book' }>) {
+    setEditingBookId(book.id)
+    setTitle(book.title)
+    setCreatorId(book.creatorPartnerId)
+    setIsbn(book.isbn)
+    setEdition(book.edition)
+    setBookActive(book.active)
+    setBookCorrectionReason('')
+    setError('')
+  }
+
+  function cancelBookEdit() {
+    setEditingBookId(''); setBookCorrectionReason('')
+    setTitle(''); setCreatorId(''); setIsbn(''); setEdition(''); setBookActive(true)
+  }
+
   async function addBook() {
     if (!title.trim() || !creatorId) return
-    await new BookService(repository).createBook({
-      title: title.trim(), creatorPartnerId: creatorId, isbn: isbn.trim(), edition: '', active: true,
-    })
-    setTitle(''); setIsbn(''); setMessage('Book saved.')
-    await refresh()
+    setError(''); setMessage('')
+    try {
+      const service = new BookService(repository)
+      const existing = books.find((book) => book.id === editingBookId)
+      if (editingBookId && !existing) throw new Error('Book not found')
+      if (existing) {
+        await service.updateBook({
+          ...existing, title: title.trim(), creatorPartnerId: creatorId,
+          isbn: isbn.trim(), edition: edition.trim(), active: bookActive,
+        }, bookCorrectionReason)
+      } else {
+        await service.createBook({
+          title: title.trim(), creatorPartnerId: creatorId, isbn: isbn.trim(),
+          edition: edition.trim(), active: bookActive,
+        })
+      }
+      setTitle(''); setIsbn(''); setEdition(''); setBookActive(true); setEditingBookId(''); setBookCorrectionReason('')
+      setMessage(existing ? 'Book updated.' : 'Book saved.')
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Book could not be saved') }
   }
 
   async function addSupply() {
@@ -181,9 +258,9 @@ function Partners() {
       mrpPaise,
       salePricePaise: supplySalePrice === '' ? Math.floor(mrpPaise * 0.9) : Math.round(Number(supplySalePrice) * 100),
       storeShareBps: Number(supplyShare),
-      effectiveDate: new Date().toISOString().slice(0, 10), active: true,
+      effectiveDate: supplyEffectiveDate, active: true,
     })
-    setSupplyMrp(''); setSupplySalePrice(''); setMessage('Book supply saved.')
+    setSupplyMrp(''); setSupplySalePrice(''); setSupplyEffectiveDate(new Date().toISOString().slice(0, 10)); setMessage('Book supply saved.')
     await refresh()
   }
 
@@ -198,6 +275,8 @@ function Partners() {
       salePrice: (prices.salePricePaise / 100).toFixed(2),
       storeShare: String(supply.storeShareBps / 100),
       effectiveDate: today < supply.effectiveDate ? supply.effectiveDate : today,
+      active: supply.active,
+      correctionReason: '',
     })
     setError('')
   }
@@ -214,6 +293,8 @@ function Partners() {
         salePricePaise: Math.round(Number(supplyDraft.salePrice) * 100),
         storeShareBps: Math.round(Number(supplyDraft.storeShare) * 100),
         priceEffectiveDate: supplyDraft.effectiveDate,
+        active: supplyDraft.active,
+        correctionReason: supplyDraft.correctionReason,
       })
       setEditingSupplyId('')
       setSupplyDraft(undefined)
@@ -233,6 +314,7 @@ function Partners() {
       <button className={tab === 'books' ? 'active' : ''} onClick={() => setTab('books')}>Books</button>
       <button className={tab === 'supplies' ? 'active' : ''} onClick={() => setTab('supplies')}>Supplies</button>
     </div>
+    <AlphabetFilter label="Record first letter" value={alphabetLetter} onChange={setAlphabetLetter} />
     {message && <p className="success">{message}</p>}
     {error && <p className="error">{error}</p>}
     {tab === 'fair' && <>
@@ -242,24 +324,41 @@ function Partners() {
         <label>Bill books / series (comma separated)<input value={fairBillBooks} onChange={(event) => setFairBillBooks(event.target.value)} placeholder="A, B, Online" /></label>
         <label>Start date<input type="date" value={fairStart} onChange={(event) => setFairStart(event.target.value)} /></label>
         <label>End date<input type="date" value={fairEnd} onChange={(event) => setFairEnd(event.target.value)} /></label>
+        <label>Default discount (%)<input type="number" min="0" max="100" step="0.01" value={fairDiscount} onChange={(event) => setFairDiscount(event.target.value)} /></label>
         <button className="primary" onClick={addFair}>Save fair</button>
       </section>
-      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : fairs.map((fair) => <div className="fair-row" key={fair.id}>
-        <div><strong>{fair.name}</strong><small>{fair.startDate} – {fair.endDate}</small></div>
-        <label>Bill books<input value={fairSeriesDraft[fair.id] ?? fair.billBooks.join(', ')} onChange={(event) => setFairSeriesDraft((current) => ({ ...current, [fair.id]: event.target.value }))} /></label>
-        <button className="secondary" onClick={() => void saveFairSeries(fair)}>Save series</button>
-      </div>)}</section>
+      <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : sortByName(fairs, (fair) => fair.name).filter((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)).map((fair) => {
+        const editing = editingFairId === fair.id && fairDraft
+        return <div className={`fair-row${editing ? ' editing' : ''}`} key={fair.id}>
+          {editing ? <>
+            <label>Name<input value={fairDraft.name} onChange={(event) => setFairDraft({ ...fairDraft, name: event.target.value })} /></label>
+            <label>Location<input value={fairDraft.location} onChange={(event) => setFairDraft({ ...fairDraft, location: event.target.value })} /></label>
+            <label>Start date<input type="date" value={fairDraft.startDate} onChange={(event) => setFairDraft({ ...fairDraft, startDate: event.target.value })} /></label>
+            <label>End date<input type="date" value={fairDraft.endDate} onChange={(event) => setFairDraft({ ...fairDraft, endDate: event.target.value })} /></label>
+            <label>Status<select value={fairDraft.status} onChange={(event) => setFairDraft({ ...fairDraft, status: event.target.value as 'active' | 'closed' })}><option value="active">Active</option><option value="closed">Closed</option></select></label>
+            <label>Default discount (%)<input type="number" min="0" max="100" step="0.01" value={fairDraft.defaultDiscount} onChange={(event) => setFairDraft({ ...fairDraft, defaultDiscount: event.target.value })} /></label>
+            <label>Bill books / series<input value={fairDraft.billBooks} onChange={(event) => setFairDraft({ ...fairDraft, billBooks: event.target.value })} /></label>
+            <label>Reason for correction<input value={fairCorrectionReason} onChange={(event) => setFairCorrectionReason(event.target.value)} /></label>
+            <button className="primary" disabled={!fairCorrectionReason.trim()} onClick={() => void saveFair(fair)}>Save fair</button>
+            <button className="secondary" onClick={cancelFairEdit}>Cancel</button>
+          </> : <>
+            <div><strong>{fair.name}</strong><small>{fair.startDate} – {fair.endDate} · {fair.status} · {fair.billBooks.join(', ')}</small>{editHistory('Fair', fair.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</div>
+            <span>{fair.location}</span>
+            <button className="secondary" onClick={() => editFair(fair)}>Edit fair</button>
+          </>}
+        </div>
+      })}{fairs.length > 0 && !fairs.some((fair) => matchesAlphabetFilter(fair.name, alphabetLetter)) && <p>No fairs match this letter.</p>}</section>
     </>}
     {tab === 'creators' && <section className="creator-grid">
-      {partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed').map((creator) => {
-        const creatorBooks = books.filter((book) => book.creatorPartnerId === creator.id)
+      {sortByName(partners.filter((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed'), (creator) => creator.name).filter((creator) => matchesAlphabetFilter(creator.name, alphabetLetter)).map((creator) => {
+        const creatorBooks = sortByName(books.filter((book) => book.creatorPartnerId === creator.id), (book) => book.title)
         const creatorSupplies = supplies.filter((supply) => creatorBooks.some((book) => book.id === supply.bookId))
         return <article className="creator-card" key={creator.id}>
           <div className="creator-card-header static"><span><strong>{creator.name}</strong><small>{creatorBooks.length} books · {creatorSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} available</small></span></div>
           <div className="creator-card-body">
             {creatorBooks.map((book) => <div className="creator-book" key={book.id}>
               <strong>{book.title}</strong>
-              {creatorSupplies.filter((supply) => supply.bookId === book.id).map((supply) => <div className="supply-meta" key={supply.id}>
+              {sortByName(creatorSupplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => <div className="supply-meta" key={supply.id}>
                 <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
                 <span>Sale ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).salePricePaise / 100).toFixed(2)}</span>
                 <button className="secondary" onClick={() => { editSupply(supply); setTab('supplies') }}>Edit supply</button>
@@ -270,6 +369,7 @@ function Partners() {
           </div>
         </article>
       })}
+      {partners.some((partner) => partner.partnerType === 'creator' || partner.partnerType === 'mixed') && !partners.some((partner) => (partner.partnerType === 'creator' || partner.partnerType === 'mixed') && matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No creators match this letter.</p>}
     </section>}
     {tab === 'partners' && <>
       <section className="panel form-grid"><h2>{editingPartnerId ? 'Edit partner' : 'Add partner'}</h2>
@@ -278,46 +378,68 @@ function Partners() {
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(share) / 100} onChange={(event) => setShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
         <label>Contact<input value={partnerContact} onChange={(event) => setPartnerContact(event.target.value)} /></label>
         <label>Notes<input value={partnerNotes} onChange={(event) => setPartnerNotes(event.target.value)} /></label>
-        <button className="primary" onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
-        {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000') }}>Cancel edit</button>}
+        <label>Active<select value={partnerActive ? 'yes' : 'no'} onChange={(event) => setPartnerActive(event.target.value === 'yes')}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
+        {editingPartnerId && <label>Reason for correction<input value={partnerCorrectionReason} onChange={(event) => setPartnerCorrectionReason(event.target.value)} /></label>}
+        <button className="primary" disabled={Boolean(editingPartnerId) && !partnerCorrectionReason.trim()} onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
+        {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setPartnerActive(true); setPartnerCorrectionReason('') }}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : partners.map((partner) => <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{partner.partnerType}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}</section>
+      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small>{editHistory('Partner', partner.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => matchesAlphabetFilter(partner.name, alphabetLetter)) && <p>No partners match this letter.</p>}</section>
     </>}
     {tab === 'books' && <>
-      <section className="panel form-grid"><h2>Add book</h2>
+      <section className="panel form-grid"><h2>{editingBookId ? 'Edit book' : 'Add book'}</h2>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label>Creator<select value={creatorId} onChange={(event) => setCreatorId(event.target.value)}><option value="">Select creator</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Creator<select value={creatorId} onChange={(event) => setCreatorId(event.target.value)}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>ISBN<input value={isbn} onChange={(event) => setIsbn(event.target.value)} /></label>
-        <button className="primary" onClick={addBook} disabled={!creatorId}>Save book</button>
+        <label>Edition<input value={edition} onChange={(event) => setEdition(event.target.value)} /></label>
+        <label>Active<select value={bookActive ? 'yes' : 'no'} onChange={(event) => setBookActive(event.target.value === 'yes')}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
+        {editingBookId && <label>Reason for correction<input value={bookCorrectionReason} onChange={(event) => setBookCorrectionReason(event.target.value)} /></label>}
+        <button className="primary" onClick={addBook} disabled={!creatorId || (Boolean(editingBookId) && !bookCorrectionReason.trim())}>{editingBookId ? 'Save changes' : 'Save book'}</button>
+        {editingBookId && <button className="secondary" onClick={cancelBookEdit}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : books.map((book) => <div className="list-row" key={book.id}><strong>{book.title}</strong><span>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</span></div>)}</section>
+      <section className="list-panel"><h2>Books</h2>{books.length === 0 ? <p>No books added.</p> : sortByName(books, (book) => book.title).filter((book) => matchesAlphabetFilter(book.title, alphabetLetter)).map((book) => <div className="list-row" key={book.id}><span><strong>{book.title}</strong><small>{partners.find((partner) => partner.id === book.creatorPartnerId)?.name ?? 'Unknown creator'} · {book.edition || 'No edition'} · {book.active ? 'Active' : 'Inactive'}</small><small>{supplies.filter((supply) => supply.bookId === book.id).length} supplies</small>{editHistory('Book', book.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => editBook(book)}>Edit</button></div>)}{books.length > 0 && !books.some((book) => matchesAlphabetFilter(book.title, alphabetLetter)) && <p>No books match this letter.</p>}</section>
     </>}
     {tab === 'supplies' && <>
       <section className="panel form-grid"><h2>Add stock supply</h2>
-        <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{books.map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
-        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => setSupplyPartnerId(event.target.value)}><option value="">Select partner</option>{partners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
+        <label>Book<select value={supplyBookId} onChange={(event) => setSupplyBookId(event.target.value)}><option value="">Select book</option>{sortByName(books, (book) => book.title).map((book) => <option value={book.id} key={book.id}>{book.title}</option>)}</select></label>
+        <label>Settlement partner<select value={supplyPartnerId} onChange={(event) => setSupplyPartnerId(event.target.value)}><option value="">Select partner</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></label>
         <label>MRP in rupees per copy<input type="number" min="0" step="0.01" value={supplyMrp} onChange={(event) => setSupplyMrp(event.target.value)} /></label>
         <label>Sale price in rupees<input type="number" min="0" step="0.01" value={supplySalePrice} onChange={(event) => setSupplySalePrice(event.target.value)} placeholder={supplyMrp ? `Default ₹${(Number(supplyMrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} /></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(supplyShare) / 100} onChange={(event) => setSupplyShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
-        <button className="primary" onClick={addSupply} disabled={!supplyBookId || !supplyPartnerId || !supplyMrp}>Save supply</button>
+        <label>Supply and prices effective from<input type="date" required value={supplyEffectiveDate} onChange={(event) => setSupplyEffectiveDate(event.target.value)} /></label>
+        <button className="primary" onClick={addSupply} disabled={!supplyBookId || !supplyPartnerId || !supplyMrp || !supplyEffectiveDate}>Save supply</button>
       </section>
-      <section className="list-panel"><h2>Supplies</h2>{supplies.length === 0 ? <p>No supplies added.</p> : supplies.map((supply) => {
+      <section className="list-panel"><h2>Supplies</h2>{supplies.length === 0 ? <p>No supplies added.</p> : sortByName(supplies, (supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return `${bookTitle} ${partnerName}`
+      }).filter((supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
+      }).map((supply) => {
         const book = books.find((item) => item.id === supply.bookId)
         const partner = partners.find((item) => item.id === supply.settlementPartnerId)
         const prices = supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10))
         return <div className="supply-entry" key={supply.id}>
           <div className="supply-meta"><strong>{book?.title ?? 'Unknown book'} · {partner?.name ?? 'Unknown partner'} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit supply'}</button></div>
+          {editHistory('BookSupply', supply.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}
           {editingSupplyId === supply.id && supplyDraft && <div className="form-grid supply-editor">
-            <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{books.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
-            <label>Settlement partner<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{partners.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+            <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{sortByName(books, (item) => item.title).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+            <label>Settlement partner<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
             <label>MRP (₹)<input type="number" min="0" step="0.01" value={supplyDraft.mrp} onChange={(event) => setSupplyDraft({ ...supplyDraft, mrp: event.target.value })} /></label>
             <label>Sale price (₹)<input type="number" min="0" step="0.01" value={supplyDraft.salePrice} onChange={(event) => setSupplyDraft({ ...supplyDraft, salePrice: event.target.value })} /></label>
             <label>OnlyCartoons share (%)<input type="number" min="0" max="100" step="0.01" value={supplyDraft.storeShare} onChange={(event) => setSupplyDraft({ ...supplyDraft, storeShare: event.target.value })} /></label>
             <label>Prices apply from<input type="date" value={supplyDraft.effectiveDate} onChange={(event) => setSupplyDraft({ ...supplyDraft, effectiveDate: event.target.value })} /></label>
-            <button className="primary" onClick={() => void saveSupply(supply)}>Save supply</button>
+            <label>Active<select value={supplyDraft.active ? 'yes' : 'no'} onChange={(event) => setSupplyDraft({ ...supplyDraft, active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
+            <label>Reason for correction<input value={supplyDraft.correctionReason} onChange={(event) => setSupplyDraft({ ...supplyDraft, correctionReason: event.target.value })} /></label>
+            <button className="primary" disabled={!supplyDraft.correctionReason.trim()} onClick={() => void saveSupply(supply)}>Save supply</button>
           </div>}
         </div>
-      })}</section>
+      })}{supplies.length > 0 && !supplies.some((supply) => {
+        const bookTitle = books.find((item) => item.id === supply.bookId)?.title ?? ''
+        const partnerName = partners.find((item) => item.id === supply.settlementPartnerId)?.name ?? ''
+        return matchesAlphabetFilter(bookTitle, alphabetLetter) || matchesAlphabetFilter(partnerName, alphabetLetter)
+      }) && <p>No supplies match this letter.</p>}</section>
     </>}
   </>
 }

@@ -1,11 +1,26 @@
 import type { EntityEnvelope } from '../types/domain'
-import { LocalRepository } from '../db/localRepository'
+import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import { supplyPriceAtDate } from '../domain/pricing'
+
+function auditUpdate(before: EntityEnvelope, after: EntityEnvelope, reason: string): Extract<EntityEnvelope, { type: 'AuditLog' }> {
+  return {
+    type: 'AuditLog', id: crypto.randomUUID(), entityType: before.type, entityId: before.id,
+    operation: `${before.type.toLowerCase()}-edited`, beforeSnapshot: before, afterSnapshot: after,
+    reason, createdAt: new Date().toISOString(),
+  }
+}
+
+function validDate(date: string) {
+  const parsedDate = Date.parse(`${date}T00:00:00Z`)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(parsedDate)
+    && new Date(parsedDate).toISOString().slice(0, 10) === date
+}
 
 export class FairService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
   async create(input: Omit<Extract<EntityEnvelope, { type: 'Fair' }>, 'type' | 'id' | 'updatedAt'>) {
+    this.validate(input)
     const fair: Extract<EntityEnvelope, { type: 'Fair' }> = {
       type: 'Fair',
       id: crypto.randomUUID(),
@@ -15,11 +30,28 @@ export class FairService {
     await this.repository.put(fair, fair.id)
     return fair
   }
-  async update(fair: Extract<EntityEnvelope, { type: 'Fair' }>) {
-    if (!fair.billBooks.length || fair.billBooks.some((code) => !code.trim())) throw new Error('A fair must keep at least one bill-book series')
-    await this.repository.put({ ...fair, updatedAt: new Date().toISOString() }, fair.id)
+  async update(fair: Extract<EntityEnvelope, { type: 'Fair' }>, reason = 'Fair details edited') {
+    this.validate(fair)
+    if (!reason.trim()) throw new Error('A reason for editing the fair is required')
+    const previous = (await this.list()).find((item) => item.id === fair.id)
+    if (!previous) throw new Error('Fair not found')
+    const updated = { ...fair, updatedAt: new Date().toISOString() }
+    const audit = auditUpdate(previous, updated, reason)
+    await this.repository.applyChanges(
+      [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
   }
   list() { return this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]> }
+
+  private validate(fair: Omit<Extract<EntityEnvelope, { type: 'Fair' }>, 'type' | 'id' | 'updatedAt'> | Extract<EntityEnvelope, { type: 'Fair' }>) {
+    if (!fair.name.trim()) throw new Error('Fair name is required')
+    if (!fair.billBooks.length || fair.billBooks.some((code) => !code.trim())) throw new Error('A fair must keep at least one bill-book series')
+    if (!Number.isSafeInteger(fair.defaultDiscountBps) || fair.defaultDiscountBps < 0 || fair.defaultDiscountBps > 10_000) {
+      throw new Error('Default discount must be between 0 and 100 percent')
+    }
+    if (!validDate(fair.startDate) || !validDate(fair.endDate) || fair.startDate > fair.endDate) throw new Error('Enter a valid fair date range')
+  }
 }
 
 export class PartnerService {
@@ -35,12 +67,20 @@ export class PartnerService {
     await this.repository.put(partner, partner.id)
     return partner
   }
-  async update(partner: Extract<EntityEnvelope, { type: 'Partner' }>) {
+  async update(partner: Extract<EntityEnvelope, { type: 'Partner' }>, reason = 'Partner details edited') {
     if (!partner.name.trim()) throw new Error('Partner name is required')
+    if (!reason.trim()) throw new Error('A reason for editing the partner is required')
     if (!Number.isInteger(partner.defaultStoreShareBps) || partner.defaultStoreShareBps < 0 || partner.defaultStoreShareBps > 10_000) {
       throw new Error('Store share must be between 0 and 10,000 basis points')
     }
-    await this.repository.put({ ...partner, name: partner.name.trim(), updatedAt: new Date().toISOString() }, partner.id)
+    const previous = (await this.list()).find((item) => item.id === partner.id)
+    if (!previous) throw new Error('Partner not found')
+    const updated = { ...partner, name: partner.name.trim(), updatedAt: new Date().toISOString() }
+    const audit = auditUpdate(previous, updated, reason)
+    await this.repository.applyChanges(
+      [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
   }
   list() { return this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]> }
 }
@@ -57,6 +97,19 @@ export class BookService {
     }
     await this.repository.put(book, book.id)
     return book
+  }
+  async updateBook(book: Extract<EntityEnvelope, { type: 'Book' }>, reason = 'Book details edited') {
+    if (!book.title.trim() || !book.creatorPartnerId) throw new Error('Book title and creator are required')
+    if (!reason.trim()) throw new Error('A reason for editing the book is required')
+    const books = await this.repository.getAll('Book') as Extract<EntityEnvelope, { type: 'Book' }>[]
+    const previous = books.find((item) => item.id === book.id)
+    if (!previous) throw new Error('Book not found')
+    const updated = { ...book, title: book.title.trim(), updatedAt: new Date().toISOString() }
+    const audit = auditUpdate(previous, updated, reason)
+    await this.repository.applyChanges(
+      [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
   }
   async createSupply(input: Omit<Extract<EntityEnvelope, { type: 'BookSupply' }>, 'type' | 'id' | 'updatedAt'>) {
     const salePricePaise = input.salePricePaise ?? Math.floor(input.mrpPaise * 0.9)
@@ -80,10 +133,13 @@ export class BookService {
     salePricePaise: number
     storeShareBps: number
     priceEffectiveDate: string
+    active?: boolean
+    correctionReason?: string
   }) {
     const supplies = await this.repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
     const supply = supplies.find((item) => item.id === input.supplyId)
     if (!supply) throw new Error('Book supply not found')
+    if (!input.correctionReason?.trim()) throw new Error('A reason for editing the supply is required')
     this.validateSupplyPrices(input.mrpPaise, input.salePricePaise, input.storeShareBps, input.priceEffectiveDate)
     if (input.priceEffectiveDate < supply.effectiveDate) throw new Error('Price effective date cannot be before the supply start date')
 
@@ -99,7 +155,7 @@ export class BookService {
     }
 
     const latestPrice = [...history].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0]
-    await this.repository.put({
+    const updated = {
       ...supply,
       bookId: input.bookId,
       settlementPartnerId: input.settlementPartnerId,
@@ -107,8 +163,14 @@ export class BookService {
       salePricePaise: latestPrice.salePricePaise,
       priceHistory: history.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
       storeShareBps: input.storeShareBps,
+      active: input.active ?? supply.active,
       updatedAt: new Date().toISOString(),
-    }, supply.id)
+    }
+    const audit = auditUpdate(supply, updated, input.correctionReason)
+    await this.repository.applyChanges(
+      [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [],
+    )
   }
   async list() {
     const [books, supplies] = await Promise.all([
