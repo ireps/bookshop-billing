@@ -1,3 +1,18 @@
+import type { EntityEnvelope } from '../types/domain'
+
+export function supplyPriceAtDate(
+  supply: Extract<EntityEnvelope, { type: 'BookSupply' }>,
+  date: string,
+) {
+  const prices = supply.priceHistory?.length
+    ? supply.priceHistory
+    : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
+  const applicable = prices
+    .filter((price) => price.effectiveDate <= date)
+    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0]
+  return applicable ?? [...prices].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))[0]
+}
+
 export function mrpShare(grossMrpPaise: number, storeShareBps: number): number {
   if (!Number.isInteger(grossMrpPaise) || grossMrpPaise < 0) throw new Error('MRP must be a non-negative integer paise amount')
   if (!Number.isInteger(storeShareBps) || storeShareBps < 0 || storeShareBps > 10_000) throw new Error('Store share must be between 0 and 10,000 basis points')

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { LocalRepository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { InventoryService, SalesService } from '../services/transactions'
+import { supplyPriceAtDate } from '../domain/pricing'
 import type { EntityEnvelope } from '../types/domain'
 
 interface DraftLine {
   supply: Extract<EntityEnvelope, { type: 'BookSupply' }>
   quantity: number
+  mrpUnitPaise: number
   saleUnitPaise: number
 }
 
@@ -75,12 +77,12 @@ export default function Sales() {
 
   function addLine(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
     if (cartQuantity(supply.id) >= (stock[supply.id] ?? 0) + (originalLineQuantities[supply.id] ?? 0)) return
-    const saleUnitPaise = supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9)
+    const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
       return existing
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
-        : [...current, { supply, quantity: 1, saleUnitPaise }]
+        : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise }]
     })
   }
 
@@ -123,7 +125,7 @@ export default function Sales() {
     const paymentOnline = payments.filter((payment) => payment.paymentMode === 'online' || payment.paymentMode === 'split-online').reduce((sum, payment) => sum + payment.amountPaise, 0)
     const nextLines: DraftLine[] = oldLines.flatMap((line) => {
       const supply = supplies.find((item) => item.id === line.bookSupplyId)
-      return supply ? [{ supply, quantity: line.quantity, saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }] : []
+      return supply ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }] : []
     })
     setOriginalLineQuantities(Object.fromEntries(oldLines.map((line) => [line.bookSupplyId, line.quantity])))
     setFairId(bill.fairId); setBillBook(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
@@ -149,7 +151,7 @@ export default function Sales() {
           return {
             bookSupplyId: line.supply.id,
             quantity: line.quantity,
-            mrpUnitPaise: line.supply.mrpPaise,
+            mrpUnitPaise: line.mrpUnitPaise,
             saleUnitPaise: line.saleUnitPaise,
             storeShareBps: line.supply.storeShareBps,
             bookId: line.supply.bookId,
@@ -198,7 +200,14 @@ export default function Sales() {
         <label>Fair<select value={fairId} onChange={(event) => { setFairId(event.target.value); setBillBook(''); setBillNumber('') }}><option value="">Select fair</option>{fairs.map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
         <label>Bill book<select value={billBook} onChange={(event) => setBillBook(event.target.value)}>{billBooks.map((book) => <option key={book} value={book}>{book}</option>)}</select></label>
         <label>Bill number<input inputMode="numeric" value={billNumber} onChange={(event) => setBillNumber(event.target.value)} /></label>
-        <label>Sale date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+        <label>Sale date<input type="date" value={date} onChange={(event) => {
+          const nextDate = event.target.value
+          setDate(nextDate)
+          setLines((current) => current.map((line) => {
+            const price = supplyPriceAtDate(line.supply, nextDate)
+            return { ...line, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise }
+          }))
+        }} /></label>
       </section>
 
       <h2 className="section-title">Choose books</h2>
@@ -218,10 +227,11 @@ export default function Sales() {
                   const quantity = cartQuantity(supply.id)
                   const available = stock[supply.id] ?? 0
                   const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+                  const price = supplyPriceAtDate(supply, date)
                   return <button className="book-tile" key={supply.id} disabled={available <= quantity} onClick={() => addLine(supply)}>
                     <strong>{book.title}</strong>
                     <small>{partner?.name ?? creator.name}</small>
-                    <span>Sale {money(supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9))}</span>
+                    <span>Sale {money(price.salePricePaise)}</span>
                     <small>{quantity > 0 ? `${quantity} in cart · ` : ''}{Math.max(0, available - quantity)} available</small>
                     <span className="tile-add-label">{available <= quantity ? 'Out of stock' : quantity > 0 ? '+ Add another' : '+ Add to cart'}</span>
                   </button>

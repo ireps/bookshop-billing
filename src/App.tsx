@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { LocalRepository } from './db/localRepository'
 import { FairService, PartnerService, BookService } from './services/masterData'
 import { InventoryService } from './services/transactions'
+import { supplyPriceAtDate } from './domain/pricing'
 import { useAppStore } from './stores/appStore'
 import type { EntityEnvelope } from './types/domain'
 import Inventory from './features/Inventory'
@@ -74,10 +75,15 @@ function Partners() {
   const [supplyMrp, setSupplyMrp] = useState('')
   const [supplySalePrice, setSupplySalePrice] = useState('')
   const [supplyShare, setSupplyShare] = useState('5000')
-  const [supplyPriceDraft, setSupplyPriceDraft] = useState<Record<string, string>>({})
+  const [editingSupplyId, setEditingSupplyId] = useState('')
+  const [supplyDraft, setSupplyDraft] = useState<{
+    bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
+    storeShare: string; effectiveDate: string
+  }>()
   const [fairSeriesDraft, setFairSeriesDraft] = useState<Record<string, string>>({})
   const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const setDestination = useAppStore((state) => state.setDestination)
 
   async function refresh() {
@@ -148,11 +154,41 @@ function Partners() {
     await refresh()
   }
 
-  async function saveSupplyPrice(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
-    const value = Number(supplyPriceDraft[supply.id] ?? ((supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9)) / 100))
-    await new BookService(repository).updateSupplyPrice(supply.id, Math.round(value * 100))
-    setMessage('Sale price updated.')
-    await refresh()
+  function editSupply(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
+    const today = new Date().toISOString().slice(0, 10)
+    const prices = supplyPriceAtDate(supply, today)
+    setEditingSupplyId(supply.id)
+    setSupplyDraft({
+      bookId: supply.bookId,
+      settlementPartnerId: supply.settlementPartnerId,
+      mrp: (prices.mrpPaise / 100).toFixed(2),
+      salePrice: (prices.salePricePaise / 100).toFixed(2),
+      storeShare: String(supply.storeShareBps / 100),
+      effectiveDate: today < supply.effectiveDate ? supply.effectiveDate : today,
+    })
+    setError('')
+  }
+
+  async function saveSupply(supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) {
+    if (!supplyDraft) return
+    setError(''); setMessage('')
+    try {
+      await new BookService(repository).updateSupply({
+        supplyId: supply.id,
+        bookId: supplyDraft.bookId,
+        settlementPartnerId: supplyDraft.settlementPartnerId,
+        mrpPaise: Math.round(Number(supplyDraft.mrp) * 100),
+        salePricePaise: Math.round(Number(supplyDraft.salePrice) * 100),
+        storeShareBps: Math.round(Number(supplyDraft.storeShare) * 100),
+        priceEffectiveDate: supplyDraft.effectiveDate,
+      })
+      setEditingSupplyId('')
+      setSupplyDraft(undefined)
+      setMessage('Supply updated.')
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Supply could not be updated')
+    }
   }
 
   return <>
@@ -165,6 +201,7 @@ function Partners() {
       <button className={tab === 'supplies' ? 'active' : ''} onClick={() => setTab('supplies')}>Supplies</button>
     </div>
     {message && <p className="success">{message}</p>}
+    {error && <p className="error">{error}</p>}
     {tab === 'fair' && <>
       <section className="panel form-grid"><h2>Create fair</h2>
         <label>Name<input value={fairName} onChange={(event) => setFairName(event.target.value)} /></label>
@@ -190,9 +227,9 @@ function Partners() {
             {creatorBooks.map((book) => <div className="creator-book" key={book.id}>
               <strong>{book.title}</strong>
               {creatorSupplies.filter((supply) => supply.bookId === book.id).map((supply) => <div className="supply-meta" key={supply.id}>
-                <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supply.mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
-                <label>Sale price (₹)<input type="number" min="0" max={supply.mrpPaise / 100} step="0.01" value={supplyPriceDraft[supply.id] ?? ((supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9)) / 100).toFixed(2)} onChange={(event) => setSupplyPriceDraft((current) => ({ ...current, [supply.id]: event.target.value }))} /></label>
-                <button className="secondary" onClick={() => void saveSupplyPrice(supply)}>Save price</button>
+                <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
+                <span>Sale ₹{(supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10)).salePricePaise / 100).toFixed(2)}</span>
+                <button className="secondary" onClick={() => { editSupply(supply); setTab('supplies') }}>Edit supply</button>
               </div>)}
             </div>)}
             {creatorBooks.length === 0 && <p>No books registered.</p>}
@@ -231,9 +268,19 @@ function Partners() {
       <section className="list-panel"><h2>Supplies</h2>{supplies.length === 0 ? <p>No supplies added.</p> : supplies.map((supply) => {
         const book = books.find((item) => item.id === supply.bookId)
         const partner = partners.find((item) => item.id === supply.settlementPartnerId)
-        return <div className="supply-meta" key={supply.id}><strong>{book?.title ?? 'Unknown book'} · {partner?.name ?? 'Unknown partner'} · MRP ₹{(supply.mrpPaise / 100).toFixed(2)}</strong>
-          <label>Sale price (₹)<input type="number" min="0" max={supply.mrpPaise / 100} step="0.01" value={supplyPriceDraft[supply.id] ?? ((supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9)) / 100).toFixed(2)} onChange={(event) => setSupplyPriceDraft((current) => ({ ...current, [supply.id]: event.target.value }))} /></label>
-          <button className="secondary" onClick={() => void saveSupplyPrice(supply)}>Save price</button></div>
+        const prices = supplyPriceAtDate(supply, new Date().toISOString().slice(0, 10))
+        return <div className="supply-entry" key={supply.id}>
+          <div className="supply-meta"><strong>{book?.title ?? 'Unknown book'} · {partner?.name ?? 'Unknown partner'} · MRP ₹{(prices.mrpPaise / 100).toFixed(2)} · Sale ₹{(prices.salePricePaise / 100).toFixed(2)}</strong><span>{supply.active ? 'Active' : 'Inactive'}</span><button className="secondary" onClick={() => editingSupplyId === supply.id ? setEditingSupplyId('') : editSupply(supply)}>{editingSupplyId === supply.id ? 'Cancel' : 'Edit supply'}</button></div>
+          {editingSupplyId === supply.id && supplyDraft && <div className="form-grid supply-editor">
+            <label>Book<select value={supplyDraft.bookId} onChange={(event) => setSupplyDraft({ ...supplyDraft, bookId: event.target.value })}>{books.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+            <label>Settlement partner<select value={supplyDraft.settlementPartnerId} onChange={(event) => setSupplyDraft({ ...supplyDraft, settlementPartnerId: event.target.value })}>{partners.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+            <label>MRP (₹)<input type="number" min="0" step="0.01" value={supplyDraft.mrp} onChange={(event) => setSupplyDraft({ ...supplyDraft, mrp: event.target.value })} /></label>
+            <label>Sale price (₹)<input type="number" min="0" step="0.01" value={supplyDraft.salePrice} onChange={(event) => setSupplyDraft({ ...supplyDraft, salePrice: event.target.value })} /></label>
+            <label>OnlyCartoons share (%)<input type="number" min="0" max="100" step="0.01" value={supplyDraft.storeShare} onChange={(event) => setSupplyDraft({ ...supplyDraft, storeShare: event.target.value })} /></label>
+            <label>Prices apply from<input type="date" value={supplyDraft.effectiveDate} onChange={(event) => setSupplyDraft({ ...supplyDraft, effectiveDate: event.target.value })} /></label>
+            <button className="primary" onClick={() => void saveSupply(supply)}>Save supply</button>
+          </div>}
+        </div>
       })}</section>
     </>}
   </>

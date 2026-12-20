@@ -84,6 +84,8 @@ label { display: grid; gap: 8px; font-weight: 650; }
 .count-book small { display: block; color: #58706b; margin-top: 4px; }
 .count-book input { text-align: center; }
 .supply-meta { display: grid; grid-template-columns: minmax(220px, 1fr) 150px auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #e5ecea; }
+.supply-entry { border-top: 1px solid #e5ecea; padding: 0 0 12px; }
+.supply-editor { padding: 12px 0; }
 .creator-actions, .bill-actions { display: flex; gap: 10px; }
 .fair-row { grid-template-columns: minmax(180px, 1fr) minmax(180px, 300px) auto; border-top: 1px solid #e5ecea; padding: 12px 0; }
 .bill-row { grid-template-columns: minmax(160px, 1fr) auto; }
