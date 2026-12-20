@@ -268,3 +268,15 @@ describe('Best sellers review fix', () => {
     expect(order).toEqual(['Add Test Book to the bill', 'Add Publisher Book to the bill'])
   })
 })
+
+describe('Bill details always in view (backdated bills)', () => {
+  it('the fair, bill book, number and date are shown on the bill, not folded away, and a past date is marked', async () => {
+    await openTill()
+    const date = within(bill()).getByLabelText('Sale date') as HTMLInputElement
+    expect(date.closest('details')).toBeNull()
+    expect(within(bill()).getByLabelText('Bill number').closest('details')).toBeNull()
+    expect(within(bill()).queryByText('Backdated')).toBeNull()
+    fireEvent.change(date, { target: { value: '2026-12-01' } })
+    expect(await within(bill()).findByText('Backdated')).toBeTruthy()
+  })
+})

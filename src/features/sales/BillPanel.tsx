@@ -6,6 +6,7 @@ import { sortByName } from '../../domain/alphabetFilter'
 import Field from '../../components/Field'
 import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
+import { todayLocal } from '../../domain/dates'
 import { Input } from '../../components/ui/input'
 import { cn } from '../../lib/utils'
 import { money, packUnitPrice, type Book, type BookSupply, type Partner, type SalesBill } from './types'
@@ -68,7 +69,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="grid">
-        <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>{draft.parkedBillId && <Badge variant="warning">Parked</Badge>}</div>
+        <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>{draft.parkedBillId && <Badge variant="warning">Parked</Badge>}{draft.date < todayLocal() && <Badge variant="warning">Backdated</Badge>}</div>
         <p className="text-sm text-muted-foreground">{fairName || 'No fair chosen'} · {draft.date}{draft.receiptCount ? ` · ${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : ''}</p>
       </div>
       {editingBillId ? <Button variant="outline" onClick={onCancelEdit}>Cancel edit</Button>
@@ -77,10 +78,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           <Button variant="outline" disabled={saving || !fairId || !draft.billNumber} onClick={onPark}>Park bill</Button>
         </div>}
     </div>
-    <details className="group -mt-2" open={!fairId || undefined}>
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Change fair, bill book, number or date</summary>
-      <div className="pt-2">{details}</div>
-    </details>
+    {/* Always in view: bills are often entered later, so the date and number must be easy to check and change. */}
+    <div className="-mt-1">{details}</div>
 
     {lastBill && !editingBillId && <div className="grid gap-1 rounded-lg bg-muted/60 px-3 py-2 text-sm">
       <div className="flex items-center justify-between gap-2">
