@@ -49,16 +49,14 @@ async function saveTwoDuos() {
   expect(tile.textContent).toContain('Save ₹120.00')
   fireEvent.click(tile)
   fireEvent.click(screen.getByRole('button', { name: 'Add Duo combo pack' }))
-  fireEvent.click(screen.getByRole('button', { name: /View cart/ }))
-  const row = screen.getByText('Duo').closest('tr') as HTMLElement
-  expect(within(row).getByRole('status').textContent).toBe('2')
-  expect(within(row).getByText('Test Book, Publisher Book')).toBeTruthy()
-  expect(screen.getAllByText('₹800.00', { selector: 'dd' }).length).toBeGreaterThan(0)
-  expect(screen.queryByLabelText('Combo pack price (optional)')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
-  expect(screen.getByText(/Each combo pack’s price is split between its books/)).toBeTruthy()
+  const bill = screen.getByRole('region', { name: 'Bill' })
+  expect(within(bill).getByLabelText('Copies of Duo').textContent).toBe('2')
+  expect(within(bill).getByText('Test Book, Publisher Book')).toBeTruthy()
+  expect(within(bill).getAllByText('₹800.00').length).toBeGreaterThan(0)
+  expect(within(bill).queryByLabelText('Combo pack price (optional)')).toBeNull()
+  expect(within(bill).getByText(/Each combo pack’s price is split between its books/)).toBeTruthy()
   expect(screen.queryByText(/The combo price is split/)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
+  fireEvent.click(within(bill).getByRole('button', { name: 'Save bill · ₹800.00' }))
   await screen.findByText(/Bill 12 saved/)
 }
 
@@ -99,9 +97,9 @@ describe('Sales combo packs', () => {
       return found as HTMLElement
     })
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
-    const cartRow = (await screen.findByLabelText('More Duo')).closest('tr') as HTMLElement
-    expect(within(cartRow).getByRole('status').textContent).toBe('2')
-    expect(screen.getAllByRole('row')).toHaveLength(2)
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    expect((await within(bill).findByLabelText('Copies of Duo')).textContent).toBe('2')
+    expect(within(bill).getAllByRole('listitem')).toHaveLength(1)
     expect(screen.queryByLabelText('Remove one Test Book')).toBeNull()
     expect(screen.getByLabelText('More Duo')).toBeTruthy()
   })
@@ -116,7 +114,8 @@ describe('Sales combo packs', () => {
       return found as HTMLElement
     })
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
-    const cartRow = (await screen.findByLabelText('More Duo')).closest('tr') as HTMLElement
-    expect(within(cartRow).getAllByText('₹400.00 each').length).toBeGreaterThan(0)
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    await within(bill).findByLabelText('More Duo')
+    expect(within(bill).getAllByText('× ₹400.00').length).toBeGreaterThan(0)
   })
 })

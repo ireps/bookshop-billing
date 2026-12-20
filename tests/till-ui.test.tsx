@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../src/db/database'
+import { useAppStore } from '../src/stores/appStore'
+import Sales from '../src/features/Sales'
+import type { EntityEnvelope } from '../src/types/domain'
+import { repository, seedShop, type SeededShop } from './uiSeed'
+
+type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
+let shop: SeededShop
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+  window.location.hash = ''
+  useAppStore.setState({ destination: 'sales', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null })
+  shop = await seedShop()
+  localStorage.setItem('onlycartoons.currentFair', shop.fairAId)
+})
+
+afterEach(async () => {
+  cleanup()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+
+async function openTill() {
+  render(<Sales />)
+  await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+}
+const tile = (title: string) => screen.findByRole('button', { name: `Add ${title} to the bill` })
+const bill = () => screen.getByRole('region', { name: 'Bill' })
+const savedBill = async (number: string) => {
+  const bills = await repository.getAll('SalesBill') as Rec<'SalesBill'>[]
+  const found = bills.find((item) => item.fairId === shop.fairAId && item.billNumber === number)!
+  const lines = (await repository.getAll('SalesLine') as Rec<'SalesLine'>[]).filter((line) => line.billId === found.id)
+  const payments = (await repository.getAll('Payment') as Rec<'Payment'>[]).filter((payment) => payment.billId === found.id)
+  return { bill: found, lines, payments }
+}
+
+describe('One-screen till', () => {
+  it('shows every book without opening an artist, and artist buttons narrow the list', async () => {
+    await openTill()
+    expect(await tile('Test Book')).toBeTruthy()
+    expect(await tile('Publisher Book')).toBeTruthy()
+    const artists = screen.getByRole('group', { name: 'Artists' })
+    fireEvent.click(within(artists).getByRole('button', { name: 'Publisher Co' }))
+    expect(screen.queryByRole('button', { name: 'Add Test Book to the bill' })).toBeNull()
+    expect(await tile('Publisher Book')).toBeTruthy()
+    fireEvent.click(within(artists).getByRole('button', { name: 'All' }))
+    expect(await tile('Test Book')).toBeTruthy()
+  })
+
+  it('shows copies left and copies in the bill on the tile', async () => {
+    await openTill()
+    const button = await tile('Test Book')
+    expect(button.textContent).toContain('4 left')
+    fireEvent.click(button)
+    await waitFor(() => expect(button.textContent).toContain('1 in bill'))
+    expect(button.textContent).toContain('3 left')
+  })
+
+  it('builds the bill beside the books and saves it in one tap', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.click(await tile('Test Book'))
+    expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('2')
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Save bill · ₹396.00' }))
+    expect(await screen.findByText(/Bill 12 saved/)).toBeTruthy()
+    const saved = await savedBill('12')
+    expect(saved.lines[0].quantity).toBe(2)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('13'))
+  })
+
+  it('shows the last bill with an Edit button next to Save', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
+    await screen.findByText(/Bill 12 saved/)
+    expect(await within(bill()).findByText('Last bill A · 12 · ₹198.00')).toBeTruthy()
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Edit last bill' }))
+    expect(await within(bill()).findByLabelText('Reason for correction')).toBeTruthy()
+    expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('1')
+  })
+})
+
+describe('Price of a book in the bill', () => {
+  it('can be changed for this bill; the lower price comes out of the creator’s part', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.change(within(bill()).getByLabelText('Price of Test Book (₹ each)'), { target: { value: '150' } })
+    expect(within(bill()).getByText('List price ₹198.00')).toBeTruthy()
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Save bill · ₹150.00' }))
+    await screen.findByText(/Bill 12 saved/)
+    const [line] = (await savedBill('12')).lines
+    expect(line.saleUnitPaise).toBe(15000)
+    // OnlyCartoons keeps 50% of the ₹220 MRP; the creator gets the rest of ₹150.
+    expect(line.partnerEarningsPaise).toBe(4000)
+  })
+
+  it('cannot be more than the MRP', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.change(within(bill()).getByLabelText('Price of Test Book (₹ each)'), { target: { value: '250' } })
+    expect(within(bill()).getByText('Price can’t be more than the MRP (₹220.00)')).toBeTruthy()
+    expect((within(bill()).getByRole('button', { name: /^Save bill/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('is kept when the sale date changes', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.change(within(bill()).getByLabelText('Price of Test Book (₹ each)'), { target: { value: '150' } })
+    fireEvent.change(screen.getByLabelText('Sale date'), { target: { value: '2026-12-21' } })
+    expect((within(bill()).getByLabelText('Price of Test Book (₹ each)') as HTMLInputElement).value).toBe('150')
+    expect(within(bill()).getByRole('button', { name: 'Save bill · ₹150.00' })).toBeTruthy()
+  })
+})
+
+describe('Payment', () => {
+  it('works out the change for cash', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.change(within(bill()).getByLabelText('Customer gave (₹)'), { target: { value: '500' } })
+    expect(within(bill()).getByText('Change due ₹302.00')).toBeTruthy()
+  })
+
+  it('split payment has one cash and one online amount that add up to the total', async () => {
+    await openTill()
+    fireEvent.click(await tile('Test Book'))
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Split' }))
+    expect(within(bill()).queryByLabelText('Customer gave (₹)')).toBeNull()
+    expect(within(bill()).getAllByLabelText(/cash/i)).toHaveLength(1)
+    fireEvent.change(within(bill()).getByLabelText('Cash part (₹)'), { target: { value: '100' } })
+    expect((within(bill()).getByLabelText('Online part (₹)') as HTMLInputElement).value).toBe('98.00')
+    fireEvent.change(within(bill()).getByLabelText('Online part (₹)'), { target: { value: '48' } })
+    expect((within(bill()).getByLabelText('Cash part (₹)') as HTMLInputElement).value).toBe('150.00')
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
+    await screen.findByText(/Bill 12 saved/)
+    const { payments } = await savedBill('12')
+    expect(payments.map((payment) => [payment.paymentMode, payment.amountPaise]).sort()).toEqual([['cash', 15000], ['online', 4800]])
+  })
+})

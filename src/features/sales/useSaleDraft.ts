@@ -51,7 +51,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (!saved) return
     const keptLines = saved.lines.flatMap((line) => {
       const supply = suppliesById.get(line.supplyId)
-      return supply && supply.active !== false ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps }] : []
+      return supply && supply.active !== false ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps,
+        customPrice: line.saleUnitPaise !== supplyPriceAtDate(supply, saved.date).salePricePaise }] : []
     })
     const keptPacks = saved.packs.flatMap((entry) => {
       const pack = comboPacks.find((item) => item.id === entry.packId)
@@ -152,7 +153,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setDate(nextDate)
     setLines((current) => current.map((line) => {
       const price = supplyPriceAtDate(line.supply, nextDate)
-      return { ...line, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise }
+      return { ...line, mrpUnitPaise: price.mrpPaise, saleUnitPaise: line.customPrice ? line.saleUnitPaise : price.salePricePaise }
     }))
   }, [])
 
@@ -183,6 +184,39 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setCash(value)
     setOnline((Math.max(0, net - Math.round(Number(value || 0) * 100)) / 100).toFixed(2))
   }, [net])
+
+  /** Changes the online amount of a split payment and moves the rest of the total to cash. */
+  const changeSplitOnline = useCallback((value: string) => {
+    setOnline(value)
+    setCash((Math.max(0, net - Math.round(Number(value || 0) * 100)) / 100).toFixed(2))
+  }, [net])
+
+  /** Sets this bill's price of one book (in rupees, as typed); the creator's part absorbs any discount. */
+  const setLinePrice = useCallback((supplyId: string, text: string) => {
+    const rupees = Number(text)
+    const valid = text.trim() !== '' && Number.isFinite(rupees) && rupees >= 0
+    setLines((current) => current.map((line) => {
+      if (line.supply.id !== supplyId) return line
+      if (!valid) return { ...line, priceText: text }
+      const saleUnitPaise = Math.round(rupees * 100)
+      return { ...line, saleUnitPaise, priceText: undefined, customPrice: saleUnitPaise !== supplyPriceAtDate(line.supply, date).salePricePaise }
+    }))
+  }, [date])
+
+  /** Puts a book back to its list price for the sale date. */
+  const resetLinePrice = useCallback((supplyId: string) => {
+    setLines((current) => current.map((line) => line.supply.id === supplyId
+      ? { ...line, saleUnitPaise: supplyPriceAtDate(line.supply, date).salePricePaise, priceText: undefined, customPrice: false }
+      : line))
+  }, [date])
+
+  /** Why a line's price cannot be saved, if it cannot. */
+  const linePriceProblem = useCallback((line: DraftLine) => {
+    if (line.priceText !== undefined) return 'Enter the price in rupees'
+    if (line.saleUnitPaise > line.mrpUnitPaise) return `Price can’t be more than the MRP (₹${(line.mrpUnitPaise / 100).toFixed(2)})`
+    return ''
+  }, [])
+  const listPrice = useCallback((line: DraftLine) => supplyPriceAtDate(line.supply, date).salePricePaise, [date])
 
   /** Clears the cart (and returns to where the cashier was before an edit). The bill number is filled in by the effect or the caller. */
   const reset = useCallback(() => {
@@ -220,6 +254,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise,
         saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9),
         bundleShareBps: line.bundleShareBpsSnapshot ?? 0,
+        customPrice: (line.saleUnitPaise ?? 0) !== supplyPriceAtDate(supply, bill.businessDate).salePricePaise,
       }] : []
     })
     const originals: Record<string, number> = {}
@@ -254,7 +289,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     restored, dismissRestored: () => setRestored(false),
     billBook, setBillBook: setBillBookChoice, billNumber, setBillNumber, date, changeDate, changeFair,
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
-    paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, onlineReference, setOnlineReference,
+    paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
+    setLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
     cashReceived, setCashReceived, editingBillId, correctionReason, setCorrectionReason,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,

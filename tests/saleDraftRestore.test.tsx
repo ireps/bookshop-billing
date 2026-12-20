@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
@@ -33,9 +33,9 @@ async function renderSalesForFairA() {
 }
 
 async function addTestBook() {
-  fireEvent.change(screen.getByLabelText('Search book or artist'), { target: { value: 'test book' } })
-  fireEvent.click(await screen.findByRole('button', { name: /Test Book/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
 }
+const bill = () => screen.getByRole('region', { name: 'Bill' })
 
 describe('Unsaved bill after the app closes', () => {
   it('does not bring back a fair that closed in the meantime', async () => {
@@ -45,7 +45,7 @@ describe('Unsaved bill after the app closes', () => {
     fireEvent.change(fairSelect, { target: { value: shop.fairBId } })
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('23'))
     await addTestBook()
-    expect((await screen.findByRole('button', { name: /View cart/ })).textContent).toContain('1 book')
+    expect((await within(bill()).findByLabelText('Copies of Test Book')).textContent).toBe('1')
     cleanup()
     const fairB = (await repository.getAll('Fair') as Extract<EntityEnvelope, { type: 'Fair' }>[]).find((fair) => fair.id === shop.fairBId)!
     await repository.put({ ...fairB, status: 'closed' }, fairB.id)
@@ -58,11 +58,11 @@ describe('Unsaved bill after the app closes', () => {
     await renderSalesForFairA()
     await addTestBook()
     await addTestBook()
-    expect(screen.getByRole('button', { name: /View cart/ }).textContent).toContain('2 books')
+    expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('2')
     cleanup()
     render(<Sales />)
-    const cart = await screen.findByRole('button', { name: /View cart/ })
-    expect(cart.textContent).toContain('2 books')
+    const copies = await within(await screen.findByRole('region', { name: 'Bill' })).findByLabelText('Copies of Test Book')
+    expect(copies.textContent).toBe('2')
     expect(screen.getByText(/brought back the bill you hadn’t saved/)).toBeTruthy()
     expect((screen.getByLabelText('Fair') as HTMLSelectElement).value).toBe(shop.fairAId)
   })
@@ -70,15 +70,13 @@ describe('Unsaved bill after the app closes', () => {
   it('forgets the bill once it is saved or cleared', async () => {
     await renderSalesForFairA()
     await addTestBook()
-    fireEvent.click(screen.getByRole('button', { name: /View cart/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
     await screen.findByText(/Bill 12 saved/)
     cleanup()
     render(<Sales />)
     await screen.findByLabelText('Fair')
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(screen.queryByRole('button', { name: /View cart/ })).toBeNull()
+    expect(screen.queryByLabelText('Copies of Test Book')).toBeNull()
     expect(screen.queryByText(/brought back/)).toBeNull()
   })
 })

@@ -1,0 +1,162 @@
+import { X } from 'lucide-react'
+import { changeDue } from '../../domain/cash'
+import { sortByName } from '../../domain/alphabetFilter'
+import Field from '../../components/Field'
+import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { cn } from '../../lib/utils'
+import { money, type Book, type BookSupply, type Partner, type SalesBill } from './types'
+import type { SaleDraft } from './useSaleDraft'
+
+interface Props {
+  draft: SaleDraft
+  booksById: Map<string, Book>
+  suppliesById: Map<string, BookSupply>
+  partnersById: Map<string, Partner>
+  fairId: string
+  saving: boolean
+  lastBill?: SalesBill
+  onSave: () => void
+  onCancelEdit: () => void
+  onEditLastBill: (bill: SalesBill) => void
+}
+
+const rupees = (paise: number) => (paise / 100).toFixed(2)
+
+/** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
+export default function BillPanel({ draft, booksById, suppliesById, partnersById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill }: Props) {
+  const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
+  const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
+  const creatorOf = (bookId: string) => partnersById.get(booksById.get(bookId)?.creatorPartnerId ?? '')?.name ?? ''
+  const empty = lines.length === 0 && packs.length === 0
+
+  const cashPaise = Math.round(Number(cash || 0) * 100)
+  const onlinePaise = Math.round(Number(online || 0) * 100)
+  const tenderedPaise = Math.round(Number(cashReceived) * 100)
+  const tendered = paymentMode === 'cash' && cashReceived.trim() !== '' && Number.isSafeInteger(tenderedPaise) && tenderedPaise >= 0 ? changeDue(tenderedPaise, net) : undefined
+
+  // Why the bill cannot be saved yet, if it cannot (shown under the button).
+  const problem = empty ? ''
+    : !fairId ? 'Choose a fair.'
+    : !draft.billNumber ? 'Enter the bill number.'
+    : lines.some((line) => draft.linePriceProblem(line)) ? 'Fix the price marked in red.'
+    : !Number.isSafeInteger(net) || net < 0 ? 'The total is not a valid amount.'
+    : combo !== '' && net > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
+    : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
+    : paymentMode === 'split' && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
+    : editingBillId && !correctionReason.trim() ? 'Give a reason for the correction.'
+    : ''
+
+  const modes = [['cash', 'Cash'], ['online', 'Online'], ['split', 'Split']] as const
+  function chooseMode(mode: typeof modes[number][0]) {
+    draft.setPaymentMode(mode)
+    // Split starts with everything in cash; typing either amount moves the rest to the other.
+    if (mode === 'split' && cash === '' && online === '') draft.changeSplitCash(rupees(net))
+  }
+
+  return <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-xs" aria-label="Bill">
+    <div className="flex items-start justify-between gap-2">
+      <div className="grid">
+        <h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>
+        <p className="text-sm text-muted-foreground">{draft.date}{draft.receiptCount ? ` · ${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : ''}</p>
+      </div>
+      {editingBillId && <Button size="sm" variant="outline" onClick={onCancelEdit}>Cancel edit</Button>}
+    </div>
+
+    {empty && <p className="text-sm text-muted-foreground">Tap a book to add it to the bill.</p>}
+
+    {!empty && <ul className="grid divide-y">
+      {packs.map(({ pack, quantity }) => <li className="grid gap-1 py-2 first:pt-0" key={pack.id}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="grid min-w-0"><strong className="font-medium">{pack.name}</strong><small className="text-xs text-muted-foreground">{pack.items.map((item) => title(suppliesById.get(item.bookSupplyId)?.bookId ?? '')).join(', ')}</small></div>
+          <span className="font-medium tabular-nums">{money(quantity * pack.pricePaise)}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="icon-sm" aria-label={`Fewer ${pack.name}`} onClick={() => draft.changePackQuantity(pack.id, -1)}>−</Button>
+          <output aria-label={`Copies of ${pack.name}`} className="min-w-6 text-center font-medium tabular-nums">{quantity}</output>
+          <Button variant="outline" size="icon-sm" aria-label={`More ${pack.name}`} disabled={draft.packAtLimit(pack)} onClick={() => draft.changePackQuantity(pack.id, 1)}>+</Button>
+          <span className="text-sm text-muted-foreground tabular-nums">× {money(pack.pricePaise)}</span>
+        </div>
+      </li>)}
+      {sortByName(lines, (line) => title(line.supply.bookId)).map((line) => {
+        const bookTitle = title(line.supply.bookId)
+        const problemText = draft.linePriceProblem(line)
+        const listPrice = draft.listPrice(line)
+        return <li className="grid gap-1.5 py-2 first:pt-0" key={line.supply.id}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="grid min-w-0"><strong className="font-medium">{bookTitle}</strong><small className="text-xs text-muted-foreground">{creatorOf(line.supply.bookId)} · MRP {money(line.mrpUnitPaise)}</small></div>
+            <div className="flex items-center gap-1">
+              <span className="font-medium tabular-nums">{money(line.quantity * line.saleUnitPaise)}</span>
+              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove ${bookTitle} from the bill`} onClick={() => draft.removeLine(line.supply.id)}><X /></Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="icon-sm" aria-label={`Remove one ${bookTitle}`} onClick={() => draft.changeQuantity(line.supply.id, -1)}>−</Button>
+            <output aria-label={`Copies of ${bookTitle}`} className="min-w-6 text-center font-medium tabular-nums">{line.quantity}</output>
+            <Button variant="outline" size="icon-sm" aria-label={`Add one ${bookTitle}`} disabled={draft.usedInCart(line.supply.id) >= draft.limitFor(line.supply.id)} onClick={() => draft.changeQuantity(line.supply.id, 1)}>+</Button>
+            <span className="text-sm text-muted-foreground">×</span>
+            <span className="relative">
+              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-2.5 grid place-items-center text-sm text-muted-foreground">₹</span>
+              <Input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Price of ${bookTitle} (₹ each)`} aria-invalid={Boolean(problemText)}
+                className={cn('h-9 w-28 pl-6 text-right tabular-nums', line.customPrice && 'border-primary')}
+                value={line.priceText ?? (line.customPrice ? String(line.saleUnitPaise / 100) : rupees(line.saleUnitPaise))}
+                onChange={(event) => draft.setLinePrice(line.supply.id, event.target.value)} />
+            </span>
+          </div>
+          {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<button type="button" className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</button></p>}
+          {problemText && <p className="text-xs text-destructive">{problemText}</p>}
+          {combo !== '' && customComboAllocation && <Field label={`${bookTitle} pack share (%)`}><input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></Field>}
+        </li>
+      })}
+    </ul>}
+
+    {!empty && packs.length === 0 && lines.length > 1 && <details className="group text-sm" open={combo !== ''}>
+      <summary className="cursor-pointer font-medium text-primary">One price for these books (combo)</summary>
+      <div className="mt-2 grid gap-2">
+        <Field label="Combo pack price (optional)"><input type="number" min="0" max={regularTotal / 100} step="0.01" value={combo} onChange={(event) => draft.setCombo(event.target.value)} placeholder="Leave blank for the prices above" /></Field>
+        {combo !== '' && <Field label="Pack allocation"><select value={customComboAllocation ? 'custom' : 'mrp'} onChange={(event) => draft.setCustomAllocation(event.target.value === 'custom')}>
+          <option value="mrp">Allocate by each book's MRP (default)</option>
+          <option value="custom">Set an agreed percentage per book</option>
+        </select></Field>}
+        {combo !== '' && customComboAllocation && <p className={cn('text-sm', bundleShareTotalBps === 10_000 ? 'text-success' : 'text-destructive')}>Book percentages: {(bundleShareTotalBps / 100).toFixed(2)}% of 100%</p>}
+        {combo !== '' && <p className="text-xs text-muted-foreground">{customComboAllocation ? 'The combo price is split between the books by the percentages entered.' : 'The combo price is split between the books by MRP.'} Each supplier then gets their book’s part minus the OnlyCartoons share.</p>}
+      </div>
+    </details>}
+    {packs.length > 0 && <p className="text-xs text-muted-foreground">Each combo pack’s price is split between its books as set up in Partners → Combo packs, and OnlyCartoons keeps its share of each book’s part.</p>}
+
+    {!empty && <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t pt-3 text-sm">
+      <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right tabular-nums">{money(gross)}</dd>
+      {gross > net && <><dt className="text-muted-foreground">Customer saves</dt><dd className="text-right text-success tabular-nums">{money(gross - net)}</dd></>}
+      <dt className="text-base font-semibold">Customer pays</dt><dd className="text-right text-base font-semibold tabular-nums">{money(net)}</dd>
+    </dl>}
+
+    {editingBillId && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => draft.setCorrectionReason(event.target.value)} /></Field>}
+
+    {!empty && <div className="grid gap-3">
+      <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="group" aria-label="Payment">
+        {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-9 cursor-pointer rounded-md px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
+      </div>
+      {paymentMode === 'cash' && <div className="grid gap-1">
+        <Field label="Customer gave (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={cashReceived} onChange={(event) => draft.setCashReceived(event.target.value)} placeholder={`Optional, for change`} /></Field>
+        {tendered && <strong className={cn('text-sm tabular-nums', tendered.shortPaise ? 'text-destructive' : 'text-success')}>{tendered.shortPaise ? `${money(tendered.shortPaise)} short` : `Change due ${money(tendered.changePaise)}`}</strong>}
+      </div>}
+      {paymentMode === 'split' && <div className="grid grid-cols-2 gap-3">
+        <Field label="Cash part (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={cash} onChange={(event) => draft.changeSplitCash(event.target.value)} /></Field>
+        <Field label="Online part (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={online} onChange={(event) => draft.changeSplitOnline(event.target.value)} /></Field>
+      </div>}
+      {paymentMode !== 'cash' && <Field label="Online reference (optional)"><input value={draft.onlineReference} onChange={(event) => draft.setOnlineReference(event.target.value)} /></Field>}
+    </div>}
+
+    {!empty && <div className="grid gap-1">
+      <Button className="h-12 text-base" disabled={saving || Boolean(problem)} onClick={onSave}>
+        {saving ? 'Saving…' : editingBillId ? 'Save bill changes' : `Save bill · ${money(net)}`}
+      </Button>
+      {problem && <p className="text-sm text-destructive">{problem}</p>}
+    </div>}
+
+    {lastBill && !editingBillId && <div className="flex items-center justify-between gap-2 border-t pt-3 text-sm">
+      <span className="text-muted-foreground tabular-nums">Last bill {lastBill.billBookCode} · {lastBill.billNumber} · {money(lastBill.netSalePaise)}</span>
+      <Button size="sm" variant="outline" aria-label="Edit last bill" onClick={() => onEditLastBill(lastBill)}>Edit</Button>
+    </div>}
+  </section>
+}

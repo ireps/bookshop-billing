@@ -37,11 +37,10 @@ async function renderSalesForFairA() {
   await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
 }
 
-async function goToCheckout() {
-  fireEvent.change(screen.getByLabelText('Search book or artist'), { target: { value: 'test book' } })
-  fireEvent.click(await screen.findByRole('button', { name: /Test Book/ }))
-  fireEvent.click(screen.getByRole('button', { name: /View cart/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
+const bill = () => screen.getByRole('region', { name: 'Bill' })
+
+async function addTestBookToBill() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
 }
 
 describe('Sales search and letter bar', () => {
@@ -56,9 +55,15 @@ describe('Sales search and letter bar', () => {
     expect(screen.queryByRole('button', { name: /Publisher Book/ })).toBeNull()
   })
 
-  it('has one letter bar on the screen', async () => {
+  it('has no A–Z letter bar; the Artists buttons narrow the books instead', async () => {
     await renderSalesForFairA()
-    expect(screen.getAllByRole('group', { name: /first letter/i })).toHaveLength(1)
+    expect(screen.queryAllByRole('group', { name: /first letter/i })).toHaveLength(0)
+    const artists = screen.getByRole('group', { name: 'Artists' })
+    fireEvent.click(within(artists).getByRole('button', { name: 'Creator One' }))
+    expect(await screen.findByRole('button', { name: 'Add Test Book to the bill' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add Publisher Book to the bill' })).toBeNull()
+    fireEvent.click(within(artists).getByRole('button', { name: 'All' }))
+    expect(await screen.findByRole('button', { name: 'Add Publisher Book to the bill' })).toBeTruthy()
   })
 })
 
@@ -66,15 +71,15 @@ describe('Sales checkout', () => {
   it('saves and moves on to the next bill, keeping fair, bill book and date', async () => {
     await renderSalesForFairA()
     const date = (screen.getByLabelText('Sale date') as HTMLInputElement).value
-    await goToCheckout()
-    fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
+    await addTestBookToBill()
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
     const saved = await screen.findByText(/Bill 12 saved/)
     expect(saved.closest('.toast-region [role="status"]')).toBeTruthy()
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('13'))
     expect((screen.getByLabelText('Fair') as HTMLSelectElement).value).toBe(shop.fairAId)
     expect((screen.getByLabelText('Bill book') as HTMLSelectElement).value).toBe('A')
     expect((screen.getByLabelText('Sale date') as HTMLInputElement).value).toBe(date)
-    expect(screen.queryByRole('button', { name: /View cart/ })).toBeNull()
+    expect(screen.queryByLabelText('Copies of Test Book')).toBeNull()
   })
 
   it('goes back to the current fair and today after saving an edit to an old bill', async () => {
@@ -86,8 +91,7 @@ describe('Sales checkout', () => {
     const today = (screen.getByLabelText('Sale date') as HTMLInputElement).value
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(await screen.findByLabelText('Reason for correction'), { target: { value: 'Fixing payment' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save bill changes' }))
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Save bill changes' }))
     expect(await screen.findByText(/Bill 11 updated/)).toBeTruthy()
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
     expect((screen.getByLabelText('Sale date') as HTMLInputElement).value).toBe(today)
@@ -96,19 +100,19 @@ describe('Sales checkout', () => {
 
   it('shows change due for the cash received', async () => {
     await renderSalesForFairA()
-    await goToCheckout()
-    const received = screen.getByLabelText('Cash received (₹)')
+    await addTestBookToBill()
+    const received = within(bill()).getByLabelText('Customer gave (₹)')
     fireEvent.change(received, { target: { value: '500' } })
-    expect(screen.getByText('Change due ₹302.00')).toBeTruthy()
+    expect(within(bill()).getByText('Change due ₹302.00')).toBeTruthy()
     fireEvent.change(received, { target: { value: '100' } })
-    expect(screen.getByText('₹98.00 short')).toBeTruthy()
+    expect(within(bill()).getByText('₹98.00 short')).toBeTruthy()
   })
 
   it('shows save errors in an alert toast', async () => {
     await renderSalesForFairA()
     fireEvent.change(screen.getByLabelText('Bill number'), { target: { value: '11' } })
-    await goToCheckout()
-    fireEvent.click(screen.getByRole('button', { name: 'Save & next bill' }))
+    await addTestBookToBill()
+    fireEvent.click(within(bill()).getByRole('button', { name: /^Save bill/ }))
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText(/already recorded/)).toBeTruthy()
     expect(alert.closest('.toast-region')).toBeTruthy()

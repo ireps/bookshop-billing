@@ -45,7 +45,7 @@ describe('Per-type and per-fair queries', () => {
 describe('Screens load only what they need', () => {
   const screens: Array<[string, string, string]> = [
     ['Home', '#/', 'bills today'],
-    ['Sales', '#/sales', 'Choose books'],
+    ['Sales', '#/sales', 'Tap a book to add it to the bill'],
     ['Bills', '#/bills', 'Details'],
     ['Inventory', '#/inventory/receive', 'Receive books'],
     ['Partners', '#/partners', 'Create fair'],
@@ -74,7 +74,7 @@ describe('Screens load only what they need', () => {
     const getAll = vi.spyOn(LocalRepository.prototype, 'getAll')
     const edit = await screen.findAllByRole('button', { name: 'Edit' })
     fireEvent.click(edit[0])
-    expect(await screen.findByText('Selected books')).toBeTruthy()
+    expect(await screen.findByLabelText('Reason for correction')).toBeTruthy()
     expect(getAll.mock.calls.filter(([type]) => type === undefined)).toEqual([])
   })
 })

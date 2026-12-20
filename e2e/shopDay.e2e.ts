@@ -35,13 +35,11 @@ async function setUpShop(page: Page) {
 
 async function sellOne(page: Page, billNumber: number) {
   await nav(page, 'Sales').click()
-  await page.getByLabel('Search book or artist').fill('moon')
-  await page.getByRole('button', { name: /Moon Comics/ }).click()
-  await page.getByRole('button', { name: /View cart/ }).click()
-  await page.getByRole('button', { name: 'Continue to checkout' }).click()
-  await page.getByLabel('Cash received (₹)').fill('200')
-  await expect(page.getByText('Change due ₹20.00')).toBeVisible()
-  await page.getByRole('button', { name: 'Save & next bill' }).click()
+  await page.getByRole('button', { name: 'Add Moon Comics to the bill' }).click()
+  const bill = page.getByRole('region', { name: 'Bill' })
+  await bill.getByLabel('Customer gave (₹)').fill('200')
+  await expect(bill.getByText('Change due ₹20.00')).toBeVisible()
+  await bill.getByRole('button', { name: /^Save bill/ }).click()
   await expect(toast(page)).toContainText(`Bill ${billNumber} saved. Next: bill A · ${billNumber + 1}.`)
 }
 

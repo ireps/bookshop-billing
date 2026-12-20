@@ -73,11 +73,8 @@ describe('Sales', () => {
 
   it('disables Save while saving so a double tap records one bill', async () => {
     await renderForFairA()
-    fireEvent.click(await screen.findByRole('button', { name: /Creator One/ }))
-    fireEvent.click(await screen.findByRole('button', { name: /Test Book/ }))
-    fireEvent.click(screen.getByRole('button', { name: /View cart/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }))
-    const save = screen.getByRole('button', { name: 'Save & next bill' }) as HTMLButtonElement
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
+    const save = within(screen.getByRole('region', { name: 'Bill' })).getByRole('button', { name: /^Save bill/ }) as HTMLButtonElement
     act(() => { save.click(); save.click() })
     expect(save.disabled).toBe(true)
     expect(await screen.findByText(/Bill 12 saved/)).toBeTruthy()
