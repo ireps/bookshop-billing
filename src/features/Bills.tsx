@@ -7,6 +7,14 @@ import { todayLocal } from '../domain/dates'
 import type { EntityEnvelope } from '../types/domain'
 import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
+import DeleteButton from '../components/DeleteButton'
+import PageHeader from '../components/PageHeader'
+import Field, { FormGrid } from '../components/Field'
+import { Button } from '../components/ui/button'
+import { Alert } from '../components/ui/alert'
+import { StatusBadge } from '../components/ui/badge'
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 
 type Bill = Extract<EntityEnvelope, { type: 'SalesBill' }>
 type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
@@ -114,71 +122,112 @@ export default function Bills() {
   const returnable = detail?.lines.filter((item) => item.line.quantity > item.returnedQuantity) ?? []
   const canChange = detail?.bill.status === 'posted' && detail.fairOpen
   return <>
-    <header className="page-header"><div><p className="eyebrow">Find, check and return</p><h1>Bills</h1></div></header>
+    <PageHeader title="Bills" description="Find, check and return" />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
-    <section className="panel bill-filters">
-      <label>Fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option key={fair.id} value={fair.id}>{fair.name}</option>)}</select></label>
-      <label>Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-      <label>Bill number<input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value)} /></label>
-      {(fairId || date || number) && <button className="secondary" onClick={() => { setFairId(''); setDate(''); setNumber('') }}>Clear filters</button>}
-    </section>
-
-    {detail && <section className="panel bill-detail" aria-labelledby="bill-detail-title">
-      <div className="bill-detail-heading">
-        <h2 id="bill-detail-title">Bill {billLabel(detail.bill)}</h2>
-        <button className="secondary" onClick={() => setDetail(undefined)}>Close</button>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <Card>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Fair"><select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option key={fair.id} value={fair.id}>{fair.name}</option>)}</select></Field>
+        <Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
+        <Field label="Bill number"><input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value)} /></Field>
       </div>
-      <p>{detail.fairName} · {detail.bill.businessDate} · {detail.bill.status === 'void' ? 'Void' : 'Posted'}</p>
-      <table className="report-table" aria-label="Books on this bill">
-        <thead><tr><th>Book</th><th>Supplied by</th><th>Copies</th><th>Returned</th><th>Amount</th></tr></thead>
-        <tbody>{detail.lines.map((item) => <tr key={item.line.id}>
-          <td>{item.title}</td><td>{item.supplierName}</td><td>{item.line.quantity}</td><td>{item.returnedQuantity || ''}</td><td>{money(item.line.netSellingAmountPaise)}</td>
-        </tr>)}</tbody>
-      </table>
-      <div className="totals"><span>Total MRP</span><strong>{money(detail.bill.grossMrpPaise)}</strong><span>Customer paid</span><strong>{money(detail.bill.netSalePaise)}</strong></div>
-      <h3>Payments</h3>
-      {detail.payments.length === 0 ? <p>No payment (zero total).</p> : <ul>{detail.payments.map((payment) => <li key={payment.id}>
-        {payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash' ? 'Cash' : 'Online'} {money(payment.amountPaise)}{payment.reference ? ` · ${payment.reference}` : ''}
-      </li>)}</ul>}
-      {detail.returns.length > 0 && <><h3>Returns</h3><ul>{detail.returns.map((item) => <li key={item.id}>
-        {item.businessDate} · {item.lines.map((line) => `${detail.lines.find((entry) => entry.line.id === line.salesLineId)?.title ?? 'Book'} × ${line.quantity}`).join(', ')} · refund {money(item.refundPaise)} ({item.refundMode}) · {item.reason}
-      </li>)}</ul></>}
-      <h3>History</h3>
-      <ul>{detail.audits.map((audit) => <li key={audit.id}>
-        {audit.createdAt.slice(0, 10)} · {historyLabel[audit.operation] ?? audit.operation}{audit.operation === 'sales-return' || audit.operation === 'posted' ? '' : ` · ${audit.reason}`}
-      </li>)}</ul>
-      {detail.bill.status === 'posted' && !detail.fairOpen && <p className="hint">{detail.fairName} is closed, so this bill cannot be changed.</p>}
-      {canChange && !returning && <div className="bill-actions">
-        {returnable.length > 0 && <button className="primary" onClick={() => setReturning(true)}>Return books</button>}
-        {detail.returns.length === 0 && <button className="secondary" onClick={() => setVoiding(true)}>Void bill</button>}
-      </div>}
-      {canChange && returning && <div className="return-form form-grid">
-        <h3 className="full-row">Return books</h3>
-        {returnable.map((item) => {
-          const left = item.line.quantity - item.returnedQuantity
-          return <label key={item.line.id}>Return quantity of {item.title}
-            <input type="number" min="0" max={left} inputMode="numeric" value={returnQuantities[item.line.id] ?? ''} placeholder={`Up to ${left}`}
-              onChange={(event) => setReturnQuantities((current) => ({ ...current, [item.line.id]: event.target.value }))} />
-          </label>
-        })}
-        <label>Refund paid by<select value={refundMode} onChange={(event) => setRefundMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></label>
-        <label>Return date<input type="date" value={returnDate} onChange={(event) => setReturnDate(event.target.value)} /></label>
-        <label>Reason for return<input required value={returnReason} onChange={(event) => setReturnReason(event.target.value)} /></label>
-        <p className="full-row hint">The refund is the book’s share of what the customer paid. Stock goes back to {detail.fairName}.</p>
-        <button className="primary" disabled={busy} onClick={() => void saveReturn()}>{busy ? 'Saving…' : 'Save return'}</button>
-        <button className="secondary" onClick={() => setReturning(false)}>Cancel</button>
-      </div>}
-    </section>}
+      {(fairId || date || number) && <CardFooter><Button variant="outline" onClick={() => { setFairId(''); setDate(''); setNumber('') }}>Clear filters</Button></CardFooter>}
+    </Card>
 
-    <section className="list-panel">
-      <h2>{results.length} {results.length === 1 ? 'bill' : 'bills'}</h2>
-      {results.slice(0, SHOWN).map((bill) => <div className="list-row bill-row" key={bill.id}>
-        <span><strong>{billLabel(bill)}</strong><small>{fairName(bill.fairId)} · {bill.businessDate} · {money(bill.netSalePaise)}{bill.status === 'void' ? ' · void' : ''}</small></span>
-        <button className="secondary" aria-label={`Details for bill ${billLabel(bill)}`} onClick={() => void openDetail(bill.id)}>Details</button>
-      </div>)}
-      {results.length > SHOWN && <p>Showing the newest {SHOWN}. Choose a fair, date or bill number to narrow the list.</p>}
-      {results.length === 0 && <p>No bills match.</p>}
-    </section>
+    {detail && <Card aria-labelledby="bill-detail-title">
+      <CardHeader>
+        <div className="grid gap-1">
+          <CardTitle id="bill-detail-title">Bill {billLabel(detail.bill)}</CardTitle>
+          <CardDescription>{detail.fairName} · {detail.bill.businessDate} · <StatusBadge status={detail.bill.status === 'void' ? 'void' : 'posted'} /></CardDescription>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setDetail(undefined)}>Close</Button>
+      </CardHeader>
+      <Table aria-label="Books on this bill">
+        <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+        <TableBody>{(() => {
+          const row = (item: BillDetail['lines'][number], indent = false) => <TableRow key={item.line.id}>
+            <TableCell className={indent ? 'pl-8' : undefined}>{item.title}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
+          </TableRow>
+          const packIds = [...new Set(detail.lines.flatMap((item) => item.line.comboPackId ? [item.line.comboPackId] : []))]
+          return [
+            ...detail.lines.filter((item) => !item.line.comboPackId).map((item) => row(item)),
+            ...packIds.flatMap((packId) => {
+              const members = detail.lines.filter((item) => item.line.comboPackId === packId)
+              const first = members[0].line
+              return [
+                <TableRow key={`pack-${packId}`} className="bg-muted/50"><TableCell colSpan={5} className="font-medium">{first.comboPackName ?? 'Combo pack'} × {first.quantity} · {money((first.comboPackPricePaise ?? 0) * first.quantity)}</TableCell></TableRow>,
+                ...members.map((item) => row(item, true)),
+              ]
+            }),
+          ]
+        })()}</TableBody>
+      </Table>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
+        <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.grossMrpPaise)}</dd>
+        <dt className="text-muted-foreground">Customer paid</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
+      </dl>
+      <div className="grid gap-1">
+        <h3 className="text-sm font-medium">Payments</h3>
+        {detail.payments.length === 0 ? <p className="text-sm text-muted-foreground">No payment (zero total).</p> : <ul className="grid gap-1 text-sm tabular-nums">{detail.payments.map((payment) => <li key={payment.id}>
+          {payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash' ? 'Cash' : 'Online'} {money(payment.amountPaise)}{payment.reference ? ` · ${payment.reference}` : ''}
+        </li>)}</ul>}
+      </div>
+      {detail.returns.length > 0 && <div className="grid gap-1"><h3 className="text-sm font-medium">Returns</h3><ul className="grid gap-2 text-sm">{detail.returns.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-2">
+        <span>{item.businessDate} · {item.lines.map((line) => `${detail.lines.find((entry) => entry.line.id === line.salesLineId)?.title ?? 'Book'} × ${line.quantity}`).join(', ')} · refund {money(item.refundPaise)} ({item.refundMode}) · {item.reason}</span>{' '}
+        <DeleteButton as="button" type="SalesReturn" id={item.id} name={`return from ${item.businessDate}`} onError={setError}
+          onDone={(done) => { setMessage(done); void openDetail(detail.bill.id).then(refresh) }} />
+      </li>)}</ul></div>}
+      <div className="grid gap-1">
+        <h3 className="text-sm font-medium">History</h3>
+        <ul className="grid gap-1 text-sm text-muted-foreground">{detail.audits.map((audit) => <li key={audit.id}>
+          {audit.createdAt.slice(0, 10)} · {historyLabel[audit.operation] ?? audit.operation}{audit.operation === 'sales-return' || audit.operation === 'posted' ? '' : ` · ${audit.reason}`}
+        </li>)}</ul>
+      </div>
+      {detail.bill.status === 'posted' && !detail.fairOpen && <Alert variant="warning">{detail.fairName} is closed, so this bill cannot be changed.</Alert>}
+      {canChange && returning && <div className="grid gap-4 border-t pt-4">
+        <h3 className="text-sm font-medium">Return books</h3>
+        <FormGrid>
+          {returnable.map((item) => {
+            const left = item.line.quantity - item.returnedQuantity
+            return <Field key={item.line.id} label={`Return quantity of ${item.title}`}>
+              <input type="number" min="0" max={left} inputMode="numeric" value={returnQuantities[item.line.id] ?? ''} placeholder={`Up to ${left}`}
+                onChange={(event) => setReturnQuantities((current) => ({ ...current, [item.line.id]: event.target.value }))} />
+            </Field>
+          })}
+          <Field label="Refund paid by"><select value={refundMode} onChange={(event) => setRefundMode(event.target.value as 'cash' | 'online')}><option value="cash">Cash</option><option value="online">Online</option></select></Field>
+          <Field label="Return date"><input type="date" value={returnDate} onChange={(event) => setReturnDate(event.target.value)} /></Field>
+          <Field label="Reason for return" className="sm:col-span-2"><input required value={returnReason} onChange={(event) => setReturnReason(event.target.value)} /></Field>
+        </FormGrid>
+        <p className="text-sm text-muted-foreground">The refund is the book’s share of what the customer paid. Stock goes back to {detail.fairName}.</p>
+        <CardFooter>
+          <Button variant="outline" onClick={() => setReturning(false)}>Cancel</Button>
+          <Button disabled={busy} onClick={() => void saveReturn()}>{busy ? 'Saving…' : 'Save return'}</Button>
+        </CardFooter>
+      </div>}
+      <CardFooter>
+        <DeleteButton as="button" type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
+          onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
+        {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
+        {canChange && !returning && returnable.length > 0 && <Button onClick={() => setReturning(true)}>Return books</Button>}
+      </CardFooter>
+    </Card>}
+
+    <Card>
+      <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle></CardHeader>
+      {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table>
+        <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{results.slice(0, SHOWN).map((bill) => <TableRow className="bill-row" key={bill.id}>
+          <TableCell className="font-medium">{billLabel(bill)}</TableCell>
+          <TableCell>{fairName(bill.fairId)}</TableCell>
+          <TableCell>{bill.businessDate}</TableCell>
+          <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
+          <TableCell><StatusBadge status={bill.status} /></TableCell>
+          <TableCell className="text-right"><Button size="sm" variant="outline" aria-label={`Details for bill ${billLabel(bill)}`} onClick={() => void openDetail(bill.id)}>Details</Button></TableCell>
+        </TableRow>)}</TableBody>
+      </Table>}
+      {results.length > SHOWN && <p className="text-sm text-muted-foreground">Showing the newest {SHOWN}. Choose a fair, date or bill number to narrow the list.</p>}
+    </Card>
+    </div>
   </>
 }

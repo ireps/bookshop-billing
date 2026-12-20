@@ -1,0 +1,172 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../src/db/database'
+import { ComboPackService } from '../src/services/comboPacks'
+import { SalesService } from '../src/services/transactions'
+import { DeletionService } from '../src/services/deletion'
+import { stockFromMovements } from '../src/services/transactions'
+import type { EntityEnvelope } from '../src/types/domain'
+import { repository, seedShop, type SeededShop } from './uiSeed'
+
+type Line = Extract<EntityEnvelope, { type: 'SalesLine' }>
+let shop: SeededShop
+const packs = () => new ComboPackService(repository)
+const sales = () => new SalesService(repository)
+
+/** "Duo": Test Book (Creator One, MRP ₹220) and Publisher Book (Publisher Co, MRP ₹300) for ₹400. */
+async function duo(overrides: Partial<Parameters<ComboPackService['create']>[0]> = {}) {
+  return packs().create({
+    name: 'Duo', pricePaise: 40000, active: true,
+    items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ],
+    ...overrides,
+  })
+}
+
+async function sellPack(comboPackId: string, quantity = 1, billNumber = '90') {
+  return sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber, businessDate: '2026-12-20', lines: [], packs: [{ comboPackId, quantity }], paymentMode: 'cash' })
+}
+
+async function billLines(billNumber: string) {
+  const bill = (await repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]).find((item) => item.billNumber === billNumber)!
+  return { bill, lines: (await repository.getAll('SalesLine') as Line[]).filter((line) => line.billId === bill.id) }
+}
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  shop = await seedShop()
+})
+
+describe('Combo pack set-up', () => {
+  it('saves a pack of books from different creators', async () => {
+    const pack = await duo()
+    expect((await packs().list()).map((item) => item.name)).toEqual(['Duo'])
+    expect(pack.items).toHaveLength(2)
+  })
+
+  it('refuses packs whose shares do not add up or are out of range', async () => {
+    await expect(duo({ name: ' ' })).rejects.toThrow('Pack name is required')
+    await expect(duo({ items: [{ bookSupplyId: shop.supplyId, packShareBps: 10_000, storeShareBps: 4000 }] })).rejects.toThrow('at least two books')
+    await expect(duo({ items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 6000, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ] })).rejects.toThrow('must add up to 100%')
+    await expect(duo({ items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 10_001 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ] })).rejects.toThrow('OnlyCartoons share must be between 0% and 100%')
+    await expect(duo({ pricePaise: 0 })).rejects.toThrow('Pack price must be more than zero')
+    await expect(duo({ pricePaise: 52_001 })).rejects.toThrow('cannot be more than the books’ total MRP')
+    await expect(duo({ items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 4000 },
+      { bookSupplyId: shop.supplyId, packShareBps: 5000, storeShareBps: 2000 },
+    ] })).rejects.toThrow('A book is in the pack twice')
+  })
+
+  it('edits a pack with a reason', async () => {
+    const pack = await duo()
+    await packs().update({ ...pack, pricePaise: 38000 }, 'Fair offer')
+    expect((await packs().list())[0].pricePaise).toBe(38000)
+    await expect(packs().update({ ...pack, pricePaise: 38000 }, ' ')).rejects.toThrow('A reason for editing the pack is required')
+  })
+})
+
+describe('Selling a combo pack', () => {
+  it('splits the pack price by each book’s share and takes OnlyCartoons’ % of that book’s part', async () => {
+    const pack = await duo()
+    await sellPack(pack.id)
+    const { bill, lines } = await billLines('90')
+    expect(bill.netSalePaise).toBe(40000)
+    expect(bill.grossMrpPaise).toBe(52000)
+    const test = lines.find((line) => line.bookSupplyId === shop.supplyId)!
+    const publisher = lines.find((line) => line.bookSupplyId === shop.publisherSupplyId)!
+    expect(test).toMatchObject({ comboPackId: pack.id, comboPackName: 'Duo', netSellingAmountPaise: 20000, storeShareEntitlementPaise: 8000, partnerEarningsPaise: 12000, quantity: 1 })
+    expect(publisher).toMatchObject({ comboPackId: pack.id, netSellingAmountPaise: 20000, storeShareEntitlementPaise: 4000, partnerEarningsPaise: 16000 })
+    const ledger = (await repository.getAll('PartnerLedgerEntry') as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]).filter((entry) => entry.sourceId === bill.id)
+    expect(ledger.map((entry) => entry.signedAmountPaise).sort()).toEqual([12000, 16000])
+  })
+
+  it('takes one copy of each book from the fair’s stock per pack, and adds normal lines to the same bill', async () => {
+    const pack = await duo()
+    const before = stockFromMovements(await repository.getAll('InventoryMovement') as Extract<EntityEnvelope, { type: 'InventoryMovement' }>[], shop.fairAId)
+    await sales().saveSale({
+      fairId: shop.fairAId, billBookCode: 'A', billNumber: '91', businessDate: '2026-12-20', paymentMode: 'cash',
+      packs: [{ comboPackId: pack.id, quantity: 2 }],
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, bookId: shop.bookId, creatorPartnerId: shop.creatorId, settlementPartnerId: shop.creatorId }],
+    })
+    const after = stockFromMovements(await repository.getAll('InventoryMovement') as Extract<EntityEnvelope, { type: 'InventoryMovement' }>[], shop.fairAId)
+    expect(before[shop.supplyId] - after[shop.supplyId]).toBe(3)
+    expect(before[shop.publisherSupplyId] - after[shop.publisherSupplyId]).toBe(2)
+    const { bill } = await billLines('91')
+    expect(bill.netSalePaise).toBe(80000 + 19800)
+  })
+
+  it('refuses a pack when any of its books is out of stock', async () => {
+    const pack = await duo()
+    await expect(sellPack(pack.id, 6)).rejects.toThrow('Not enough stock')
+  })
+
+  it('refuses inactive packs and mixing packs with a typed combo price', async () => {
+    const pack = await duo()
+    await expect(sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '92', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], comboPricePaise: 30000, paymentMode: 'cash' }))
+      .rejects.toThrow('A typed combo price cannot be used with combo packs')
+    await packs().update({ ...pack, active: false }, 'Offer ended')
+    await expect(sellPack(pack.id)).rejects.toThrow('Duo is inactive')
+  })
+
+  it('keeps the price and shares a bill was sold at when the bill is edited after the pack changes', async () => {
+    const pack = await duo()
+    await sellPack(pack.id)
+    await packs().update({ ...pack, pricePaise: 30000, active: false }, 'Cheaper')
+    const { bill } = await billLines('90')
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], paymentMode: 'online', editingBillId: bill.id, correctionReason: 'Paid online' })
+    const edited = await billLines('90')
+    expect(edited.bill.netSalePaise).toBe(40000)
+    expect(edited.lines.find((line) => line.bookSupplyId === shop.supplyId)!.storeShareEntitlementPaise).toBe(8000)
+  })
+
+  it('gives an ordinary line added on edit the supplier’s share, not the pack’s', async () => {
+    const pack = await duo()
+    await sellPack(pack.id)
+    const { bill } = await billLines('90')
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', paymentMode: 'cash',
+      packs: [{ comboPackId: pack.id, quantity: 1 }], editingBillId: bill.id, correctionReason: 'One more copy',
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, bookId: shop.bookId, creatorPartnerId: shop.creatorId, settlementPartnerId: shop.creatorId }] })
+    const ordinary = (await billLines('90')).lines.find((line) => !line.comboPackId)!
+    expect(ordinary.storeShareBpsSnapshot).toBe(5000)
+  })
+
+  it('lets a pack be made inactive even when a book’s MRP has dropped below the pack price', async () => {
+    const pack = await duo()
+    const supply = (await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]).find((item) => item.id === shop.publisherSupplyId)!
+    await repository.put({ ...supply, mrpPaise: 10000, salePricePaise: 9000, priceHistory: [{ effectiveDate: '2026-01-01', mrpPaise: 10000, salePricePaise: 9000 }] }, supply.id)
+    await packs().update({ ...pack, active: false }, 'Offer ended')
+    expect((await packs().list())[0].active).toBe(false)
+  })
+
+  it('works out the packs on a saved bill for editing', async () => {
+    const pack = await duo()
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '93', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 2 }], paymentMode: 'cash' })
+    const { lines } = await billLines('93')
+    const { packsOnBill } = await import('../src/services/comboPacks')
+    expect(packsOnBill(lines)).toEqual({ packs: [{ comboPackId: pack.id, quantity: 2 }], otherLines: [] })
+  })
+})
+
+describe('Deleting combo packs', () => {
+  it('erases an unused pack, and offers Inactive for a sold one', async () => {
+    const unused = await duo({ name: 'Unused' })
+    await new DeletionService(repository).erase('ComboPack', unused.id)
+    expect(await packs().list()).toHaveLength(0)
+    const sold = await duo()
+    await sellPack(sold.id)
+    const plan = await new DeletionService(repository).plan('ComboPack', sold.id)
+    expect(plan.blocked).toMatch(/has been sold/)
+    expect(plan.canDeactivate).toBe(true)
+    await new DeletionService(repository).deactivate('ComboPack', sold.id)
+    expect((await packs().list())[0].active).toBe(false)
+  })
+})

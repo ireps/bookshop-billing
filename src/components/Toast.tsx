@@ -24,8 +24,15 @@ export default function Toast({ message, error, onDismissMessage, onDismissError
     if (scope) focusFirstInvalid(scope)
   }, [error])
 
-  return <div className="toast-region">
-    {error && <div className="toast toast-error" role="alert"><span>{error}</span><button type="button" onClick={onDismissError}>Dismiss</button></div>}
-    {message && <div className="toast toast-success" role="status"><span>{message}</span><button type="button" onClick={onDismissMessage}>Dismiss</button></div>}
+  const toast = 'toast flex items-start gap-3 rounded-lg border bg-card px-4 py-3 text-sm shadow-lg'
+  return <div className="toast-region pointer-events-none fixed inset-x-4 bottom-20 z-[60] grid justify-items-end gap-2 sm:inset-x-auto sm:right-6 md:bottom-6 sm:w-96">
+    {error && <div className={`${toast} toast-error pointer-events-auto w-full border-destructive/30`} role="alert">
+      <span className="flex-1 text-destructive">{error}</span>
+      <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" onClick={onDismissError}>Dismiss</button>
+    </div>}
+    {message && <div className={`${toast} toast-success pointer-events-auto w-full`} role="status">
+      <span className="flex-1">{message}</span>
+      <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" onClick={onDismissMessage}>Dismiss</button>
+    </div>}
   </div>
 }

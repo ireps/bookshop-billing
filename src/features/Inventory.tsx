@@ -2,14 +2,26 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { repository } from '../db/localRepository'
 import { InventoryService } from '../services/transactions'
 import type { EntityEnvelope } from '../types/domain'
+import { ChevronDown, ChevronRight, Minus, Plus } from 'lucide-react'
 import AlphabetFilter from '../components/AlphabetFilter'
-import SearchBox from '../components/SearchBox'
+import DeleteButton from '../components/DeleteButton'
+import Field, { FormGrid } from '../components/Field'
+import PageHeader from '../components/PageHeader'
+import RowMenu from '../components/RowMenu'
+import SearchBox, { FilterBar } from '../components/SearchBox'
+import Tabs from '../components/Tabs'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { Card, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import Toast from '../components/Toast'
 import { matchesSearch } from '../domain/search'
 import { describeDifference } from '../domain/stockCount'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 import { activeCatalog } from '../domain/catalog'
 import { todayLocal } from '../domain/dates'
+import { supplyPriceAtDate } from '../domain/pricing'
 import { useAppStore } from '../stores/appStore'
 
 type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
@@ -231,18 +243,22 @@ export default function Inventory() {
     {stockGroups.map((group) => {
       const open = searching || expandedCreator === group.key
       const groupSupplies = group.entries.flatMap((entry) => entry.supplies)
-      return <section className="creator-card" key={group.key}>
-        <button className="creator-card-header" aria-expanded={open} onClick={() => setExpandedCreator(expandedCreator === group.key ? '' : group.key)}>
-          <span><strong>{group.partner.name}</strong><small>{group.kind === 'publisher' ? 'Publisher · ' : ''}{group.entries.length} books · {groupSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} in stock</small></span>
-          <span>{open ? 'Hide books' : closedLabel}</span>
+      return <Card key={group.key} className="gap-0 overflow-hidden p-0">
+        <button type="button" className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-5 py-3 text-left hover:bg-accent/50" aria-expanded={open}
+          onClick={() => setExpandedCreator(expandedCreator === group.key ? '' : group.key)}>
+          <span className="grid gap-0.5">
+            <strong className="text-base font-semibold">{group.partner.name}</strong>
+            <small className="text-sm text-muted-foreground">{group.kind === 'publisher' ? 'Publisher · ' : ''}{group.entries.length} books · {groupSupplies.reduce((total, supply) => total + (stock[supply.id] ?? 0), 0)} in stock</small>
+          </span>
+          <span className="flex items-center gap-1 text-sm text-muted-foreground">{open ? 'Hide books' : closedLabel}{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}</span>
         </button>
-        {open && <div className="creator-card-body">{group.entries.map((entry) => <div className="creator-book" key={entry.book.id}>
-          <strong>{entry.book.title}</strong>
+        {open && <div className="grid divide-y border-t">{group.entries.map((entry) => <div className="grid gap-2 px-5 py-3" key={entry.book.id}>
+          <strong className="text-sm font-medium">{entry.book.title}</strong>
           {entry.supplies.map((supply) => row(entry.book, supply))}
         </div>)}</div>}
-      </section>
+      </Card>
     })}
-    {hasPartners && stockGroups.length === 0 && <p>No books match this search.</p>}
+    {hasPartners && stockGroups.length === 0 && <p className="text-sm text-muted-foreground">No books match this search.</p>}
   </>
 
   const visibleReceipts = sortByName(receipts.filter((receipt) => receipt.fairId === fairId && receipt.status === 'posted'), (receipt) => partnerName(receipt.partnerId))
@@ -258,135 +274,193 @@ export default function Inventory() {
     if (value === undefined) return current // leave an invalid typed value for the user to correct
     return { ...current, [supplyId]: String(Math.max(0, value + delta)) }
   })
-  const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity" key={supply.id}>
-    <span>{supplierFor(supply)} · stock {stock[supply.id] ?? 0}</span>
-    <button className="quantity-button" aria-label={`Remove one ${book.title}`} onClick={() => changeQuantity(supply.id, -1)}>−</button>
-    <input className="quantity-input" type="number" inputMode="numeric" min="0" step="1" placeholder="0"
-      aria-label={`Quantity received of ${book.title} from ${supplierFor(supply)}`}
-      value={receiveQuantities[supply.id] ?? ''}
-      onChange={(event) => setReceiveQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
-    <button className="quantity-button" aria-label={`Add one ${book.title}`} onClick={() => changeQuantity(supply.id, 1)}>+</button>
+  // Price lines of one book can differ only by price, so each row shows the MRP in effect on the chosen date.
+  const priceLabel = (supply: BookSupply) => `MRP ₹${(supplyPriceAtDate(supply, date).mrpPaise / 100).toFixed(2)}`
+  const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity flex flex-wrap items-center justify-between gap-2" key={supply.id}>
+    <span className="text-sm text-muted-foreground">{supplierFor(supply)} · {priceLabel(supply)} · stock {stock[supply.id] ?? 0}</span>
+    <div className="flex items-center gap-2">
+      <Button type="button" variant="outline" size="icon" aria-label={`Remove one ${book.title}`} onClick={() => changeQuantity(supply.id, -1)}><Minus /></Button>
+      <Input className="w-20 text-center" type="number" inputMode="numeric" min="0" step="1" placeholder="0"
+        aria-label={`Quantity received of ${book.title} from ${supplierFor(supply)}`}
+        value={receiveQuantities[supply.id] ?? ''}
+        onChange={(event) => setReceiveQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
+      <Button type="button" variant="outline" size="icon" aria-label={`Add one ${book.title}`} onClick={() => changeQuantity(supply.id, 1)}><Plus /></Button>
+    </div>
   </div>
   const enteredCounts = Object.keys(counts).length
   const countRow = (book: Book, supply: BookSupply) => {
     const expected = stock[supply.id] ?? 0
     const entered = counts[supply.id]
     const counted = entered === undefined ? undefined : wholeNumber(entered)
-    return <div className="count-book" key={supply.id}>
-      <div><strong>{book.title}</strong><small>{supplierFor(supply)} · expected {expected}</small></div>
-      <input className="quantity-input" type="number" min="0" step="1" inputMode="numeric"
-        aria-label={`Counted ${book.title} from ${supplierFor(supply)}`}
-        value={entered ?? String(expected)}
-        onChange={(event) => setCounts((current) => ({ ...current, [supply.id]: event.target.value }))} />
-      <span className={counted === undefined ? 'count-difference' : counted === expected ? 'count-difference success' : 'count-difference error'}>
-        {entered === undefined ? '' : counted === undefined ? 'Enter a whole number' : describeDifference(counted, expected)}
-      </span>
+    return <div className="flex flex-wrap items-center justify-between gap-2" key={supply.id}>
+      <span className="text-sm text-muted-foreground">{supplierFor(supply)} · {priceLabel(supply)} · expected {expected}</span>
+      <div className="flex items-center gap-2">
+        {entered !== undefined && <Badge variant={counted === undefined ? 'destructive' : counted === expected ? 'success' : 'warning'}>
+          {counted === undefined ? 'Enter a whole number' : describeDifference(counted, expected)}
+        </Badge>}
+        <Input className="w-20 text-center" type="number" min="0" step="1" inputMode="numeric"
+          aria-label={`Counted ${book.title} from ${supplierFor(supply)}`}
+          value={entered ?? String(expected)}
+          onChange={(event) => setCounts((current) => ({ ...current, [supply.id]: event.target.value }))} />
+      </div>
     </div>
   }
 
+  const fairField = <Field label="Fair">
+    <select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select>
+  </Field>
+  const saveBar = (children: ReactNode) => <div className="sticky bottom-20 z-20 md:bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 px-1 py-3 backdrop-blur no-print">{children}</div>
+
   return <>
-    <header className="page-header"><h1>Inventory</h1></header>
-    <div className="segmented">
-      <button className={tab === 'receive' ? 'active' : ''} onClick={() => setTab('receive')}>Receive books</button>
-      <button className={tab === 'count' ? 'active' : ''} onClick={() => setTab('count')}>Stock count</button>
-      <button className={tab === 'postings' ? 'active' : ''} onClick={() => setTab('postings')}>Postings</button>
-    </div>
+    <PageHeader title="Inventory" />
+    <div className="mb-6"><Tabs label="Inventory section" value={tab} onChange={setTab}
+      tabs={[['receive', 'Receive books'], ['count', 'Stock count'], ['postings', 'Postings']]} /></div>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {tab === 'receive' ? (
-      <section className="panel">
-        <h2>Receive books</h2>
-        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-        <label>Receipt date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <SearchBox value={search} onChange={setSearch} />
-        <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
-        {renderGroups(receiptRow, 'Show books')}
-        <button className="primary wide-action" disabled={receiveTotal === 0} onClick={() => void receive()}>{receiveTotal ? `Save received books (${receiveTotal})` : 'Save received books'}</button>
-      </section>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <Card>
+          <CardHeader><CardTitle>Receive books</CardTitle></CardHeader>
+          <FormGrid>
+            {fairField}
+            <Field label="Receipt date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
+          </FormGrid>
+        </Card>
+        <div className="grid gap-3">
+          <FilterBar>
+            <SearchBox value={search} onChange={setSearch} />
+            <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
+          </FilterBar>
+          {renderGroups(receiptRow, 'Show books')}
+        </div>
+        {saveBar(<Button disabled={receiveTotal === 0} onClick={() => void receive()}>{receiveTotal ? `Save received books (${receiveTotal})` : 'Save received books'}</Button>)}
+      </div>
     ) : tab === 'count' ? (
-      <section className="panel">
-        <h2>Post a physical count</h2>
-        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-        <label>Count date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <label>Reason for stock counts<input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-        <SearchBox value={search} onChange={setSearch} />
-        <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
-        {renderGroups(countRow, 'Count stock')}
-        <button className="primary wide-action" disabled={!reason.trim() || enteredCounts === 0} onClick={() => void postWholeCount()}>
-          {enteredCounts ? `Post count (${enteredCounts} entered)` : 'Post count'}
-        </button>
-        {!reason.trim() && enteredCounts > 0 && <p className="error">Enter a reason before posting the count.</p>}
-      </section>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <Card>
+          <CardHeader><CardTitle>Post a physical count</CardTitle></CardHeader>
+          <FormGrid>
+            {fairField}
+            <Field label="Count date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
+            <Field label="Reason for stock counts" className="sm:col-span-2"><input required value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+          </FormGrid>
+        </Card>
+        <div className="grid gap-3">
+          <FilterBar>
+            <SearchBox value={search} onChange={setSearch} />
+            <AlphabetFilter label="Partner first letter" value={partnerLetter} onChange={setPartnerLetter} />
+          </FilterBar>
+          {renderGroups(countRow, 'Count stock')}
+        </div>
+        {saveBar(<>
+          {!reason.trim() && enteredCounts > 0 && <p className="text-sm text-destructive">Enter a reason before posting the count.</p>}
+          <Button disabled={!reason.trim() || enteredCounts === 0} onClick={() => void postWholeCount()}>
+            {enteredCounts ? `Post count (${enteredCounts} entered)` : 'Post count'}
+          </Button>
+        </>)}
+      </div>
     ) : (
-      <section className="panel">
-        <h2>Edit inventory postings</h2>
-        <label>Fair<select value={fairId} onChange={(event) => chooseFair(event.target.value)}><option value="">Select fair</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-        <AlphabetFilter label="Posting first letter" value={postingLetter} onChange={setPostingLetter} />
-        <h3>Received stock</h3>
-        {visibleReceipts.map((receipt) => {
-          const receiptMovements = movements.filter((movement) => movement.sourceType === 'InventoryReceipt' && movement.sourceId === receipt.id)
-          const receiptAudits = audits.filter((audit) => audit.entityType === 'InventoryReceipt' && audit.entityId === receipt.id && audit.operation === 'inventory-receipt-edited')
-            .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-          const isEditing = editingReceiptId === receipt.id
-          return <section className="creator-card" key={receipt.id}>
-            <div className="creator-card-header static">
-              <span><strong>{partnerName(receipt.partnerId)}</strong><small>{receipt.businessDate} · {receiptMovements.length} supply lines</small></span>
-              {!isEditing && <button className="secondary" onClick={() => startReceiptEdit(receipt)}>Edit receipt</button>}
-            </div>
-            {isEditing ? <div className="creator-card-body">
-              <label>Receipt date<input type="date" value={receiptEditDate} onChange={(event) => setReceiptEditDate(event.target.value)} /></label>
-              <label>Notes<input value={receiptEditNotes} onChange={(event) => setReceiptEditNotes(event.target.value)} /></label>
-              {sortByName(suppliesForPartner(receipt.partnerId), (supply) => bookForSupply(supply.id)?.title ?? '').map((supply) => (
-                <label key={supply.id}>{bookForSupply(supply.id)?.title ?? 'Unknown book'} quantity
-                  <input type="number" min="0" step="1" value={receiptEditQuantities[supply.id] ?? '0'}
-                    onChange={(event) => setReceiptEditQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
-                </label>
-              ))}
-              <label>Reason for correction<input value={receiptEditReason} onChange={(event) => setReceiptEditReason(event.target.value)} /></label>
-              <div className="actions">
-                <button className="primary" disabled={!receiptEditReason.trim()} onClick={saveReceiptEdit}>Save changes</button>
-                <button className="secondary" onClick={() => setEditingReceiptId('')}>Cancel</button>
-              </div>
-            </div> : <div className="creator-card-body">
-              {receiptMovements.map((movement) => (
-                <p key={movement.id}>{bookForSupply(movement.bookSupplyId)?.title ?? 'Unknown book'} · {movement.quantityDelta}</p>
-              ))}
-              {receipt.notes && <small>{receipt.notes}</small>}
-              {receiptAudits.map((audit) => <p key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}
-            </div>}
-          </section>
-        })}
-        {!visibleReceipts.length && <p>No received-stock postings for this fair and letter.</p>}
-        <h3>Physical count adjustments</h3>
-        {visibleCountMovements.map((movement) => {
-          const book = bookForSupply(movement.bookSupplyId)
-          const baseAudit = baseCountAudit(movement)
-          const latestEdit = latestCountEditAudit(movement)
-          const countAudits = audits.filter((audit) => audit.entityType === 'InventoryMovement' && audit.entityId === movement.id && audit.operation === 'stock-count-edited')
-            .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-          const currentCount = snapshotNumber(latestEdit?.afterSnapshot, 'countedQuantity')
-            ?? snapshotNumber(baseAudit?.afterSnapshot, 'quantity')
-          const isEditing = editingCountId === movement.id
-          return <section className="creator-card" key={movement.id}>
-            <div className="creator-card-header static">
-              <span><strong>{book?.title ?? 'Unknown book'}</strong><small>{supplierForSupplyId(movement.bookSupplyId)} · {movement.businessDate} · count {currentCount ?? 'unknown'}</small></span>
-              {!isEditing && <button className="secondary" disabled={currentCount === undefined} onClick={() => startCountEdit(movement)}>Edit count</button>}
-            </div>
-            {isEditing ? <div className="creator-card-body">
-              <label>Count date<input type="date" value={countEditDate} onChange={(event) => setCountEditDate(event.target.value)} /></label>
-              <label>Counted quantity<input type="number" min="0" step="1" value={countEditQuantity} onChange={(event) => setCountEditQuantity(event.target.value)} /></label>
-              <label>Reason for correction<input value={countEditReason} onChange={(event) => setCountEditReason(event.target.value)} /></label>
-              <div className="actions">
-                <button className="primary" disabled={!countEditReason.trim() || !countEditQuantity.trim()} onClick={saveCountEdit}>Save changes</button>
-                <button className="secondary" onClick={() => setEditingCountId('')}>Cancel</button>
-              </div>
-            </div> : <div className="creator-card-body">
-              <p>Original count · {baseAudit?.reason ?? movement.reason}</p>
-              {countAudits.map((audit) => <p key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}
-            </div>}
-          </section>
-        })}
-        {!visibleCountMovements.length && <p>No physical count postings for this fair and letter.</p>}
-      </section>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <Card>
+          <CardHeader><CardTitle>Edit inventory postings</CardTitle></CardHeader>
+          <FormGrid>{fairField}</FormGrid>
+        </Card>
+        <FilterBar><AlphabetFilter label="Posting first letter" value={postingLetter} onChange={setPostingLetter} /></FilterBar>
+        <Card>
+          <CardHeader><CardTitle>Received stock</CardTitle></CardHeader>
+          {visibleReceipts.length > 0 && <Table>
+            <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead>Date</TableHead><TableHead>Books</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableBody>{visibleReceipts.map((receipt) => {
+              const receiptMovements = movements.filter((movement) => movement.sourceType === 'InventoryReceipt' && movement.sourceId === receipt.id)
+              const receiptAudits = audits.filter((audit) => audit.entityType === 'InventoryReceipt' && audit.entityId === receipt.id && audit.operation === 'inventory-receipt-edited')
+                .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+              if (editingReceiptId === receipt.id) return <TableRow key={receipt.id} className="hover:bg-transparent"><TableCell colSpan={4} className="py-4">
+                <div className="grid gap-4">
+                  <p className="text-sm"><strong>{partnerName(receipt.partnerId)}</strong> <span className="text-muted-foreground">· {receipt.businessDate} · {receiptMovements.length} supply lines</span></p>
+                  <FormGrid>
+                    <Field label="Receipt date"><input type="date" value={receiptEditDate} onChange={(event) => setReceiptEditDate(event.target.value)} /></Field>
+                    <Field label="Notes"><input value={receiptEditNotes} onChange={(event) => setReceiptEditNotes(event.target.value)} /></Field>
+                    {sortByName(suppliesForPartner(receipt.partnerId), (supply) => bookForSupply(supply.id)?.title ?? '').map((supply) => (
+                      <Field key={supply.id} label={`${bookForSupply(supply.id)?.title ?? 'Unknown book'} quantity`}>
+                        <input type="number" min="0" step="1" value={receiptEditQuantities[supply.id] ?? '0'}
+                          onChange={(event) => setReceiptEditQuantities((current) => ({ ...current, [supply.id]: event.target.value }))} />
+                      </Field>
+                    ))}
+                    <Field label="Reason for correction" className="sm:col-span-2"><input value={receiptEditReason} onChange={(event) => setReceiptEditReason(event.target.value)} /></Field>
+                  </FormGrid>
+                  <CardFooter>
+                    <Button variant="outline" onClick={() => setEditingReceiptId('')}>Cancel</Button>
+                    <Button disabled={!receiptEditReason.trim()} onClick={saveReceiptEdit}>Save changes</Button>
+                  </CardFooter>
+                </div>
+              </TableCell></TableRow>
+              return <TableRow key={receipt.id}>
+                <TableCell className="font-medium">{partnerName(receipt.partnerId)}</TableCell>
+                <TableCell className="whitespace-nowrap">{receipt.businessDate}</TableCell>
+                <TableCell><div className="grid gap-0.5 text-sm">
+                  <span className="text-muted-foreground">{receiptMovements.length} supply lines</span>
+                  {receiptMovements.map((movement) => <p key={movement.id}>{bookForSupply(movement.bookSupplyId)?.title ?? 'Unknown book'} · {movement.quantityDelta}</p>)}
+                  {receipt.notes && <small className="text-muted-foreground">{receipt.notes}</small>}
+                  {receiptAudits.map((audit) => <p className="text-muted-foreground" key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}
+                </div></TableCell>
+                <TableCell><div className="flex items-center justify-end gap-1">
+                  <Button size="sm" variant="outline" onClick={() => startReceiptEdit(receipt)}>Edit receipt</Button>
+                  <RowMenu label={`receipt from ${partnerName(receipt.partnerId)} on ${receipt.businessDate}`}>
+                    <DeleteButton as="menu" type="InventoryReceipt" id={receipt.id} name={`receipt from ${partnerName(receipt.partnerId)} on ${receipt.businessDate}`} onError={setError}
+                      onDone={(done) => { if (editingReceiptId === receipt.id) setEditingReceiptId(''); setMessage(done); void refresh() }} />
+                  </RowMenu>
+                </div></TableCell>
+              </TableRow>
+            })}</TableBody>
+          </Table>}
+          {!visibleReceipts.length && <p className="text-sm text-muted-foreground">No received-stock postings for this fair and letter.</p>}
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Physical count adjustments</CardTitle></CardHeader>
+          {visibleCountMovements.length > 0 && <Table>
+            <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Count</TableHead><TableHead>History</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableBody>{visibleCountMovements.map((movement) => {
+              const book = bookForSupply(movement.bookSupplyId)
+              const baseAudit = baseCountAudit(movement)
+              const latestEdit = latestCountEditAudit(movement)
+              const countAudits = audits.filter((audit) => audit.entityType === 'InventoryMovement' && audit.entityId === movement.id && audit.operation === 'stock-count-edited')
+                .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+              const currentCount = snapshotNumber(latestEdit?.afterSnapshot, 'countedQuantity')
+                ?? snapshotNumber(baseAudit?.afterSnapshot, 'quantity')
+              if (editingCountId === movement.id) return <TableRow key={movement.id} className="hover:bg-transparent"><TableCell colSpan={5} className="py-4">
+                <div className="grid gap-4">
+                  <p className="text-sm"><strong>{book?.title ?? 'Unknown book'}</strong> <span className="text-muted-foreground">· {supplierForSupplyId(movement.bookSupplyId)} · {movement.businessDate} · count {currentCount ?? 'unknown'}</span></p>
+                  <FormGrid>
+                    <Field label="Count date"><input type="date" value={countEditDate} onChange={(event) => setCountEditDate(event.target.value)} /></Field>
+                    <Field label="Counted quantity"><input type="number" min="0" step="1" value={countEditQuantity} onChange={(event) => setCountEditQuantity(event.target.value)} /></Field>
+                    <Field label="Reason for correction" className="sm:col-span-2"><input value={countEditReason} onChange={(event) => setCountEditReason(event.target.value)} /></Field>
+                  </FormGrid>
+                  <CardFooter>
+                    <Button variant="outline" onClick={() => setEditingCountId('')}>Cancel</Button>
+                    <Button disabled={!countEditReason.trim() || !countEditQuantity.trim()} onClick={saveCountEdit}>Save changes</Button>
+                  </CardFooter>
+                </div>
+              </TableCell></TableRow>
+              return <TableRow key={movement.id}>
+                <TableCell><div className="grid"><span className="font-medium">{book?.title ?? 'Unknown book'}</span><span className="text-sm text-muted-foreground">{supplierForSupplyId(movement.bookSupplyId)}</span></div></TableCell>
+                <TableCell className="whitespace-nowrap">{movement.businessDate}</TableCell>
+                <TableCell className="text-right tabular-nums">count {currentCount ?? 'unknown'}</TableCell>
+                <TableCell><div className="grid gap-0.5 text-sm text-muted-foreground">
+                  <p>Original count · {baseAudit?.reason ?? movement.reason}</p>
+                  {countAudits.map((audit) => <p key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}
+                </div></TableCell>
+                <TableCell><div className="flex items-center justify-end gap-1">
+                  <Button size="sm" variant="outline" disabled={currentCount === undefined} onClick={() => startCountEdit(movement)}>Edit count</Button>
+                  <RowMenu label={`stock count of ${book?.title ?? 'book'} on ${movement.businessDate}`}>
+                    <DeleteButton as="menu" type="StockCount" id={movement.id} name={`stock count of ${book?.title ?? 'book'} on ${movement.businessDate}`} onError={setError}
+                      onDone={(done) => { setMessage(done); void refresh() }} />
+                  </RowMenu>
+                </div></TableCell>
+              </TableRow>
+            })}</TableBody>
+          </Table>}
+          {!visibleCountMovements.length && <p className="text-sm text-muted-foreground">No physical count postings for this fair and letter.</p>}
+        </Card>
+      </div>
     )}
   </>
 }

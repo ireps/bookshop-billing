@@ -6,7 +6,13 @@ import { repository } from '../../db/localRepository'
 import { PartnerService } from '../../services/masterData'
 import { sortByName } from '../../domain/alphabetFilter'
 import { partnerFormSchema } from '../../forms/schemas'
-import Field from '../../components/Field'
+import Field, { FormGrid } from '../../components/Field'
+import RowMenu from '../../components/RowMenu'
+import { Button } from '../../components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { StatusBadge } from '../../components/ui/badge'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import { INITIAL_FORM_DEFAULTS, type FormDefaults, type Partner, type TabProps } from './usePartnersData'
 
@@ -68,17 +74,42 @@ export default function PartnersTab({ data, defaults, refresh, shown, setMessage
   }
 
   return <>
-    <section className="panel form-grid"><h2>{editingPartnerId ? 'Edit partner' : 'Add partner'}</h2>
-      <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
-      <Field label="Type" error={errors.partnerType?.message}><select {...register('partnerType')}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Mixed</option></select></Field>
-      <Field label="OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
-      <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
-      <Field label="Notes" error={errors.notes?.message}><input {...register('notes')} /></Field>
-      <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
-      {editingPartnerId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
-      <button className="primary" onClick={() => void handleSubmit(savePartner)()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
-      {editingPartnerId && <button className="secondary" onClick={clearForm}>Cancel edit</button>}
-    </section>
-    <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p>No partners match this filter.</p>}</section>
+    <Card>
+      <CardHeader><CardTitle>{editingPartnerId ? 'Edit partner' : 'Add partner'}</CardTitle></CardHeader>
+      <CardContent>
+        <FormGrid>
+          <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
+          <Field label="Type" error={errors.partnerType?.message}><select {...register('partnerType')}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Mixed</option></select></Field>
+          <Field label="OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
+          <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
+          <Field label="Notes" error={errors.notes?.message}><input {...register('notes')} /></Field>
+          <Field label="Active" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
+          {editingPartnerId && <Field label="Reason for correction" error={reasonError}><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
+        </FormGrid>
+      </CardContent>
+      <CardFooter>
+        {editingPartnerId && <Button variant="outline" onClick={clearForm}>Cancel edit</Button>}
+        <Button onClick={() => void handleSubmit(savePartner)()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</Button>
+      </CardFooter>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Partners</CardTitle></CardHeader>
+      {partners.length === 0 ? <p className="text-sm text-muted-foreground">No partners added.</p> : <Table>
+        <TableHeader><TableRow><TableHead>Partner</TableHead><TableHead>Type</TableHead><TableHead className="text-right">Share</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <TableRow key={partner.id}>
+          <TableCell><div className="font-medium">{partner.name}</div><EditHistory audits={audits} entityType="Partner" entityId={partner.id} /></TableCell>
+          <TableCell className="capitalize">{partner.partnerType}</TableCell>
+          <TableCell className="text-right tabular-nums">{partner.defaultStoreShareBps / 100}%</TableCell>
+          <TableCell><StatusBadge status={partner.active ? 'active' : 'inactive'} /></TableCell>
+          <TableCell className="text-right whitespace-nowrap">
+            <Button size="sm" variant="outline" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</Button>{' '}
+            <RowMenu label={partner.name}>
+              <DeleteButton as="menu" type="Partner" id={partner.id} name={partner.name} onError={setError} onDone={(done) => { if (editingPartnerId === partner.id) clearForm(); setMessage(done); void refresh() }} />
+            </RowMenu>
+          </TableCell>
+        </TableRow>)}</TableBody>
+      </Table>}
+      {partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p className="text-sm text-muted-foreground">No partners match this filter.</p>}
+    </Card>
   </>
 }

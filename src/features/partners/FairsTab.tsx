@@ -7,7 +7,13 @@ import { FairService } from '../../services/masterData'
 import { todayLocal } from '../../domain/dates'
 import { sortByName } from '../../domain/alphabetFilter'
 import { fairFormSchema } from '../../forms/schemas'
-import Field from '../../components/Field'
+import Field, { FormGrid } from '../../components/Field'
+import RowMenu from '../../components/RowMenu'
+import { Button } from '../../components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { StatusBadge } from '../../components/ui/badge'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import { INITIAL_FORM_DEFAULTS, type Fair, type FormDefaults, type TabProps } from './usePartnersData'
 
@@ -81,36 +87,61 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
     setEditingFairId(''); setFairDraft(undefined); setFairCorrectionReason('')
   }
 
+  const set = (patch: Partial<FairDraft>) => setFairDraft((draft) => draft && { ...draft, ...patch })
   return <>
-    <section className="panel form-grid"><h2>Create fair</h2>
-      <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
-      <Field label="Location" error={errors.location?.message}><input {...register('location')} /></Field>
-      <Field label="Bill books / series (comma separated)" error={errors.billBooks?.message}><input {...register('billBooks')} placeholder="A, B, Online" /></Field>
-      <Field label="Start date" error={errors.startDate?.message}><input type="date" {...register('startDate')} /></Field>
-      <Field label="End date" error={errors.endDate?.message}><input type="date" {...register('endDate')} /></Field>
-      <Field label="Default discount (%)" error={errors.defaultDiscount?.message}><input type="number" min="0" max="100" step="0.01" {...register('defaultDiscount')} /></Field>
-      <button className="primary" onClick={() => void handleSubmit(addFair)()}>Save fair</button>
-    </section>
-    <section className="list-panel"><h2>Fairs</h2>{fairs.length === 0 ? <p>No fairs added.</p> : sortByName(fairs, (fair) => fair.name).filter((fair) => shown(fair.name)).map((fair) => {
-      const editing = editingFairId === fair.id && fairDraft
-      return <div className={`fair-row${editing ? ' editing' : ''}`} key={fair.id}>
-        {editing ? <>
-          <label>Name<input value={fairDraft.name} onChange={(event) => setFairDraft({ ...fairDraft, name: event.target.value })} /></label>
-          <label>Location<input value={fairDraft.location} onChange={(event) => setFairDraft({ ...fairDraft, location: event.target.value })} /></label>
-          <label>Start date<input type="date" value={fairDraft.startDate} onChange={(event) => setFairDraft({ ...fairDraft, startDate: event.target.value })} /></label>
-          <label>End date<input type="date" value={fairDraft.endDate} onChange={(event) => setFairDraft({ ...fairDraft, endDate: event.target.value })} /></label>
-          <label>Status<select value={fairDraft.status} onChange={(event) => setFairDraft({ ...fairDraft, status: event.target.value as 'active' | 'closed' })}><option value="active">Active</option><option value="closed">Closed</option></select></label>
-          <label>Default discount (%)<input type="number" min="0" max="100" step="0.01" value={fairDraft.defaultDiscount} onChange={(event) => setFairDraft({ ...fairDraft, defaultDiscount: event.target.value })} /></label>
-          <label>Bill books / series<input value={fairDraft.billBooks} onChange={(event) => setFairDraft({ ...fairDraft, billBooks: event.target.value })} /></label>
-          <label>Reason for correction<input value={fairCorrectionReason} onChange={(event) => setFairCorrectionReason(event.target.value)} /></label>
-          <button className="primary" disabled={!fairCorrectionReason.trim()} onClick={() => void saveFair(fair)}>Save fair</button>
-          <button className="secondary" onClick={cancelFairEdit}>Cancel</button>
-        </> : <>
-          <div><strong>{fair.name}</strong><small>{fair.startDate} – {fair.endDate} · {fair.status} · {fair.billBooks.join(', ')}</small><EditHistory audits={audits} entityType="Fair" entityId={fair.id} /></div>
-          <span>{fair.location}</span>
-          <button className="secondary" onClick={() => editFair(fair)}>Edit fair</button>
-        </>}
-      </div>
-    })}{fairs.length > 0 && !fairs.some((fair) => shown(fair.name)) && <p>No fairs match this filter.</p>}</section>
+    <Card>
+      <CardHeader><CardTitle>Create fair</CardTitle></CardHeader>
+      <CardContent>
+        <FormGrid>
+          <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
+          <Field label="Location" error={errors.location?.message}><input {...register('location')} /></Field>
+          <Field label="Bill books / series (comma separated)" error={errors.billBooks?.message}><input {...register('billBooks')} placeholder="A, B, Online" /></Field>
+          <Field label="Default discount (%)" error={errors.defaultDiscount?.message}><input type="number" min="0" max="100" step="0.01" {...register('defaultDiscount')} /></Field>
+          <Field label="Start date" error={errors.startDate?.message}><input type="date" {...register('startDate')} /></Field>
+          <Field label="End date" error={errors.endDate?.message}><input type="date" {...register('endDate')} /></Field>
+        </FormGrid>
+      </CardContent>
+      <CardFooter><Button onClick={() => void handleSubmit(addFair)()}>Save fair</Button></CardFooter>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Fairs</CardTitle></CardHeader>
+      {fairs.length === 0 ? <p className="text-sm text-muted-foreground">No fairs added.</p> : <Table>
+        <TableHeader><TableRow><TableHead>Fair</TableHead><TableHead>Dates</TableHead><TableHead>Bill books</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{sortByName(fairs, (fair) => fair.name).filter((fair) => shown(fair.name)).map((fair) => {
+          const editing = editingFairId === fair.id && fairDraft
+          if (editing) return <TableRow key={fair.id} className="editing hover:bg-transparent"><TableCell colSpan={5} className="p-4">
+            <div className="grid gap-4">
+              <FormGrid>
+                <Field label="Name"><input value={fairDraft.name} onChange={(event) => set({ name: event.target.value })} /></Field>
+                <Field label="Location"><input value={fairDraft.location} onChange={(event) => set({ location: event.target.value })} /></Field>
+                <Field label="Start date"><input type="date" value={fairDraft.startDate} onChange={(event) => set({ startDate: event.target.value })} /></Field>
+                <Field label="End date"><input type="date" value={fairDraft.endDate} onChange={(event) => set({ endDate: event.target.value })} /></Field>
+                <Field label="Status"><select value={fairDraft.status} onChange={(event) => set({ status: event.target.value as 'active' | 'closed' })}><option value="active">Active</option><option value="closed">Closed</option></select></Field>
+                <Field label="Default discount (%)"><input type="number" min="0" max="100" step="0.01" value={fairDraft.defaultDiscount} onChange={(event) => set({ defaultDiscount: event.target.value })} /></Field>
+                <Field label="Bill books / series"><input value={fairDraft.billBooks} onChange={(event) => set({ billBooks: event.target.value })} /></Field>
+                <Field label="Reason for correction"><input value={fairCorrectionReason} onChange={(event) => setFairCorrectionReason(event.target.value)} /></Field>
+              </FormGrid>
+              <CardFooter>
+                <Button variant="outline" onClick={cancelFairEdit}>Cancel</Button>
+                <Button disabled={!fairCorrectionReason.trim()} onClick={() => void saveFair(fair)}>Save fair</Button>
+              </CardFooter>
+            </div>
+          </TableCell></TableRow>
+          return <TableRow key={fair.id}>
+            <TableCell><div className="font-medium">{fair.name}</div><div className="text-sm text-muted-foreground">{fair.location}</div><EditHistory audits={audits} entityType="Fair" entityId={fair.id} /></TableCell>
+            <TableCell className="whitespace-nowrap tabular-nums">{fair.startDate} – {fair.endDate}</TableCell>
+            <TableCell>{fair.billBooks.join(', ')}</TableCell>
+            <TableCell><StatusBadge status={fair.status} /></TableCell>
+            <TableCell className="text-right whitespace-nowrap">
+              <Button size="sm" variant="outline" onClick={() => editFair(fair)}>Edit fair</Button>{' '}
+              <RowMenu label={fair.name}>
+                <DeleteButton as="menu" type="Fair" id={fair.id} name={fair.name} onError={setError} onDone={(done) => { if (editingFairId === fair.id) cancelFairEdit(); setMessage(done); void refresh() }} />
+              </RowMenu>
+            </TableCell>
+          </TableRow>
+        })}</TableBody>
+      </Table>}
+      {fairs.length > 0 && !fairs.some((fair) => shown(fair.name)) && <p className="text-sm text-muted-foreground">No fairs match this filter.</p>}
+    </Card>
   </>
 }

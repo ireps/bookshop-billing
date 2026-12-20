@@ -92,7 +92,6 @@ export const supplyFormSchema = z.object({
   mrp: z.string().refine((value) => rupeesToPaise(value) !== undefined, 'Enter the MRP in rupees'),
   /** Blank means the default sale price (worked out by the service). */
   salePrice: z.string().refine((value) => value.trim() === '' || rupeesToPaise(value) !== undefined, 'Enter the sale price in rupees'),
-  share: percent,
   effectiveDate: date,
 })
   .refine((supply) => {
@@ -100,12 +99,11 @@ export const supplyFormSchema = z.object({
     const sale = rupeesToPaise(supply.salePrice)
     return mrp === undefined || sale === undefined || sale <= mrp
   }, { path: ['salePrice'], message: 'Sale price must be between zero and MRP' })
-  .transform(({ mrp, salePrice, share, ...supply }) => ({
+  .transform(({ mrp, salePrice, ...supply }) => ({
     bookId: supply.bookId,
     settlementPartnerId: supply.settlementPartnerId,
     mrpPaise: rupeesToPaise(mrp)!,
     salePricePaise: salePrice.trim() === '' ? undefined : rupeesToPaise(salePrice),
-    storeShareBps: share,
     effectiveDate: supply.effectiveDate,
   }))
 

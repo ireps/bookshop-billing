@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
-import Field from '../../components/Field'
+import Field, { FormGrid } from '../../components/Field'
+import { Alert } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
+import { Card, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
 import { todayLocal } from '../../domain/dates'
 import { cashCheckFormSchema } from '../../forms/schemas'
 import { repository } from '../../db/localRepository'
@@ -51,14 +54,20 @@ export default function CashCheckForm({ editing, result, onResult, onEditingChan
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Daily close could not be saved') }
   }
 
-  return <form className="panel form-grid" noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
-    <h2>{editing ? 'Edit daily cash check' : 'Daily cash check'}</h2>
-    <Field label="Cash check date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
-    <Field label="Opening float (₹)" error={errors.openingFloat?.message}><input type="number" min="0" step="0.01" {...register('openingFloat')} /></Field>
-    <Field label="Physical closing cash (₹)" error={errors.physicalCash?.message}><input type="number" min="0" step="0.01" {...register('physicalCash')} /></Field>
-    {editing && <label>Reason for correction<input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label>}
-    <button className="primary" type="submit" disabled={Boolean(editing) && !correctionReason.trim()}>{editing ? 'Save changes' : 'Calculate and close day'}</button>
-    {editing && <button className="secondary" type="button" onClick={() => { onEditingChange(null); setCorrectionReason('') }}>Cancel edit</button>}
-    {result && <p className={result.differencePaise === 0 ? 'success' : 'error'}>Expected {money(result.expectedClosingCashPaise)} · Difference {money(result.differencePaise)}</p>}
+  return <form noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
+    <Card>
+      <CardHeader><CardTitle>{editing ? 'Edit daily cash check' : 'Daily cash check'}</CardTitle></CardHeader>
+      <FormGrid>
+        <Field label="Cash check date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
+        <Field label="Opening float (₹)" error={errors.openingFloat?.message}><input type="number" min="0" step="0.01" {...register('openingFloat')} /></Field>
+        <Field label="Physical closing cash (₹)" error={errors.physicalCash?.message}><input type="number" min="0" step="0.01" {...register('physicalCash')} /></Field>
+        {editing && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
+      </FormGrid>
+      {result && <Alert variant={result.differencePaise === 0 ? 'success' : 'warning'} className="tabular-nums">Expected {money(result.expectedClosingCashPaise)} · Difference {money(result.differencePaise)}</Alert>}
+      <CardFooter>
+        {editing && <Button variant="outline" onClick={() => { onEditingChange(null); setCorrectionReason('') }}>Cancel edit</Button>}
+        <Button type="submit" disabled={Boolean(editing) && !correctionReason.trim()}>{editing ? 'Save changes' : 'Calculate and close day'}</Button>
+      </CardFooter>
+    </Card>
   </form>
 }

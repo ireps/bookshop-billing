@@ -1,4 +1,9 @@
 import { useMemo } from 'react'
+import RowMenu, { MenuItem } from '../../components/RowMenu'
+import { Button } from '../../components/ui/button'
+import { StatusBadge } from '../../components/ui/badge'
+import { Card, CardHeader, CardTitle } from '../../components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { money, type AuditLog, type SalesBill } from './types'
 
 interface Props {
@@ -20,12 +25,21 @@ export default function RecentBills({ bills, audits, onEdit, onVoid }: Props) {
     return grouped
   }, [audits])
 
-  return <section className="list-panel">
-    <h2>Recent bills</h2>
-    {bills.slice(0, 15).map((bill) => <div className="list-row bill-row" key={bill.id}>
-      <div><strong>{bill.billBookCode} · {bill.billNumber}</strong><small>{bill.businessDate} · {money(bill.netSalePaise)} · {bill.status}</small>{(editsByBill.get(bill.id) ?? []).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</div>
-      {bill.status === 'posted' && <div className="bill-actions"><button className="secondary" onClick={() => onEdit(bill)}>Edit</button><button className="secondary" onClick={() => onVoid(bill)}>Void</button></div>}
-    </div>)}
-    {bills.length === 0 && <p>No bills recorded for this fair yet.</p>}
-  </section>
+  return <Card>
+    <CardHeader><CardTitle>Recent bills</CardTitle></CardHeader>
+    {bills.length === 0 ? <p className="text-sm text-muted-foreground">No bills recorded for this fair yet.</p> : <Table>
+      <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+      <TableBody>{bills.slice(0, 15).map((bill) => <TableRow className="bill-row" key={bill.id}>
+        <TableCell><strong className="font-medium">{bill.billBookCode} · {bill.billNumber}</strong>
+          {(editsByBill.get(bill.id) ?? []).map((audit) => <p key={audit.id} className="text-sm text-muted-foreground">Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</p>)}</TableCell>
+        <TableCell>{bill.businessDate}</TableCell>
+        <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
+        <TableCell><StatusBadge status={bill.status} /></TableCell>
+        <TableCell className="text-right whitespace-nowrap">{bill.status === 'posted' && <>
+          <Button size="sm" variant="outline" onClick={() => onEdit(bill)}>Edit</Button>{' '}
+          <RowMenu label={`bill ${bill.billBookCode} · ${bill.billNumber}`}><MenuItem onClick={() => onVoid(bill)}>Void</MenuItem></RowMenu>
+        </>}</TableCell>
+      </TableRow>)}</TableBody>
+    </Table>}
+  </Card>
 }

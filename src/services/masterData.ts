@@ -111,18 +111,36 @@ export class BookService {
       [],
     )
   }
-  async createSupply(input: Omit<Extract<EntityEnvelope, { type: 'BookSupply' }>, 'type' | 'id' | 'updatedAt'>) {
+  /**
+   * Adds a price line for a book from a supplier. If that book and supplier already have a line, the price is added
+   * to it from the given date instead, so a price change never makes a second line. Returns the line.
+   */
+  async createSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }) {
     const salePricePaise = input.salePricePaise ?? Math.floor(input.mrpPaise * 0.9)
-    this.validateSupplyPrices(input.mrpPaise, salePricePaise, input.storeShareBps, input.effectiveDate)
-    const supply: Extract<EntityEnvelope, { type: 'BookSupply' }> = {
+    this.validateSupplyPrices(input.mrpPaise, salePricePaise, input.effectiveDate)
+    return this.repository.transaction(() => this.writeSupply(input, salePricePaise))
+  }
+  private async writeSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }, salePricePaise: number) {
+    const supplies = await this.repository.getAll('BookSupply') as Supply[]
+    const existing = supplies.find((item) => item.bookId === input.bookId && item.settlementPartnerId === input.settlementPartnerId)
+    this.repository.requireTransaction()
+    if (existing) {
+      // A new price means the book is being sold again, so the line is active again.
+      const updated = { ...withPrice(existing, { effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }), active: true, updatedAt: new Date().toISOString() }
+      await this.repository.applyChanges([toLocalRecord(updated, updated.id)], [])
+      return updated
+    }
+    const { storeShareBps: _ignored, ...fields } = input
+    void _ignored
+    const supply: Supply = {
       type: 'BookSupply',
       id: crypto.randomUUID(),
       updatedAt: new Date().toISOString(),
-      ...input,
+      ...fields,
       salePricePaise,
       priceHistory: [{ effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }],
     }
-    await this.repository.put(supply, supply.id)
+    await this.repository.applyChanges([toLocalRecord(supply, supply.id)], [])
     return supply
   }
   async updateSupply(input: {
@@ -131,43 +149,34 @@ export class BookService {
     settlementPartnerId: string
     mrpPaise: number
     salePricePaise: number
-    storeShareBps: number
+    /** The date the price applies from. It may be before every earlier price (a backdated change). */
     priceEffectiveDate: string
     active?: boolean
     /** Alert when stock at a fair is at or below this; undefined uses the shop default. */
     lowStockThreshold?: number
     correctionReason?: string
   }) {
-    const supplies = await this.repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
+    const supplies = await this.repository.getAll('BookSupply') as Supply[]
     const supply = supplies.find((item) => item.id === input.supplyId)
-    if (!supply) throw new Error('Book supply not found')
-    if (!input.correctionReason?.trim()) throw new Error('A reason for editing the supply is required')
-    this.validateSupplyPrices(input.mrpPaise, input.salePricePaise, input.storeShareBps, input.priceEffectiveDate)
-    if (input.priceEffectiveDate < supply.effectiveDate) throw new Error('Price effective date cannot be before the supply start date')
+    if (!supply) throw new Error('Price line not found')
+    if (!input.correctionReason?.trim()) throw new Error('A reason for editing the price line is required')
+    this.validateSupplyPrices(input.mrpPaise, input.salePricePaise, input.priceEffectiveDate)
     if (input.lowStockThreshold !== undefined && (!Number.isInteger(input.lowStockThreshold) || input.lowStockThreshold < 0 || input.lowStockThreshold > 1000)) {
       throw new Error('Low-stock alert must be a whole number from 0 to 1000')
     }
-
-    const currentPrices = supplyPriceAtDate(supply, input.priceEffectiveDate)
-    const history = supply.priceHistory?.length
-      ? [...supply.priceHistory]
-      : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
-    if (currentPrices.mrpPaise !== input.mrpPaise || currentPrices.salePricePaise !== input.salePricePaise) {
-      const existing = history.findIndex((price) => price.effectiveDate === input.priceEffectiveDate)
-      const price = { effectiveDate: input.priceEffectiveDate, mrpPaise: input.mrpPaise, salePricePaise: input.salePricePaise }
-      if (existing < 0) history.push(price)
-      else history[existing] = price
+    if ((input.bookId !== supply.bookId || input.settlementPartnerId !== supply.settlementPartnerId)
+      && supplies.some((item) => item.id !== supply.id && item.bookId === input.bookId && item.settlementPartnerId === input.settlementPartnerId)) {
+      throw new Error('That book already has a price line from this supplier. Merge the two lines instead.')
     }
 
-    const latestPrice = [...history].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0]
-    const updated = {
-      ...supply,
+    const currentPrices = supplyPriceAtDate(supply, input.priceEffectiveDate)
+    const priced = currentPrices.mrpPaise !== input.mrpPaise || currentPrices.salePricePaise !== input.salePricePaise || input.priceEffectiveDate < supply.effectiveDate
+      ? withPrice(supply, { effectiveDate: input.priceEffectiveDate, mrpPaise: input.mrpPaise, salePricePaise: input.salePricePaise })
+      : supply
+    const updated: Supply = {
+      ...priced,
       bookId: input.bookId,
       settlementPartnerId: input.settlementPartnerId,
-      mrpPaise: latestPrice.mrpPaise,
-      salePricePaise: latestPrice.salePricePaise,
-      priceHistory: history.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
-      storeShareBps: input.storeShareBps,
       active: input.active ?? supply.active,
       lowStockThreshold: input.lowStockThreshold,
       updatedAt: new Date().toISOString(),
@@ -179,6 +188,44 @@ export class BookService {
       [],
     )
   }
+  /**
+   * Merges a duplicate price line into another line for the same book and supplier: its stock movements, sales lines
+   * and returns move to the kept line, its prices join the kept line's (the kept line wins on the same date), and the
+   * duplicate is erased.
+   */
+  async mergeSupplies(keepId: string, mergeId: string) {
+    if (keepId === mergeId) throw new Error('Choose two different price lines')
+    return this.repository.transaction(async () => {
+      const [supplies, movements, lines, returns, audits] = await Promise.all([
+        this.repository.getAll('BookSupply') as Promise<Supply[]>,
+        this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
+        this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
+        this.repository.getAll('AuditLog') as Promise<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>,
+      ])
+      const keep = supplies.find((item) => item.id === keepId)
+      const merge = supplies.find((item) => item.id === mergeId)
+      if (!keep || !merge) throw new Error('Price line not found')
+      if (keep.bookId !== merge.bookId || keep.settlementPartnerId !== merge.settlementPartnerId) {
+        throw new Error('Only lines for the same book and supplier can be merged')
+      }
+      let merged = keep
+      const keptDates = new Set(historyOf(keep).map((price) => price.effectiveDate))
+      for (const price of historyOf(merge)) if (!keptDates.has(price.effectiveDate)) merged = withPrice(merged, price)
+      merged = { ...merged, active: keep.active || merge.active, updatedAt: new Date().toISOString() }
+      if (merged.lowStockThreshold === undefined && merge.lowStockThreshold !== undefined) merged.lowStockThreshold = merge.lowStockThreshold
+      const changed: EntityEnvelope[] = [
+        merged,
+        ...movements.filter((item) => item.bookSupplyId === mergeId).map((item) => ({ ...item, bookSupplyId: keepId })),
+        ...lines.filter((item) => item.bookSupplyId === mergeId).map((item) => ({ ...item, bookSupplyId: keepId })),
+        ...returns.filter((item) => item.lines.some((line) => line.bookSupplyId === mergeId))
+          .map((item) => ({ ...item, lines: item.lines.map((line) => line.bookSupplyId === mergeId ? { ...line, bookSupplyId: keepId } : line) })),
+      ]
+      this.repository.requireTransaction()
+      const mergedAudits = audits.filter((audit) => audit.entityId === mergeId).map((audit) => audit.id)
+      await this.repository.applyChanges(changed.map((payload) => toLocalRecord(payload, payload.id)), [mergeId, ...mergedAudits])
+    })
+  }
   async list() {
     const [books, supplies] = await Promise.all([
       this.repository.getAll('Book'),
@@ -189,14 +236,31 @@ export class BookService {
       supplies: supplies as Extract<EntityEnvelope, { type: 'BookSupply' }>[],
     }
   }
-  private validateSupplyPrices(mrpPaise: number, salePricePaise: number, storeShareBps: number, effectiveDate: string) {
+  private validateSupplyPrices(mrpPaise: number, salePricePaise: number, effectiveDate: string) {
     if (!Number.isSafeInteger(mrpPaise) || mrpPaise < 0 || !Number.isSafeInteger(salePricePaise) || salePricePaise < 0 || salePricePaise > mrpPaise) {
       throw new Error('Sale price must be between zero and MRP')
     }
-    if (!Number.isInteger(storeShareBps) || storeShareBps < 0 || storeShareBps > 10_000) throw new Error('Store share must be between 0 and 10,000 basis points')
     const parsedDate = Date.parse(`${effectiveDate}T00:00:00Z`)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || !Number.isFinite(parsedDate) || new Date(parsedDate).toISOString().slice(0, 10) !== effectiveDate) {
       throw new Error('Enter a valid price effective date')
     }
   }
+}
+
+type Supply = Extract<EntityEnvelope, { type: 'BookSupply' }>
+type Price = { effectiveDate: string; mrpPaise: number; salePricePaise: number }
+
+function historyOf(supply: Supply): Price[] {
+  return supply.priceHistory?.length
+    ? supply.priceHistory
+    : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
+}
+
+/** The line with this price added (or replacing one on the same date). The line starts at its earliest price. */
+function withPrice(supply: Supply, price: Price): Supply {
+  const history = historyOf(supply).filter((item) => item.effectiveDate !== price.effectiveDate)
+  history.push(price)
+  history.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+  const latest = history[history.length - 1]
+  return { ...supply, priceHistory: history, effectiveDate: history[0].effectiveDate, mrpPaise: latest.mrpPaise, salePricePaise: latest.salePricePaise }
 }

@@ -27,8 +27,8 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 158 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
-- 2 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, and a single-book return.
+- 210 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
 - Production dependency audit has been run.
@@ -79,3 +79,29 @@ Status: complete by explicit owner authorization.
 - Queries: screens load one record type at a time and never read the whole database. Recent bills use a new `[type+payload.fairId]` index (database version 4) through `LocalRepository.getByFair`. Lookups use Maps keyed by ID. One shared `repository` replaces the per-render `new LocalRepository()`.
 - Forms: the fair, partner, book, supply, expense, settlement, daily cash check and settings forms use React Hook Form with Zod schemas (`src/forms/schemas.ts`). Errors show under each field. Correction reasons, the fair-close grid, receiving and stock counts stay as plain state.
 - Each Partners and Finance tab keeps its own state, so an unsaved draft is cleared when you switch tabs.
+
+## Prices and deleting
+
+- Partners → Prices (was Supplies): one price line per book and supplier, with dated prices. A new price for a book and supplier that already have a line is added to that line from its date; it can be backdated. Each bill uses the price in effect on its date, and saved bills keep their price. Lines that repeat a book and supplier can be merged. Receive and Stock count show the MRP on each row.
+- The OnlyCartoons share is the supplier's default share (Partners). New bills use it; an edited bill keeps the share it was sold at.
+- Delete: bills (with their lines, payments, returns, stock and partner earnings), returns, expenses, settlements, daily cash checks, stock receipts, stock count lines, fair closes (the fair opens again), and unused fairs, partners, books and price lines. Erasing is complete: nothing is kept. It is refused when stock would go below zero or a closed fair would change. Partners, books and price lines that are in use can be made inactive instead.
+- Backup: if the iPad share sheet reports a cancel, the app asks whether the file was saved. Unprotected storage is not shown as an error while the backup is up to date.
+
+## UI rework
+
+- Tailwind CSS with shadcn-style components in `src/components/ui/` (button, input, card, badge, alert, table) and app pieces in `src/components/` (Field, PageHeader, Tabs, Dialog, useConfirm, RowMenu, SearchBox, compact AlphabetFilter, Toast). The old `legacy.css` is gone; print rules live in `src/index.css`. Rules are in `docs/ui-guide.md`; the plan is `docs/ui-rework-plan.md`.
+- Neutral colours with a teal accent. Light sidebar on iPad, bottom bar on phones.
+- Every screen: page header, then filters, then cards. One main button per card, bottom right. Lists are tables with amounts right-aligned.
+- Row actions: the common one is a small button; Void, Delete and Mark inactive are in the ⋯ menu.
+- The app's security policy blocks inline `<style>` tags, so the dialog and menu are custom rather than Radix.
+
+## Combo packs
+
+- Partners → Combo packs: a pack is books from any creators sold for one price. Each book has its part of the pack price (the parts add up to 100%) and its own OnlyCartoons share of that part; the supplier gets the rest. The form shows what each side gets.
+- Sales shows active packs as tiles. A pack takes one copy of each of its books from the fair's stock, and can be added only while all of them are in stock. A typed one-off combo price can't be used on the same bill.
+- An edited bill keeps the price, books and shares its packs were sold at. Bills group a pack's books under the pack; returns work per book.
+- A sold pack can't be erased, only made inactive. A price line that is in a pack can't be erased.
+
+## Build
+
+- Screens other than Home load when first opened; React, Dexie, the form libraries and the UI helpers each have their own file. The largest file is 218 KB (was 696 KB). The service worker precaches every file, so all screens open offline.

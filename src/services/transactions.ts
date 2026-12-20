@@ -1,6 +1,6 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
-import { largestRemainderAllocation, mrpSaleLine } from '../domain/pricing'
+import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
 
@@ -255,7 +255,8 @@ export interface SaleLineInput {
   quantity: number
   mrpUnitPaise: number
   saleUnitPaise: number
-  storeShareBps: number
+  /** Ignored: the share is the settlement partner's default, or the bill's own share when it is edited. */
+  storeShareBps?: number
   bundleShareBps?: number
   bookId: string
   creatorPartnerId: string
@@ -264,7 +265,9 @@ export interface SaleLineInput {
 
 export interface SaleInput {
   fairId: string; billBookCode: string; billNumber: string; businessDate: string;
-  lines: SaleLineInput[]; comboPricePaise?: number; paymentMode: 'cash' | 'online' | 'split';
+  lines: SaleLineInput[]; comboPricePaise?: number;
+  /** Combo packs on the bill; each adds one copy of every book in the pack per pack sold. */
+  packs?: { comboPackId: string; quantity: number }[]; paymentMode: 'cash' | 'online' | 'split';
   cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
 }
 
@@ -296,9 +299,48 @@ export class SalesService {
   /** Validates and saves a bill. The duplicate and stock checks and all writes happen in one transaction. */
   async saveSale(input: SaleInput) {
     if (!input.billNumber.trim()) throw new Error('Physical bill number is required')
-    if (input.lines.length === 0) throw new Error('At least one bill line is required')
+    if (input.lines.length === 0 && !input.packs?.length) throw new Error('At least one bill line is required')
+    if (input.packs?.length && input.comboPricePaise !== undefined) throw new Error('A typed combo price cannot be used with combo packs')
     if (input.editingBillId && !input.correctionReason?.trim()) throw new Error('A reason for editing the bill is required')
     return this.repository.transaction(() => this.writeSale(input))
+  }
+
+  /**
+   * The books of the combo packs on a bill, each with its part of the pack price. A pack already on an edited bill keeps
+   * the price and shares it was sold at; a new pack uses its current set-up and must be active.
+   */
+  // Not async: it returns Dexie's own promise, so the bill's transaction carries on after it.
+  private packLines(input: SaleInput, oldLines: Extract<EntityEnvelope, { type: 'SalesLine' }>[],
+    supplies: Extract<EntityEnvelope, { type: 'BookSupply' }>[], books: Extract<EntityEnvelope, { type: 'Book' }>[]) {
+    const packs = input.packs ?? []
+    return this.repository.getAll('ComboPack').then((all) => {
+    const definitions = all as Extract<EntityEnvelope, { type: 'ComboPack' }>[]
+    return packs.flatMap(({ comboPackId, quantity }) => {
+      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Pack quantity must be a positive whole number')
+      const sold = oldLines.filter((line) => line.comboPackId === comboPackId)
+      const pack = definitions.find((item) => item.id === comboPackId)
+      let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number }[] }
+      if (sold.length > 0) {
+        terms = { name: sold[0].comboPackName ?? pack?.name ?? 'Combo pack', pricePaise: sold[0].comboPackPricePaise ?? 0,
+          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot })) }
+      } else {
+        if (!pack) throw new Error('Combo pack not found')
+        if (!pack.active) throw new Error(`${pack.name} is inactive. Make it active in Partners → Combo packs to sell it.`)
+        terms = pack
+      }
+      const parts = largestRemainderAllocation(terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)
+      return terms.items.map((item, index) => {
+        const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
+        if (!supply) throw new Error(`A book in ${terms.name} was not found`)
+        return {
+          bookSupplyId: supply.id, quantity, mrpUnitPaise: supplyPriceAtDate(supply, input.businessDate).mrpPaise, netPaise: parts[index],
+          storeShareBps: item.storeShareBps, packShareBps: item.packShareBps, comboPackId, comboPackName: terms.name, comboPackPricePaise: terms.pricePaise,
+          bookId: supply.bookId, creatorPartnerId: books.find((book) => book.id === supply.bookId)?.creatorPartnerId ?? supply.settlementPartnerId,
+          settlementPartnerId: supply.settlementPartnerId,
+        }
+      })
+    })
+    })
   }
 
   private async writeSale(input: SaleInput) {
@@ -316,6 +358,11 @@ export class SalesService {
     if (bills.some((bill) => bill.id !== input.editingBillId && bill.status === 'posted' && bill.fairId === input.fairId && bill.billBookCode === input.billBookCode && bill.billNumber === input.billNumber)) {
       throw new Error(`Bill ${input.billNumber} is already recorded in this bill book`)
     }
+    const [supplies, books, partners] = await Promise.all([
+      this.repository.getAll('BookSupply') as Promise<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>,
+      this.repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
+      this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
+    ])
     const [existingLines, existingPayments, movements, ledgerEntries, counters] = await Promise.all([
       this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
       this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
@@ -333,36 +380,55 @@ export class SalesService {
         stock[movement.bookSupplyId] = (stock[movement.bookSupplyId] ?? 0) - movement.quantityDelta
       }
     }
+    // Each line's book, partners and share come from its price line, not from the screen. An edited bill keeps the
+    // share it was sold at; a new line uses the settlement partner's default share.
+    const soldShare = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
+    const lines = input.lines.map((line) => {
+      const supply = supplies.find((item) => item.id === line.bookSupplyId)
+      if (!supply) throw new Error('Price line not found')
+      const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+      const storeShareBps = soldShare.get(supply.id) ?? partner?.defaultStoreShareBps
+      if (storeShareBps === undefined) throw new Error('The supplier of this book was not found')
+      const creatorPartnerId = books.find((item) => item.id === supply.bookId)?.creatorPartnerId ?? line.creatorPartnerId
+      return { ...line, storeShareBps, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
+    })
+    const packLines = await this.packLines(input, oldLines, supplies, books)
     const requested: Record<string, number> = {}
-    for (const line of input.lines) {
+    for (const line of packLines) {
+      requested[line.bookSupplyId] = (requested[line.bookSupplyId] ?? 0) + line.quantity
+      if ((stock[line.bookSupplyId] ?? 0) < requested[line.bookSupplyId]) throw new Error('Not enough stock')
+    }
+    for (const line of lines) {
       if (!Number.isInteger(line.quantity) || line.quantity <= 0) throw new Error('Quantity must be a positive whole number')
       requested[line.bookSupplyId] = (requested[line.bookSupplyId] ?? 0) + line.quantity
       if (!Number.isSafeInteger(line.mrpUnitPaise) || line.mrpUnitPaise < 0 || !Number.isSafeInteger(line.saleUnitPaise) || line.saleUnitPaise < 0 || line.saleUnitPaise > line.mrpUnitPaise) throw new Error('Sale price must be between zero and MRP')
       if ((stock[line.bookSupplyId] ?? 0) < requested[line.bookSupplyId]) throw new Error('Not enough stock')
     }
-    const grossMrpPaise = input.lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
+    const packMrpPaise = packLines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
+    const packSalePaise = packLines.reduce((sum, line) => sum + line.netPaise, 0)
+    const grossMrpPaise = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0) + packMrpPaise
     const isCombo = input.comboPricePaise !== undefined
-    const regularSalePaise = input.lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-    const netSalePaise = isCombo ? input.comboPricePaise! : regularSalePaise
+    const regularSalePaise = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
+    const netSalePaise = (isCombo ? input.comboPricePaise! : regularSalePaise) + packSalePaise
     if (!Number.isSafeInteger(grossMrpPaise) || !Number.isSafeInteger(regularSalePaise) || !Number.isSafeInteger(netSalePaise) || netSalePaise < 0 || netSalePaise > grossMrpPaise) {
       throw new Error('Invalid selling amount')
     }
-    if (isCombo && netSalePaise > regularSalePaise) throw new Error('Combo pack price cannot exceed the regular sale total')
-    const hasCustomBundleShares = input.lines.some((line) => line.bundleShareBps !== undefined)
+    if (isCombo && input.comboPricePaise! > regularSalePaise) throw new Error('Combo pack price cannot exceed the regular sale total')
+    const hasCustomBundleShares = lines.some((line) => line.bundleShareBps !== undefined)
     if (hasCustomBundleShares && !isCombo) throw new Error('Custom book percentages require a combo pack price')
-    if (hasCustomBundleShares && (input.lines.some((line) => !Number.isSafeInteger(line.bundleShareBps)
+    if (hasCustomBundleShares && (lines.some((line) => !Number.isSafeInteger(line.bundleShareBps)
       || (line.bundleShareBps ?? -1) < 0 || (line.bundleShareBps ?? 10_001) > 10_000)
-      || input.lines.reduce((sum, line) => sum + (line.bundleShareBps ?? 0), 0) !== 10_000)) {
+      || lines.reduce((sum, line) => sum + (line.bundleShareBps ?? 0), 0) !== 10_000)) {
       throw new Error('Combo book percentages must total 100%')
     }
     const allocations = isCombo
       ? largestRemainderAllocation(
         hasCustomBundleShares
-          ? input.lines.map((line) => line.bundleShareBps!)
-          : input.lines.map((line) => line.quantity * line.mrpUnitPaise),
+          ? lines.map((line) => line.bundleShareBps!)
+          : lines.map((line) => line.quantity * line.mrpUnitPaise),
         netSalePaise,
       )
-      : input.lines.map((line) => line.quantity * line.saleUnitPaise)
+      : lines.map((line) => line.quantity * line.saleUnitPaise)
     const cashPaise = input.paymentMode === 'cash' ? netSalePaise : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
     const onlinePaise = input.paymentMode === 'online' ? netSalePaise : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
     if (cashPaise + onlinePaise !== netSalePaise) throw new Error('Payment amounts must add up exactly to the bill total')
@@ -378,7 +444,7 @@ export class SalesService {
     }
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
-    input.lines.forEach((line, index) => {
+    lines.forEach((line, index) => {
       const lineGross = line.quantity * line.mrpUnitPaise
       const lineNet = allocations[index]
       const calculation = mrpSaleLine(lineGross, lineNet, line.storeShareBps)
@@ -409,6 +475,33 @@ export class SalesService {
         } as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>)
       }
     })
+    for (const line of packLines) {
+      const lineGross = line.quantity * line.mrpUnitPaise
+      // OnlyCartoons takes its % of this book's part of the pack price; the supplier gets the rest.
+      const entitlement = Math.round(line.netPaise * line.storeShareBps / 10_000)
+      const partnerEarnings = line.netPaise - entitlement
+      const lineId = crypto.randomUUID()
+      payloads.push({ payload: {
+        type: 'SalesLine', id: lineId, billId, bookSupplyId: line.bookSupplyId, bookId: line.bookId, creatorPartnerId: line.creatorPartnerId,
+        settlementPartnerId: line.settlementPartnerId, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, grossAmountPaise: lineGross,
+        discountPaise: lineGross - line.netPaise, netSellingAmountPaise: line.netPaise,
+        comboPackId: line.comboPackId, comboPackName: line.comboPackName, comboPackPricePaise: line.comboPackPricePaise, comboPackShareBps: line.packShareBps,
+        storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement, partnerEarningsPaise: partnerEarnings,
+        discountShortfallPaise: 0, updatedAt: now,
+      } satisfies Extract<EntityEnvelope, { type: 'SalesLine' }>, id: lineId })
+      payloads.push({ payload: {
+        type: 'InventoryMovement', id: crypto.randomUUID(), fairId: input.fairId, bookSupplyId: line.bookSupplyId,
+        movementType: 'sale', quantityDelta: -line.quantity, sourceType: 'SalesBill', sourceId: billId,
+        businessDate: input.businessDate, reason: '', updatedAt: now,
+      } satisfies Extract<EntityEnvelope, { type: 'InventoryMovement' }>, id: undefined })
+      if (partnerEarnings > 0) {
+        ledgerPayloads.push({
+          type: 'PartnerLedgerEntry', id: crypto.randomUUID(), fairId: input.fairId, partnerId: line.settlementPartnerId,
+          transactionType: 'sale-earnings', signedAmountPaise: partnerEarnings, sourceType: 'SalesBill', sourceId: billId,
+          businessDate: input.businessDate, updatedAt: now,
+        })
+      }
+    }
     for (const ledger of ledgerPayloads) payloads.push({ payload: ledger, id: ledger.id })
     if (cashPaise > 0) payloads.push({ payload: { type: 'Payment', id: crypto.randomUUID(), billId, paymentMode: 'cash', amountPaise: cashPaise, reference: '', updatedAt: now } as Extract<EntityEnvelope, { type: 'Payment' }>, id: undefined })
     if (onlinePaise > 0) payloads.push({ payload: { type: 'Payment', id: crypto.randomUUID(), billId, paymentMode: 'online', amountPaise: onlinePaise, reference: input.onlineReference ?? '', updatedAt: now } as Extract<EntityEnvelope, { type: 'Payment' }>, id: undefined })

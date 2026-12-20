@@ -73,11 +73,11 @@ describe('Partner and book forms', () => {
 })
 
 describe('Supply form', () => {
-  const valid = { bookId: 'b', settlementPartnerId: 'p', mrp: '200', salePrice: '', share: '50', effectiveDate: '2026-12-01' }
+  const valid = { bookId: 'b', settlementPartnerId: 'p', mrp: '200', salePrice: '', effectiveDate: '2026-12-01' }
 
   it('leaves the sale price to the default when blank', () => {
     expect(supplyFormSchema.parse(valid)).toEqual({
-      bookId: 'b', settlementPartnerId: 'p', mrpPaise: 20000, salePricePaise: undefined, storeShareBps: 5000, effectiveDate: '2026-12-01',
+      bookId: 'b', settlementPartnerId: 'p', mrpPaise: 20000, salePricePaise: undefined, effectiveDate: '2026-12-01',
     })
   })
 

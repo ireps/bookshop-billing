@@ -101,22 +101,35 @@ describe('Finance', () => {
   })
 })
 
-describe('Partners supplies', () => {
-  it('defaults the share to the partner default and shows save errors', async () => {
+describe('Finance lists after the UI rework', () => {
+  it('filters settlements by partner and daily closings by fair separately, and names fair-close inputs by book', async () => {
+    render(<Finance onLock={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settlements' }))
+    expect(screen.getByRole('group', { name: 'Partner first letter' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Fair first letter' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fair close' }))
+    expect(screen.getByRole('group', { name: 'Fair first letter' })).toBeTruthy()
+    expect(await screen.findByLabelText('Returned: Test Book')).toBeTruthy()
+  })
+})
+
+describe('Partners prices', () => {
+  it('shows the supplier\'s OnlyCartoons share instead of asking for one, and shows save errors', async () => {
     window.location.hash = '#/partners'
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Supplies' }))
-    const form = screen.getByRole('heading', { name: 'Add stock supply' }).closest('section')!
+    fireEvent.click(await screen.findByRole('button', { name: 'Prices' }))
+    const form = screen.getByRole('heading', { name: 'Add a price' }).closest('section')!
     await waitFor(() => expect(within(form).getByLabelText('Book').querySelectorAll('option').length).toBeGreaterThan(1))
     fireEvent.change(within(form).getByLabelText('Book'), { target: { value: bookId } })
-    const partnerSelect = within(form).getByLabelText('Settlement partner') as HTMLSelectElement
+    const partnerSelect = within(form).getByLabelText('Supplier') as HTMLSelectElement
     const publisherOption = [...partnerSelect.options].find((option) => option.text === 'Publisher Co')!
     fireEvent.change(partnerSelect, { target: { value: publisherOption.value } })
-    expect((within(form).getByLabelText('OnlyCartoons share (%)') as HTMLInputElement).value).toBe('30')
+    expect(within(form).queryByLabelText('OnlyCartoons share (%)')).toBeNull()
+    expect(within(form).getByText('OnlyCartoons share: 30%, set on Publisher Co in Partners.')).toBeTruthy()
 
     fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '100' } })
     fireEvent.change(within(form).getByLabelText('Sale price in rupees'), { target: { value: '200' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save supply' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Save price' }))
     expect(await screen.findByText('Sale price must be between zero and MRP')).toBeTruthy()
   })
 })
