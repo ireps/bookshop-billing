@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 287 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 297 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -143,3 +143,10 @@ Status: complete by explicit owner authorization.
 - A partner's page has their details (a reason is asked only when the share changes), their books and prices, and buttons that open Receive books, Stock count, Settlements and the partner statement with that partner already chosen.
 - The Creator catalogue tab is replaced by the cards; Books & prices still lists every book.
 
+
+## Bill review flags
+
+- Any bill can be flagged for review with an optional note: from Bills → Details (Flag for review) or from the ⋯ menu on Sales → Recent bills. Flagging changes no money or stock, so it works on void bills and on closed fairs.
+- A flagged bill shows a Review badge in Bills and Recent bills. Its details show the note with Change note and Mark reviewed (with an optional note on what was done). Both steps are kept in the bill's history.
+- Bills has a "Flagged only" filter. Home shows "N bills to review" when any are flagged, and opens Bills on them.
+- Editing a flagged bill keeps the flag; deleting a bill erases it.

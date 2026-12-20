@@ -278,6 +278,8 @@ function assertFairOpen(fairs: Extract<EntityEnvelope, { type: 'Fair' }>[], fair
   if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Partners → Fairs.`)
 }
 
+type SalesBillRecord = Extract<EntityEnvelope, { type: 'SalesBill' }>
+
 export class SalesService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
@@ -445,6 +447,7 @@ export class SalesService {
       bundleAllocationType: isCombo ? (hasCustomBundleShares ? 'custom' : 'mrp') : undefined,
       status: 'posted', updatedAt: now,
     }
+    if (previousBill?.review) bill.review = previousBill.review
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
     lines.forEach((line, index) => {
@@ -657,6 +660,34 @@ export class SalesService {
       returns: billReturns,
       audits: audits.filter((audit) => audit.entityId === billId).sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
     }
+  }
+
+  /** Marks a bill for someone to check later. Changes no money or stock, so it works on void bills and closed fairs. */
+  async flagForReview(billId: string, note: string) {
+    await this.setReview(billId, 'review-flagged', note.trim(), (now) => ({ note: note.trim(), flaggedAt: now }))
+  }
+
+  /** Clears a bill's review flag; the note says what was done. */
+  async markReviewed(billId: string, note: string) {
+    await this.setReview(billId, 'reviewed', note.trim() || 'Reviewed', () => undefined)
+  }
+
+  private async setReview(billId: string, operation: 'review-flagged' | 'reviewed', reason: string, next: (now: string) => SalesBillRecord['review']) {
+    await this.repository.transaction(async () => {
+      const bills = await this.repository.getAll('SalesBill') as SalesBillRecord[]
+      const original = bills.find((item) => item.id === billId)
+      if (!original) throw new Error('Bill not found')
+      if (operation === 'reviewed' && !original.review) throw new Error('This bill is not flagged for review')
+      const now = new Date().toISOString()
+      const { review: _previous, ...rest } = original
+      const review = next(now)
+      const bill: SalesBillRecord = review ? { ...rest, review, updatedAt: now } : { ...rest, updatedAt: now }
+      this.repository.requireTransaction()
+      await this.repository.putMany([
+        { payload: bill, id: bill.id },
+        { payload: { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation, beforeSnapshot: original.review ?? null, afterSnapshot: review ?? null, reason, createdAt: now } },
+      ])
+    })
   }
 
   /** Voids a bill. Stock and partner earnings go back to the bill's own fair and business date. */
