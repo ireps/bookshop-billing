@@ -129,3 +129,26 @@ describe('Combo packs tab', () => {
     expect(input('Share of pack price for Publisher Book (%)').value).toBe('58')
   })
 })
+
+describe('Add book list when price lines are inactive', () => {
+  it('shows inactive lines greyed out and says how to make them available', async () => {
+    const supplies = await repository.getAll('BookSupply') as import('../src/types/domain').EntityEnvelope[]
+    for (const supply of supplies) await repository.put({ ...supply, active: false } as never, (supply as { id: string }).id)
+    await openTab()
+    const select = screen.getByLabelText('Add book') as HTMLSelectElement
+    const option = await waitFor(() => {
+      const found = Array.from(select.options).find((item) => item.text.startsWith('Test Book'))
+      if (!found) throw new Error('option missing')
+      return found
+    })
+    expect(option.disabled).toBe(true)
+    expect(option.text).toContain('inactive')
+    expect(screen.getByText(/All price lines are inactive/)).toBeTruthy()
+  })
+
+  it('says to add a price when there are no price lines at all', async () => {
+    for (const supply of await repository.getAll('BookSupply') as { id: string }[]) await repository.delete(supply.id)
+    await openTab()
+    expect(await screen.findByText(/No price lines yet/)).toBeTruthy()
+  })
+})

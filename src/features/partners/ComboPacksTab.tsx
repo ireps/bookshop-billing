@@ -93,10 +93,18 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Combo pack could not be saved') }
   }
 
-  const available = sortByName(
-    supplies.filter((supply) => supply.active !== false && !items.some((item) => item.bookSupplyId === supply.id)),
+  // Inactive lines are listed too, greyed out, so an empty-looking list always explains itself.
+  const notInPack = sortByName(
+    supplies.filter((supply) => !items.some((item) => item.bookSupplyId === supply.id)),
     (supply) => `${titleOf(supply)} ${supplierOf(supply)}`,
   )
+  const available = notInPack.filter((supply) => supply.active !== false)
+  const unavailable = notInPack.filter((supply) => supply.active === false)
+  const addHint = supplies.length === 0
+    ? 'No price lines yet. Add a price for each book in Partners → Prices, then add the books here.'
+    : available.length === 0 && unavailable.length > 0
+      ? 'All price lines are inactive, so none can be added. Make them active in Partners → Prices.'
+      : ''
   const editing = Boolean(editingId)
   return <>
     <Card>
@@ -153,8 +161,10 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
             <select value={adding} onChange={(event) => addBook(event.target.value)}>
               <option value="">Select book</option>
               {available.map((supply) => <option value={supply.id} key={supply.id}>{titleOf(supply)} · {supplierOf(supply)} · MRP {money(mrpOf(supply.id))}</option>)}
+              {unavailable.map((supply) => <option value={supply.id} key={supply.id} disabled>{titleOf(supply)} · {supplierOf(supply)} · MRP {money(mrpOf(supply.id))} (inactive)</option>)}
             </select>
           </Field>
+          {addHint && <p className="text-sm text-muted-foreground">{addHint}</p>}
         </div>
 
         {items.length > 0 && <div className="grid gap-3">
