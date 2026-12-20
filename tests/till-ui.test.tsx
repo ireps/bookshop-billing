@@ -280,3 +280,37 @@ describe('Bill details always in view (backdated bills)', () => {
     expect(await within(bill()).findByText('Backdated')).toBeTruthy()
   })
 })
+
+describe('Adding books to a bill being edited', () => {
+  it('says that tapping books adds them to the bill being edited, and the bill has an Add books button that shows the books', async () => {
+    await openTill()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit last bill' }))
+    await within(bill()).findByText('Editing bill A · 11')
+    expect(screen.getByText(/Tap books to add them to bill A · 11/)).toBeTruthy()
+    // On a narrow screen the bill opens over the books; Add books goes back to them.
+    expect(screen.getByRole('button', { name: 'Back to books' })).toBeTruthy()
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Add books' }))
+    expect(screen.queryByRole('button', { name: 'Back to books' })).toBeNull()
+    fireEvent.click(await tile('Publisher Book'))
+    expect(within(bill()).getByLabelText('Copies of Publisher Book').textContent).toBe('1')
+    expect(within(bill()).getByLabelText('Copies of Test Book').textContent).toBe('1')
+  })
+})
+
+describe('Edit history sits in the bill, not in the list', () => {
+  it('Recent bills doesn’t list edits; the bill shows its edits while it is being edited', async () => {
+    await openTill()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit last bill' }))
+    await within(bill()).findByText('Editing bill A · 11')
+    fireEvent.click(await tile('Publisher Book'))
+    fireEvent.change(within(bill()).getByLabelText('Reason for correction'), { target: { value: 'Second book forgotten' } })
+    fireEvent.click(within(bill()).getByRole('button', { name: 'Save bill changes' }))
+    await screen.findByText(/Bill 11 updated/)
+    const recent = screen.getByRole('heading', { name: 'Recent bills' }).closest('[data-slot="card"]') as HTMLElement
+    await waitFor(() => expect(within(recent).queryByText(/Second book forgotten/)).toBeNull())
+    expect(within(recent).getByText('A · 11')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit last bill' }))
+    await within(bill()).findByText('Editing bill A · 11')
+    expect(await within(bill()).findByText(/Second book forgotten/)).toBeTruthy()
+  })
+})

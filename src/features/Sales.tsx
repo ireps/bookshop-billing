@@ -102,6 +102,7 @@ export default function Sales() {
         paymentMode,
         cashPaise: paymentMode === 'split' ? Math.round(Number(draft.cash) * 100) : undefined,
         onlinePaise: paymentMode === 'split' ? Math.round(Number(draft.online) * 100) : undefined,
+        shortPaidPaise: draft.paidShort ? draft.shortPaise : undefined,
         onlineReference: draft.onlineReference,
         editingBillId,
         correctionReason: editingBillId ? draft.correctionReason : undefined,
@@ -240,13 +241,14 @@ export default function Sales() {
       {/* On the iPad the books and the bill each fill the screen and scroll on their own, so Save never scrolls away. */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 side:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
         <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 side:h-[calc(100dvh-9rem)] side:overflow-y-auto side:pr-1">
+          {(draft.editingBillId || draft.parkedBillId) && <Alert className="py-3"><AlertDescription>Tap books to add them to bill {draft.billBook} · {draft.billNumber}{draft.editingBillId ? ' (editing)' : ' (parked)'}. Change copies or remove books in the bill.</AlertDescription></Alert>}
           <Catalog catalogGroups={data.catalogGroups} partnersById={data.partnersById} stock={data.stock} date={draft.date}
             usedInCart={draft.usedInCart} onAdd={draft.addLine}
             packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
             onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
           <ParkedBills parked={data.parked} onResume={resume} onDiscard={setDiscarding} resumeBlocked={hasItems || Boolean(draft.editingBillId)} openId={draft.parkedBillId} />
-          <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
+          <RecentBills bills={data.fairBills} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(
@@ -255,7 +257,8 @@ export default function Sales() {
         )}>
           {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
           <BillPanel draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} partnersById={data.partnersById} fairId={fairId}
-            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
+            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onAddBooks={() => setBillOpen(false)}
+            edits={data.audits.filter((audit) => audit.entityId === draft.editingBillId && audit.operation === 'sales-bill-edited').sort((left, right) => right.createdAt.localeCompare(left.createdAt))} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
             fairName={activeFair?.name ?? ''} details={<SaleDetails
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
         onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate} locked={Boolean(draft.parkedBillId)}
@@ -265,7 +268,7 @@ export default function Sales() {
     </div>
     {!billOpen && <div className="sticky bottom-20 z-30 mt-6 side:hidden">
       <Button className="h-14 w-full justify-between px-5 text-base shadow-md" onClick={() => setBillOpen(true)}>
-        <span className="grid text-left"><strong>View bill</strong><small className="text-sm font-normal opacity-90">{hasItems ? `${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : 'Empty'}</small></span>
+        <span className="grid text-left"><strong>View bill</strong><small className="text-sm font-normal opacity-90">{draft.editingBillId ? `Editing ${draft.billBook} · ${draft.billNumber} · ` : ''}{hasItems ? `${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : 'Empty'}</small></span>
         <strong className="tabular-nums">{money(draft.net)}</strong>
       </Button>
     </div>}

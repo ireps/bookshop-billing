@@ -16,6 +16,9 @@ export interface ParkedDraft {
   online: string
   onlineReference: string
   cashReceived: string
+  /** The customer paid less than the total; received is what they paid (cash or online mode). */
+  paidShort?: boolean
+  received?: string
 }
 
 export interface BillReview { note: string; flaggedAt: string; kind?: 'review' | 'pending' }
@@ -28,7 +31,7 @@ export type EntityEnvelope =
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }
   | { type: 'InventoryReceipt'; id: string; fairId: string; partnerId: string; receiptReference: string; businessDate: string; notes: string; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'InventoryMovement'; id: string; fairId: string; bookSupplyId: string; movementType: 'receipt' | 'sale' | 'return' | 'damage' | 'adjustment' | 'carry-forward'; quantityDelta: number; sourceType: string; sourceId: string; businessDate: string; reason: string; updatedAt: string }
-  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; review?: BillReview; updatedAt: string }
+  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; review?: BillReview; /** Paise the customer did not pay; the store bears it. */ shortPaidPaise?: number; updatedAt: string }
   | { type: 'SalesLine'; id: string; billId: string; bookSupplyId: string; bookId: string; creatorPartnerId: string; settlementPartnerId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise?: number; grossAmountPaise: number; discountPaise: number; netSellingAmountPaise: number; bundleShareBpsSnapshot?: number; /** Set when the line is one book of a combo pack: the pack, its price per pack and this book's % of it, as sold. */ comboPackId?: string; comboPackName?: string; comboPackPricePaise?: number; comboPackShareBps?: number; storeShareBpsSnapshot: number; storeShareEntitlementPaise: number; partnerEarningsPaise: number; discountShortfallPaise: number; updatedAt: string }
   | { type: 'SalesReturn'; id: string; billId: string; fairId: string; businessDate: string; refundMode: 'cash' | 'online'; refundPaise: number; reason: string; lines: SalesReturnLine[]; updatedAt: string }
   | { type: 'Payment'; id: string; billId: string; paymentMode: 'cash' | 'online' | 'split-cash' | 'split-online'; amountPaise: number; reference: string; updatedAt: string }

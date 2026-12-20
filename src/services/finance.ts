@@ -86,6 +86,8 @@ export class FinancialService {
       .filter((expense) => expense.chargeType === 'overhead' && (!fairId || expense.fairId === fairId))
       .reduce((sum, expense) => sum + expense.amountPaise, 0)
     const netSalePaise = billedPaise - refundsPaise
+    // Money customers didn't pay; partners are still paid in full, so it's the store's loss.
+    const shortPaidPaise = posted.reduce((sum, bill) => sum + (bill.shortPaidPaise ?? 0), 0)
     return {
       billCount: posted.length,
       refundsPaise,
@@ -95,7 +97,8 @@ export class FinancialService {
       storeRetainedPaise: netSalePaise - partnerEarningsPaise,
       discountShortfallPaise,
       overheadPaise,
-      operatingResultPaise: netSalePaise - partnerEarningsPaise - overheadPaise,
+      shortPaidPaise,
+      operatingResultPaise: netSalePaise - partnerEarningsPaise - overheadPaise - shortPaidPaise,
     }
   }
 }

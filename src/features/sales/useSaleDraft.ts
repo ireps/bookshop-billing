@@ -5,7 +5,7 @@ import { SalesService } from '../../services/transactions'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
 import { packsOnBill } from '../../services/comboPacks'
-import { packUnitPrice } from './types'
+import { money as formatPaise, packUnitPrice } from './types'
 import type { BookSupply, ComboPack, DraftLine, DraftPack, ParkedBill, Payment, PaymentMode, SalesBill, SalesLine } from './types'
 import type { ParkedDraft } from '../../types/domain'
 
@@ -39,6 +39,9 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const [online, setOnline] = useState('')
   const [onlineReference, setOnlineReference] = useState('')
   const [cashReceived, setCashReceived] = useState('')
+  // The customer paid less than the total (a store loss); received is what they paid in cash or online mode.
+  const [paidShort, setPaidShort] = useState(false)
+  const [received, setReceived] = useState('')
   const [editingBillId, setEditingBillId] = useState<string>()
   // A parked bill that was resumed: it keeps its own number, and saving it removes it from the parked list.
   const [parkedBillId, setParkedBillId] = useState<string>()
@@ -78,6 +81,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
       setBillBookChoice(saved.billBook); setDate(saved.date)
       setLines(keptLines); setPacks(keptPacks); setCombo(saved.combo); setCustomComboAllocation(saved.customComboAllocation)
       setPaymentMode(saved.paymentMode); setCash(saved.cash); setOnline(saved.online); setOnlineReference(saved.onlineReference); setCashReceived(saved.cashReceived)
+      setPaidShort(Boolean(saved.paidShort)); setReceived(saved.received ?? '')
       if (stillParked && saved.parkedBillId && saved.billNumber) { setParkedBillId(saved.parkedBillId); setBillNumber(saved.billNumber) }
       setRestored(true)
     })
@@ -102,6 +106,16 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const net = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
   const bundleShareTotalBps = lines.reduce((sum, line) => sum + line.bundleShareBps, 0)
   const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0) + packBooks
+  const toPaise = (text: string) => Math.round(Number(text || 0) * 100)
+  /** What the customer didn't pay, when they paid less (0 otherwise). */
+  const shortPaise = !paidShort ? 0 : paymentMode === 'split' ? net - toPaise(cash) - toPaise(online) : net - toPaise(received)
+  const receivedValid = paymentMode === 'split' || (received.trim() !== '' && Number.isFinite(Number(received)) && Number(received) >= 0)
+  const shortProblem = !paidShort ? ''
+    : !receivedValid ? 'Enter the amount received.'
+    : paymentMode === 'split' && cash.trim() === '' && online.trim() === '' ? 'Enter the cash and online parts received.'
+    : shortPaise <= 0 || shortPaise > net || !Number.isSafeInteger(shortPaise)
+      ? (paymentMode === 'split' ? `Cash and online must add up to less than ${formatPaise(net)}.` : `The amount received must be less than ${formatPaise(net)}.`)
+    : ''
 
   const limitFor = useCallback(
     (supplyId: string) => (stock[supplyId] ?? 0) + (originalQuantities[supplyId] ?? 0),
@@ -243,14 +257,16 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   /** Changes the cash amount of a split payment and moves the rest of the total to online. */
   const changeSplitCash = useCallback((value: string) => {
     setCash(value)
+    if (paidShort) return
     setOnline((Math.max(0, net - Math.round(Number(value || 0) * 100)) / 100).toFixed(2))
-  }, [net])
+  }, [net, paidShort])
 
   /** Changes the online amount of a split payment and moves the rest of the total to cash. */
   const changeSplitOnline = useCallback((value: string) => {
     setOnline(value)
+    if (paidShort) return
     setCash((Math.max(0, net - Math.round(Number(value || 0) * 100)) / 100).toFixed(2))
-  }, [net])
+  }, [net, paidShort])
 
   /** Sets this bill's price of one book (in rupees, as typed); the creator's part absorbs any discount. */
   const setLinePrice = useCallback((supplyId: string, text: string) => {
@@ -320,6 +336,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     }
     setRestored(false); setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
     setEditingBillId(undefined); setParkedBillId(undefined); setCorrectionReason(''); setOriginalQuantities({}); setCashReceived('')
+    setPaidShort(false); setReceived('')
   }, [beforeEdit, setFairChoice])
 
   const editBill = useCallback(async (bill: SalesBill) => {
@@ -366,6 +383,11 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
     setOnlineReference(payments.find((payment) => payment.reference)?.reference ?? '')
+    // A bill paid short opens with what was actually received.
+    const short = paymentCash + paymentOnline < bill.netSalePaise
+    setPaidShort(short)
+    setReceived(short && !(paymentCash && paymentOnline) ? ((paymentCash + paymentOnline) / 100).toFixed(2) : '')
+    setCashReceived('')
     setEditingBillId(bill.id); setParkedBillId(undefined); setCorrectionReason('')
   }, [suppliesById, beforeEdit, fairId, billBook, date, setFairChoice])
 
@@ -377,6 +399,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setLines(keptLines); setPacks(keptPacks); setCombo(parked.draft.combo); setCustomComboAllocation(parked.draft.customComboAllocation)
     setPaymentMode(parked.draft.paymentMode); setCash(parked.draft.cash); setOnline(parked.draft.online)
     setOnlineReference(parked.draft.onlineReference); setCashReceived(parked.draft.cashReceived)
+    setPaidShort(Boolean(parked.draft.paidShort)); setReceived(parked.draft.received ?? '')
     setParkedBillId(parked.id); setRestored(false)
     return keptLines.length < parked.draft.lines.length || keptPacks.length < parked.draft.packs.length
   }, [fromDraft, beforeEdit, fairId, billBook, date, setFairChoice])
@@ -384,9 +407,10 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   /** What is in the bill now, as stored for a parked bill. */
   const toParkedDraft = useCallback((): ParkedDraft => ({
     combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
+    ...(paidShort ? { paidShort, received } : {}),
     lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice) })),
     packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity, ...(entry.pricePaise !== undefined ? { pricePaise: entry.pricePaise } : {}) })),
-  }), [combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived, lines, packs])
+  }), [combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived, paidShort, received, lines, packs])
 
   // Keep the new bill in the browser on every change; forget it once the cart is empty (saved, cleared or reset).
   useEffect(() => {
@@ -402,7 +426,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
     setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem,
-    cashReceived, setCashReceived, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
+    cashReceived, setCashReceived, paidShort, setPaidShort, received, setReceived, shortPaise, shortProblem, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addCopies, repeatBill, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
   }

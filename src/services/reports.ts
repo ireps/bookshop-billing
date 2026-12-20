@@ -8,7 +8,7 @@ import { returnedBySalesLine, stockFromMovements } from './transactions'
 type Of<T extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: T }>
 
 export interface BookSoldRow { bookSupplyId: string; title: string; creatorName: string; supplierName: string; quantity: number; netSalePaise: number; partnerEarningsPaise: number }
-export interface SalesDayRow { date: string; billCount: number; grossMrpPaise: number; netSalePaise: number; cashPaise: number; onlinePaise: number; refundsPaise: number }
+export interface SalesDayRow { date: string; billCount: number; grossMrpPaise: number; netSalePaise: number; cashPaise: number; onlinePaise: number; refundsPaise: number; /** What customers didn't pay (store loss). */ shortPaise: number }
 export interface StockRow { bookSupplyId: string; title: string; supplierId: string; supplierName: string; quantity: number; threshold: number; low: boolean }
 export interface StatementRow { date: string; fairName: string; description: string; amountPaise: number; balancePaise: number }
 export interface PartnerStatement { partnerName: string; rows: StatementRow[]; balancePaise: number }
@@ -87,7 +87,7 @@ export class ReportService {
     const day = (date: string) => {
       let existing = days.get(date)
       if (!existing) {
-        existing = { date, billCount: 0, grossMrpPaise: 0, netSalePaise: 0, cashPaise: 0, onlinePaise: 0, refundsPaise: 0 }
+        existing = { date, billCount: 0, grossMrpPaise: 0, netSalePaise: 0, cashPaise: 0, onlinePaise: 0, refundsPaise: 0, shortPaise: 0 }
         days.set(date, existing)
       }
       return existing
@@ -98,6 +98,7 @@ export class ReportService {
       target.billCount += 1
       target.grossMrpPaise += bill.grossMrpPaise
       target.netSalePaise += bill.netSalePaise
+      target.shortPaise += bill.shortPaidPaise ?? 0
     }
     for (const payment of data.payments) {
       const bill = posted.get(payment.billId)
@@ -215,7 +216,8 @@ export class ReportService {
         billCount: posted.size,
         booksSold: fairLines.reduce((sum, line) => sum + line.quantity, 0) - returnedCopies,
         netSalePaise: data.bills.filter((bill) => posted.has(bill.id)).reduce((sum, bill) => sum + bill.netSalePaise, 0)
-          - fairReturns.reduce((sum, item) => sum + item.refundPaise, 0),
+          - fairReturns.reduce((sum, item) => sum + item.refundPaise, 0)
+          - data.bills.filter((bill) => posted.has(bill.id)).reduce((sum, bill) => sum + (bill.shortPaidPaise ?? 0), 0),
       },
     }
   }
@@ -287,8 +289,8 @@ export function booksSoldCsv(rows: BookSoldRow[]): string {
 
 export function salesByDayCsv(rows: SalesDayRow[]): string {
   return toCsv([
-    ['Date', 'Bills', 'Gross MRP (₹)', 'Billed (₹)', 'Cash (₹)', 'Online (₹)', 'Refunds (₹)', 'Net after refunds (₹)'],
-    ...rows.map((row) => [row.date, row.billCount, rupees(row.grossMrpPaise), rupees(row.netSalePaise), rupees(row.cashPaise), rupees(row.onlinePaise), rupees(row.refundsPaise), rupees(row.netSalePaise - row.refundsPaise)]),
+    ['Date', 'Bills', 'Gross MRP (₹)', 'Billed (₹)', 'Cash (₹)', 'Online (₹)', 'Paid short (₹)', 'Refunds (₹)', 'Net after refunds (₹)'],
+    ...rows.map((row) => [row.date, row.billCount, rupees(row.grossMrpPaise), rupees(row.netSalePaise), rupees(row.cashPaise), rupees(row.onlinePaise), rupees(row.shortPaise), rupees(row.refundsPaise), rupees(row.netSalePaise - row.refundsPaise - row.shortPaise)]),
   ])
 }
 

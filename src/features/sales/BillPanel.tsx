@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import { changeDue } from '../../domain/cash'
 import { quickCashAmounts } from '../../domain/tileColors'
 import { sortByName } from '../../domain/alphabetFilter'
@@ -24,8 +24,12 @@ interface Props {
   onCancelEdit: () => void
   /** Keeps this bill's number aside (with what is in it) to finish later. */
   onPark: () => void
+  /** Narrow screens: closes the bill sheet so books can be tapped into it. */
+  onAddBooks: () => void
   onEditLastBill: (bill: SalesBill) => void
   onRepeatLastBill: (bill: SalesBill) => void
+  /** Edits already made to the bill being edited, newest first. */
+  edits?: { id: string; createdAt: string; reason: string }[]
   /** Name of the fair the bill is for. */
   fairName: string
   /** Fields for the fair, bill book, number and date: tucked under "Change", as they rarely change between bills. */
@@ -35,7 +39,7 @@ interface Props {
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onAddBooks, onEditLastBill, onRepeatLastBill, fairName, details, edits = [] }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -53,7 +57,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     : !Number.isSafeInteger(net) || net < 0 ? 'The total is not a valid amount.'
     : combo !== '' && net > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
     : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
-    : paymentMode === 'split' && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
+    : draft.shortProblem ? draft.shortProblem
+    : paymentMode === 'split' && !draft.paidShort && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
     : editingBillId && !correctionReason.trim() ? 'Give a reason for the correction.'
     : ''
 
@@ -61,7 +66,15 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
   function chooseMode(mode: typeof modes[number][0]) {
     draft.setPaymentMode(mode)
     // Split starts with everything in cash; typing either amount moves the rest to the other.
-    if (mode === 'split' && cash === '' && online === '') draft.changeSplitCash(rupees(net))
+    if (mode === 'split' && cash === '' && online === '' && !draft.paidShort) draft.changeSplitCash(rupees(net))
+  }
+
+  /** The customer paid less than the total: the difference is recorded on the bill as the store's loss. */
+  function togglePaidShort() {
+    const next = !draft.paidShort
+    draft.setPaidShort(next)
+    if (!next) { draft.setReceived(''); if (paymentMode === 'split') draft.setOnline((Math.max(0, net - cashPaise) / 100).toFixed(2)) }
+    else if (paymentMode === 'cash' && cashReceived.trim() !== '' && tenderedPaise < net) draft.setReceived(cashReceived)
   }
 
   // The lines scroll; the total, payment and Save below them always stay in view.
@@ -78,6 +91,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           <Button variant="outline" disabled={saving || !fairId || !draft.billNumber} onClick={onPark}>Park bill</Button>
         </div>}
     </div>
+    {editingBillId && edits.length > 0 && <ul aria-label="Earlier edits" className="-mt-2 grid gap-0.5 text-xs text-muted-foreground">{edits.map((audit) => <li key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</li>)}</ul>}
     {/* Always in view: bills are often entered later, so the date and number must be easy to check and change. */}
     <div className="-mt-1">{details}</div>
 
@@ -150,6 +164,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
       })}
     </ul>}
 
+    {/* Beside the books the tiles are already in view; over them (narrow screens) this goes back to them. */}
+    {!empty && <Button variant="outline" className="side:hidden" onClick={onAddBooks}><Plus aria-hidden />Add books</Button>}
     {!empty && packs.length === 0 && lines.length > 1 && <details className="group text-sm" open={combo !== ''}>
       <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary">One price for these books (combo)</summary>
       <div className="mt-2 grid gap-2">
@@ -177,7 +193,10 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
       <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="group" aria-label="Payment">
         {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-11 cursor-pointer rounded-md px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
       </div>
-      {paymentMode === 'cash' && <div className="grid gap-1">
+      <Button variant="outline" aria-pressed={draft.paidShort} className={cn('self-start', draft.paidShort && 'border-warning bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning')} onClick={togglePaidShort}>{draft.paidShort && <Check aria-hidden />}Customer paid less</Button>
+      {draft.paidShort && paymentMode !== 'split' && <Field label="Amount received (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={draft.received} onChange={(event) => draft.setReceived(event.target.value)} /></Field>}
+      {draft.paidShort && draft.shortPaise > 0 && draft.shortPaise <= net && <strong className="text-sm text-warning tabular-nums">{money(draft.shortPaise)} short · store loss</strong>}
+      {paymentMode === 'cash' && !draft.paidShort && <div className="grid gap-1">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Quick cash">
           <Button variant={cashReceived === rupees(net) ? 'default' : 'outline'} onClick={() => draft.setCashReceived(rupees(net))}>Exact</Button>
           {quickCashAmounts(net).map((amount) => <Button key={amount} variant={cashReceived === rupees(amount) ? 'default' : 'outline'} className="tabular-nums" onClick={() => draft.setCashReceived(rupees(amount))}>₹{amount / 100}</Button>)}

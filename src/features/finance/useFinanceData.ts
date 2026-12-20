@@ -9,7 +9,7 @@ async function loadType<K extends EntityEnvelope['type']>(type: K) {
 }
 
 const EMPTY_SPLIT = { sharedProfitPaise: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; totalPaise: number }[] }
-const EMPTY_SUMMARY = { billCount: 0, refundsPaise: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, operatingResultPaise: 0 }
+const EMPTY_SUMMARY = { billCount: 0, refundsPaise: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, shortPaidPaise: 0, operatingResultPaise: 0 }
 
 async function loadAll(fairId: string) {
   const fair = fairId || undefined
