@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 188 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 191 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -86,3 +86,11 @@ Status: complete by explicit owner authorization.
 - The OnlyCartoons share is the supplier's default share (Partners). New bills use it; an edited bill keeps the share it was sold at.
 - Delete: bills (with their lines, payments, returns, stock and partner earnings), returns, expenses, settlements, daily cash checks, stock receipts, stock count lines, fair closes (the fair opens again), and unused fairs, partners, books and price lines. Erasing is complete: nothing is kept. It is refused when stock would go below zero or a closed fair would change. Partners, books and price lines that are in use can be made inactive instead.
 - Backup: if the iPad share sheet reports a cancel, the app asks whether the file was saved. Unprotected storage is not shown as an error while the backup is up to date.
+
+## UI rework
+
+- Tailwind CSS with shadcn-style components in `src/components/ui/` (button, input, card, badge, alert, table) and app pieces in `src/components/` (Field, PageHeader, Tabs, Dialog, useConfirm, RowMenu, SearchBox, compact AlphabetFilter, Toast). The old `legacy.css` is gone; print rules live in `src/index.css`. Rules are in `docs/ui-guide.md`; the plan is `docs/ui-rework-plan.md`.
+- Neutral colours with a teal accent. Light sidebar on iPad, bottom bar on phones.
+- Every screen: page header, then filters, then cards. One main button per card, bottom right. Lists are tables with amounts right-aligned.
+- Row actions: the common one is a small button; Void, Delete and Mark inactive are in the ⋯ menu.
+- The app's security policy blocks inline `<style>` tags, so the dialog and menu are custom rather than Radix.
