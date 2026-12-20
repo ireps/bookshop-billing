@@ -35,6 +35,13 @@ export class PartnerService {
     await this.repository.put(partner, partner.id)
     return partner
   }
+  async update(partner: Extract<EntityEnvelope, { type: 'Partner' }>) {
+    if (!partner.name.trim()) throw new Error('Partner name is required')
+    if (!Number.isInteger(partner.defaultStoreShareBps) || partner.defaultStoreShareBps < 0 || partner.defaultStoreShareBps > 10_000) {
+      throw new Error('Store share must be between 0 and 10,000 basis points')
+    }
+    await this.repository.put({ ...partner, name: partner.name.trim(), updatedAt: new Date().toISOString() }, partner.id)
+  }
   list() { return this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]> }
 }
 

@@ -67,6 +67,9 @@ function Partners() {
   const [name, setName] = useState('')
   const [partnerType, setPartnerType] = useState<'creator' | 'publisher' | 'mixed'>('creator')
   const [share, setShare] = useState('5000')
+  const [partnerContact, setPartnerContact] = useState('')
+  const [partnerNotes, setPartnerNotes] = useState('')
+  const [editingPartnerId, setEditingPartnerId] = useState('')
   const [title, setTitle] = useState('')
   const [creatorId, setCreatorId] = useState('')
   const [isbn, setIsbn] = useState('')
@@ -121,14 +124,44 @@ function Partners() {
     await refresh()
   }
 
-  async function addPartner() {
-    if (!name.trim()) return
-    await new PartnerService(repository).create({
-      name: name.trim(), partnerType, contact: '', notes: '',
-      defaultStoreShareBps: Number(share), active: true,
-    })
-    setName(''); setMessage('Partner saved.')
-    await refresh()
+  function editPartner(partner: Extract<EntityEnvelope, { type: 'Partner' }>) {
+    setEditingPartnerId(partner.id)
+    setName(partner.name)
+    setPartnerType(partner.partnerType)
+    setShare(String(partner.defaultStoreShareBps))
+    setPartnerContact(partner.contact)
+    setPartnerNotes(partner.notes)
+    setError('')
+  }
+
+  async function savePartner() {
+    if (!name.trim()) return setError('Partner name is required')
+    setError(''); setMessage('')
+    try {
+      const partnerService = new PartnerService(repository)
+      const existing = partners.find((partner) => partner.id === editingPartnerId)
+      if (editingPartnerId && !existing) throw new Error('Partner not found')
+      if (existing) {
+        await partnerService.update({
+          ...existing,
+          name: name.trim(),
+          partnerType,
+          contact: partnerContact.trim(),
+          notes: partnerNotes.trim(),
+          defaultStoreShareBps: Number(share),
+        })
+      } else {
+        await partnerService.create({
+          name: name.trim(), partnerType, contact: partnerContact.trim(), notes: partnerNotes.trim(),
+          defaultStoreShareBps: Number(share), active: true,
+        })
+      }
+      setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setEditingPartnerId('')
+      setMessage(existing ? 'Partner updated.' : 'Partner saved.')
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Partner could not be saved')
+    }
   }
 
   async function addBook() {
@@ -239,13 +272,16 @@ function Partners() {
       })}
     </section>}
     {tab === 'partners' && <>
-      <section className="panel form-grid"><h2>Add partner</h2>
+      <section className="panel form-grid"><h2>{editingPartnerId ? 'Edit partner' : 'Add partner'}</h2>
         <label>Name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Type<select value={partnerType} onChange={(event) => setPartnerType(event.target.value as typeof partnerType)}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Mixed</option></select></label>
         <label>OnlyCartoons share (%)<input type="number" min="0" max="100" value={Number(share) / 100} onChange={(event) => setShare(String(Math.round(Number(event.target.value) * 100)))} /></label>
-        <button className="primary" onClick={addPartner}>Save partner</button>
+        <label>Contact<input value={partnerContact} onChange={(event) => setPartnerContact(event.target.value)} /></label>
+        <label>Notes<input value={partnerNotes} onChange={(event) => setPartnerNotes(event.target.value)} /></label>
+        <button className="primary" onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
+        {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000') }}>Cancel edit</button>}
       </section>
-      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : partners.map((partner) => <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{partner.partnerType}</span></div>)}</section>
+      <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : partners.map((partner) => <div className="list-row" key={partner.id}><strong>{partner.name}</strong><span>{partner.partnerType}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}</section>
     </>}
     {tab === 'books' && <>
       <section className="panel form-grid"><h2>Add book</h2>

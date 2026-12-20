@@ -46,6 +46,21 @@ describe('sales and inventory services', () => {
     expect(supplies.find((supply) => supply.id === supplyId)?.salePricePaise).toBe(19800)
   })
 
+  it('updates partner details without changing its identity', async () => {
+    const partners = await new PartnerService(repository).list()
+    const creator = partners.find((partner) => partner.id === creatorId)!
+    await new PartnerService(repository).update({
+      ...creator, name: 'Updated Creator', contact: 'creator@example.test', notes: 'Updated details',
+      defaultStoreShareBps: 6000,
+    })
+
+    const updated = (await new PartnerService(repository).list()).find((partner) => partner.id === creatorId)
+    expect(updated).toMatchObject({
+      id: creatorId, name: 'Updated Creator', contact: 'creator@example.test',
+      notes: 'Updated details', defaultStoreShareBps: 6000,
+    })
+  })
+
   it('edits supply details and keeps price changes date-effective', async () => {
     const service = new BookService(repository)
     await service.updateSupply({
