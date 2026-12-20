@@ -6,6 +6,7 @@ import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
 import { ComboPackService } from '../src/services/comboPacks'
 import { DeletionService } from '../src/services/deletion'
+import { BookService } from '../src/services/masterData'
 import App from '../src/App'
 import { SalesService } from '../src/services/transactions'
 import { repository, seedShop, type SeededShop } from './uiSeed'
@@ -105,5 +106,26 @@ describe('Combo packs tab', () => {
     await new DeletionService(repository).deactivate('BookSupply', shop.publisherSupplyId)
     await openTab()
     expect(await screen.findByText(/Warn duo has an inactive book: Publisher Book/)).toBeTruthy()
+  })
+
+  it('keeps parts the user typed when books are added or removed, and spreads by MRP only when asked', async () => {
+    const books = new BookService(repository)
+    const third = await books.createBook({ title: 'Third Book', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
+    await books.createSupply({ bookId: third.id, settlementPartnerId: shop.creatorId, mrpPaise: 10000, effectiveDate: '2026-01-01', active: true })
+    await openTab()
+    await addBook(/^Test Book/)
+    await addBook(/^Publisher Book/)
+    change('Test Book part of pack price (%)', '70')
+    change('Publisher Book part of pack price (%)', '30')
+    await addBook(/^Third Book/)
+    expect(input('Test Book part of pack price (%)').value).toBe('70')
+    expect(input('Publisher Book part of pack price (%)').value).toBe('30')
+    expect(input('Third Book part of pack price (%)').value).toBe('0')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Third Book' }))
+    expect(input('Test Book part of pack price (%)').value).toBe('70')
+    expect(input('Publisher Book part of pack price (%)').value).toBe('30')
+    fireEvent.click(screen.getByRole('button', { name: 'Spread by MRP' }))
+    expect(input('Test Book part of pack price (%)').value).toBe('42')
+    expect(input('Publisher Book part of pack price (%)').value).toBe('58')
   })
 })

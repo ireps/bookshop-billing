@@ -28,6 +28,8 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   const [reason, setReason] = useState('')
   const [items, setItems] = useState<DraftItem[]>([])
   const [adding, setAdding] = useState('')
+  // Once parts are typed (or come from a saved pack), adding or removing a book leaves them alone.
+  const [partsTyped, setPartsTyped] = useState(false)
 
   const loadPacks = useCallback(async () => { setPacks(await new ComboPackService(repository).list()) }, [])
   useEffect(() => {
@@ -56,16 +58,16 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   function addBook(supplyId: string) {
     if (!supplyId) return
     const share = partners.find((item) => item.id === supplyOf(supplyId)?.settlementPartnerId)?.defaultStoreShareBps ?? 0
-    setItems((list) => spread([...list, { bookSupplyId: supplyId, part: '0', share: percent(share) }]))
+    setItems((list) => { const next = [...list, { bookSupplyId: supplyId, part: '0', share: percent(share) }]; return partsTyped ? next : spread(next) })
     setAdding('')
   }
 
   function reset() {
-    setEditingId(''); setName(''); setPrice(''); setActive(true); setReason(''); setItems([]); setAdding('')
+    setEditingId(''); setName(''); setPrice(''); setActive(true); setReason(''); setItems([]); setAdding(''); setPartsTyped(false)
   }
 
   function edit(pack: ComboPack) {
-    setEditingId(pack.id); setName(pack.name); setPrice((pack.pricePaise / 100).toFixed(2)); setActive(pack.active); setReason('')
+    setEditingId(pack.id); setName(pack.name); setPrice((pack.pricePaise / 100).toFixed(2)); setActive(pack.active); setReason(''); setPartsTyped(true)
     setItems(pack.items.map((item) => ({ bookSupplyId: item.bookSupplyId, part: percent(item.packShareBps), share: percent(item.storeShareBps) })))
     setError('')
   }
@@ -112,9 +114,9 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
                 <p className="font-medium">{title}</p>
                 <p className="text-sm text-muted-foreground tabular-nums">{supplierOf(supply)} · MRP {money(mrpOf(item.bookSupplyId))}</p>
               </div>
-              <Field label={`${title} part of pack price (%)`}><input type="number" min="0" max="100" step="1" value={item.part} onChange={(event) => patchItem(item.bookSupplyId, { part: event.target.value })} /></Field>
+              <Field label={`${title} part of pack price (%)`}><input type="number" min="0" max="100" step="1" value={item.part} onChange={(event) => { setPartsTyped(true); patchItem(item.bookSupplyId, { part: event.target.value }) }} /></Field>
               <Field label={`${title} OnlyCartoons share (%)`}><input type="number" min="0" max="100" step="0.01" value={item.share} onChange={(event) => patchItem(item.bookSupplyId, { share: event.target.value })} /></Field>
-              <Button variant="outline" aria-label={`Remove ${title}`} onClick={() => setItems((list) => spread(list.filter((entry) => entry.bookSupplyId !== item.bookSupplyId)))}>Remove</Button>
+              <Button variant="outline" aria-label={`Remove ${title}`} onClick={() => setItems((list) => { const next = list.filter((entry) => entry.bookSupplyId !== item.bookSupplyId); return partsTyped ? next : spread(next) })}>Remove</Button>
             </div>
           })}
           <Field label="Add book" className="sm:max-w-xl">
@@ -127,7 +129,10 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
         {items.length > 0 && <div className="grid gap-1 text-sm tabular-nums">
           <p>Total MRP of the books {money(totalMrp)} · Pack price {money(pricePaise)}</p>
           <p>Extra discount {money(totalMrp - pricePaise)}</p>
-          <p className={Math.round(partsTotal * 100) === 10_000 ? 'text-muted-foreground' : 'text-destructive'}>Parts total: {Math.round(partsTotal * 100) / 100}%</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className={Math.round(partsTotal * 100) === 10_000 ? 'text-muted-foreground' : 'text-destructive'}>Parts total: {Math.round(partsTotal * 100) / 100}%</p>
+            {items.length > 0 && <Button size="sm" variant="outline" onClick={() => setItems((list) => spread(list))}>Spread by MRP</Button>}
+          </div>
           {items.map((item) => {
             const supply = supplyOf(item.bookSupplyId)
             const part = Math.round(pricePaise * (Number(item.part) || 0) / 100)

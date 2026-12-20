@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { clearDraft, loadDraft, saveDraft } from './draftStore'
 import { repository } from '../../db/localRepository'
 import { SalesService } from '../../services/transactions'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
@@ -12,10 +13,12 @@ interface Options {
   billBooks: string[]
   stock: Record<string, number>
   suppliesById: Map<string, BookSupply>
+  /** All saved combo packs, to bring back packs from an unsaved bill. */
+  comboPacks: ComboPack[]
 }
 
 /** The bill being built: lines, combo price and allocation, payment, and whether an old bill is being edited. */
-export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById }: Options) {
+export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById, comboPacks }: Options) {
   const [billBookChoice, setBillBookChoice] = useState('A')
   const [billNumber, setBillNumber] = useState('')
   const [date, setDate] = useState(todayLocal)
@@ -33,6 +36,32 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const [originalQuantities, setOriginalQuantities] = useState<Record<string, number>>({})
   // Where the cashier was before editing an old bill, so finishing the edit returns there.
   const [beforeEdit, setBeforeEdit] = useState<{ fairId: string; billBook: string; date: string }>()
+
+  // An unsaved new bill is kept in the browser and brought back once the books have loaded.
+  const [restored, setRestored] = useState(false)
+  const restoreTried = useRef(false)
+  useEffect(() => {
+    if (restoreTried.current || suppliesById.size === 0) return
+    restoreTried.current = true
+    const saved = loadDraft()
+    if (!saved) return
+    const keptLines = saved.lines.flatMap((line) => {
+      const supply = suppliesById.get(line.supplyId)
+      return supply && supply.active !== false ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps }] : []
+    })
+    const keptPacks = saved.packs.flatMap((entry) => {
+      const pack = comboPacks.find((item) => item.id === entry.packId)
+      return pack?.active ? [{ pack, quantity: entry.quantity }] : []
+    })
+    if (keptLines.length === 0 && keptPacks.length === 0) { clearDraft(); return }
+    // Applied after this render, like other loaded data.
+    void Promise.resolve().then(() => {
+      setFairChoice(saved.fairId); setBillBookChoice(saved.billBook); setDate(saved.date)
+      setLines(keptLines); setPacks(keptPacks); setCombo(saved.combo); setCustomComboAllocation(saved.customComboAllocation)
+      setPaymentMode(saved.paymentMode); setCash(saved.cash); setOnline(saved.online); setOnlineReference(saved.onlineReference); setCashReceived(saved.cashReceived)
+      setRestored(true)
+    })
+  }, [suppliesById, comboPacks, setFairChoice])
 
   // The chosen bill book, or the fair's first one when the choice does not belong to this fair.
   const billBook = billBooks.includes(billBookChoice) ? billBookChoice : billBooks[0]
@@ -155,7 +184,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (beforeEdit) {
       setFairChoice(beforeEdit.fairId); setBillBookChoice(beforeEdit.billBook); setDate(beforeEdit.date); setBeforeEdit(undefined)
     }
-    setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
+    setRestored(false); setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
     setEditingBillId(undefined); setCorrectionReason(''); setOriginalQuantities({}); setCashReceived('')
   }, [beforeEdit, setFairChoice])
 
@@ -205,7 +234,19 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setEditingBillId(bill.id); setCorrectionReason('')
   }, [suppliesById, beforeEdit, fairId, billBook, date, setFairChoice])
 
+  // Keep the new bill in the browser on every change; forget it once the cart is empty (saved, cleared or reset).
+  useEffect(() => {
+    if (!restoreTried.current || editingBillId) return
+    if (lines.length === 0 && packs.length === 0) { clearDraft(); return }
+    saveDraft({
+      fairId, billBook, date, combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
+      lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps })),
+      packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity })),
+    })
+  }, [editingBillId, fairId, billBook, date, lines, packs, combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived])
+
   return {
+    restored, dismissRestored: () => setRestored(false),
     billBook, setBillBook: setBillBookChoice, billNumber, setBillNumber, date, changeDate, changeFair,
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, onlineReference, setOnlineReference,
