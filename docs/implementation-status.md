@@ -27,9 +27,10 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 132 tests pass: pricing, transactions, database migration, phase 1, 2 and 3 audit work, and UI tests (happy-dom and Testing Library).
+- 158 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 2 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, and a single-book return.
 - TypeScript and production Vite build pass.
-- Lint completes with React hook warnings only, and runs in CI.
+- Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
 - Production dependency audit has been run.
 
 ## Latest workflow changes
@@ -71,3 +72,10 @@ Status: complete by explicit owner authorization.
 - Low-stock alerts: a shop-wide level in Settings, and an optional level per supply (Partners → Supplies → Edit).
 - Settings screen (#/settings): shop name, default fair discount, default share, backup reminder, low-stock level, Finance PIN and storage status. Settings live in the database, so they travel with backups.
 - Update prompt: the service worker now waits ("A new version of the app is ready. Reload now / Later") instead of swapping versions mid-bill.
+
+## Phase 4: clean-up
+
+- Screens split into smaller files: `src/features/Home.tsx`; Partners in `src/features/partners/` (one file per tab plus `usePartnersData`); Finance in `src/features/finance/` (one file per tab plus `useFinanceData`); Sales in `src/features/sales/` (catalogue, cart, checkout, recent bills, `useSalesData`, `useSaleDraft`). `App.tsx` is now only the shell and routing.
+- Queries: screens load one record type at a time and never read the whole database. Recent bills use a new `[type+payload.fairId]` index (database version 4) through `LocalRepository.getByFair`. Lookups use Maps keyed by ID. One shared `repository` replaces the per-render `new LocalRepository()`.
+- Forms: the fair, partner, book, supply, expense, settlement, daily cash check and settings forms use React Hook Form with Zod schemas (`src/forms/schemas.ts`). Errors show under each field. Correction reasons, the fair-close grid, receiving and stock counts stay as plain state.
+- Each Partners and Finance tab keeps its own state, so an unsaved draft is cleared when you switch tabs.
