@@ -27,4 +27,20 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries change less often than the app, so keep them in their own files: an app update then
+        // re-downloads only the app code. Screens other than Home are loaded on demand (see App.tsx).
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'dexie', test: /node_modules[\\/]dexie[\\/]/ },
+            { name: 'forms', test: /node_modules[\\/](zod|react-hook-form|@hookform)[\\/]/ },
+            { name: 'ui', test: /node_modules[\\/](tailwind-merge|clsx|class-variance-authority|lucide-react|@radix-ui)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 })

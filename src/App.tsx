@@ -1,14 +1,15 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { repository } from './db/localRepository'
 import { requestPersistentStorage } from './services/deviceStorage'
 import { useAppStore } from './stores/appStore'
-import Inventory from './features/Inventory'
-import Sales from './features/Sales'
-import FinanceArea from './features/Finance'
-import Bills from './features/Bills'
-import SettingsScreen from './features/Settings'
 import Home from './features/Home'
-import Partners from './features/partners/Partners'
+// Other screens load when first opened. The service worker precaches every file, so this works offline.
+const Inventory = lazy(() => import('./features/Inventory'))
+const Sales = lazy(() => import('./features/Sales'))
+const FinanceArea = lazy(() => import('./features/Finance'))
+const Bills = lazy(() => import('./features/Bills'))
+const SettingsScreen = lazy(() => import('./features/Settings'))
+const Partners = lazy(() => import('./features/partners/Partners'))
 import UpdatePrompt from './components/UpdatePrompt'
 import { SettingsService } from './services/settings'
 import type { Destination } from './domain/routes'
@@ -68,6 +69,7 @@ function App() {
       </aside>
       <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-12">
         <UpdatePrompt />
+        <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading…</p>}>
         {destination === 'home' && <Home />}
         {destination === 'partners' && <Partners />}
         {destination === 'sales' && <Sales />}
@@ -75,6 +77,7 @@ function App() {
         {destination === 'bills' && <Bills />}
         {destination === 'finance' && <FinanceArea onLock={() => setDestination('home')} />}
         {destination === 'settings' && <SettingsScreen />}
+        </Suspense>
       </main>
     </div>
   )
