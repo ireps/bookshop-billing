@@ -48,9 +48,11 @@ describe('sales and inventory services', () => {
   })
 
   it('creates supplies with a backdated effective date and initial price history', async () => {
+    // A book and supplier with no price line yet (the seeded book already has one, so a new price would join it).
+    const book = await new BookService(repository).createBook({ title: 'Second Book', creatorPartnerId: creatorId, isbn: '', edition: '', active: true })
     const supply = await new BookService(repository).createSupply({
-      bookId, settlementPartnerId: creatorId, mrpPaise: 24000, salePricePaise: 21600,
-      storeShareBps: 5000, effectiveDate: '2026-12-10', active: true,
+      bookId: book.id, settlementPartnerId: creatorId, mrpPaise: 24000, salePricePaise: 21600,
+      effectiveDate: '2026-12-10', active: true,
     })
 
     expect(supply.effectiveDate).toBe('2026-12-10')
@@ -94,7 +96,7 @@ describe('sales and inventory services', () => {
     const service = new BookService(repository)
     await service.updateSupply({
       supplyId, bookId, settlementPartnerId: creatorId,
-      mrpPaise: 25000, salePricePaise: 23000, storeShareBps: 6000,
+      mrpPaise: 25000, salePricePaise: 23000,
       priceEffectiveDate: '2026-12-20', correctionReason: 'Corrected the supply details',
     })
 
@@ -106,7 +108,6 @@ describe('sales and inventory services', () => {
     ])
     expect(supply.mrpPaise).toBe(25000)
     expect(supply.salePricePaise).toBe(23000)
-    expect(supply.storeShareBps).toBe(6000)
   })
 
   it('edits a received-stock posting in place and records before and after snapshots', async () => {
