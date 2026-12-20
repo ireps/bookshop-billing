@@ -32,7 +32,7 @@ export default function Checkout({ draft, saving, onBack, onSave }: Props) {
       <label>Cash amount (₹)<input type="number" min="0" step="0.01" value={cash} onChange={(event) => draft.changeSplitCash(event.target.value)} /></label>
       <label>Online remainder (₹)<input type="number" min="0" step="0.01" value={online} onChange={(event) => draft.setOnline(event.target.value)} /></label>
     </div>}
-    <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Creator earnings then follow each supply’s stored store-share percentage.' : 'The combo price is allocated by each book’s share of total MRP. Creator earnings follow each supply’s stored store-share percentage.'}</p>
+    <p className="checkout-note">{customComboAllocation ? 'The combo price is split using the agreed per-book percentages. Partner earnings then follow each supplier’s OnlyCartoons share.' : 'The combo price is allocated by each book’s share of total MRP. Partner earnings follow each supplier’s OnlyCartoons share.'}</p>
     <div className="checkout-actions"><button className="secondary" onClick={onBack}>Back to cart</button><button className="primary" disabled={saving || (Boolean(editingBillId) && !correctionReason.trim())} onClick={onSave}>{saving ? 'Saving…' : editingBillId ? 'Save bill changes' : 'Save & next bill'}</button></div>
   </section>
 }

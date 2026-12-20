@@ -71,7 +71,7 @@ export default function Catalog({ catalogGroups, partnersById, stock, lines, dat
           </div>}
         </article>
       })}
-      {catalogGroups.length === 0 && <p>Add active books and supplies in Partners before recording sales.</p>}
+      {catalogGroups.length === 0 && <p>Add active books and their prices in Partners before recording sales.</p>}
       {catalogGroups.length > 0 && cards.length === 0 && <p>No books match this search.</p>}
     </section>
   </>

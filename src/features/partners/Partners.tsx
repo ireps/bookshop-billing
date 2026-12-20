@@ -12,12 +12,12 @@ import BooksTab from './BooksTab'
 import SuppliesTab from './SuppliesTab'
 
 type Tab = 'fair' | 'creators' | 'partners' | 'books' | 'supplies'
-const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books'], ['supplies', 'Supplies']]
+const TABS: [Tab, string][] = [['fair', 'Fairs'], ['creators', 'Creator catalogue'], ['partners', 'Partners'], ['books', 'Books'], ['supplies', 'Prices']]
 
 function Partners() {
   const { data, defaults, refresh } = usePartnersData()
   const [tab, setTab] = useState<Tab>('fair')
-  /** A supply opened for editing from the Creator catalogue; the Supplies tab starts with it open. */
+  /** A price line opened for editing from the Creator catalogue; the Prices tab starts with it open. */
   const [supplyToEdit, setSupplyToEdit] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

@@ -10,6 +10,7 @@ import { describeDifference } from '../domain/stockCount'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 import { activeCatalog } from '../domain/catalog'
 import { todayLocal } from '../domain/dates'
+import { supplyPriceAtDate } from '../domain/pricing'
 import { useAppStore } from '../stores/appStore'
 
 type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
@@ -258,8 +259,10 @@ export default function Inventory() {
     if (value === undefined) return current // leave an invalid typed value for the user to correct
     return { ...current, [supplyId]: String(Math.max(0, value + delta)) }
   })
+  // Price lines of one book can differ only by price, so each row shows the MRP in effect on the chosen date.
+  const priceLabel = (supply: BookSupply) => `MRP ₹${(supplyPriceAtDate(supply, date).mrpPaise / 100).toFixed(2)}`
   const receiptRow = (book: Book, supply: BookSupply) => <div className="tap-quantity" key={supply.id}>
-    <span>{supplierFor(supply)} · stock {stock[supply.id] ?? 0}</span>
+    <span>{supplierFor(supply)} · {priceLabel(supply)} · stock {stock[supply.id] ?? 0}</span>
     <button className="quantity-button" aria-label={`Remove one ${book.title}`} onClick={() => changeQuantity(supply.id, -1)}>−</button>
     <input className="quantity-input" type="number" inputMode="numeric" min="0" step="1" placeholder="0"
       aria-label={`Quantity received of ${book.title} from ${supplierFor(supply)}`}
@@ -273,7 +276,7 @@ export default function Inventory() {
     const entered = counts[supply.id]
     const counted = entered === undefined ? undefined : wholeNumber(entered)
     return <div className="count-book" key={supply.id}>
-      <div><strong>{book.title}</strong><small>{supplierFor(supply)} · expected {expected}</small></div>
+      <div><strong>{book.title}</strong><small>{supplierFor(supply)} · {priceLabel(supply)} · expected {expected}</small></div>
       <input className="quantity-input" type="number" min="0" step="1" inputMode="numeric"
         aria-label={`Counted ${book.title} from ${supplierFor(supply)}`}
         value={entered ?? String(expected)}

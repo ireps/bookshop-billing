@@ -22,7 +22,7 @@ export default function CreatorsTab({ data, shown, onEditSupply }: TabProps & { 
             {sortByName(creatorSupplies.filter((supply) => supply.bookId === book.id), (supply) => partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? '').map((supply) => <div className="supply-meta" key={supply.id}>
               <span>{partners.find((partner) => partner.id === supply.settlementPartnerId)?.name ?? 'Unknown supplier'} · MRP ₹{(supplyPriceAtDate(supply, today).mrpPaise / 100).toFixed(2)} · Stock {stock[supply.id] ?? 0}</span>
               <span>Sale ₹{(supplyPriceAtDate(supply, today).salePricePaise / 100).toFixed(2)}</span>
-              <button className="secondary" onClick={() => onEditSupply(supply.id)}>Edit supply</button>
+              <button className="secondary" onClick={() => onEditSupply(supply.id)}>Edit price</button>
             </div>)}
           </div>)}
           {creatorBooks.length === 0 && <p>No books registered.</p>}

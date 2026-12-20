@@ -82,7 +82,7 @@ export default function Settings() {
       <Field label="Default OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" {...register('share')} /></Field>
       <Field label="Backup reminder (days)" error={errors.reminderDays?.message}><input type="number" min="1" max="30" inputMode="numeric" {...register('reminderDays')} /></Field>
       <Field label="Low-stock alert at (copies)" error={errors.lowStock?.message}><input type="number" min="0" inputMode="numeric" {...register('lowStock')} /></Field>
-      <p className="full-row hint">The discount and share fill in new fairs and partners. A book’s own alert level, set under Partners → Supplies, wins over this one.</p>
+      <p className="full-row hint">The discount and share fill in new fairs and partners. A book’s own alert level, set under Partners → Prices, wins over this one.</p>
       <button type="submit" className="primary" disabled={!settings || isSubmitting}>Save settings</button>
     </form>
     <section className="panel form-grid">

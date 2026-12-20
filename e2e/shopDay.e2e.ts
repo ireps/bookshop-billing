@@ -24,12 +24,12 @@ async function setUpShop(page: Page) {
   await page.getByRole('button', { name: 'Save book' }).click()
   await expect(toast(page)).toContainText('Book saved.')
 
-  await page.getByRole('button', { name: 'Supplies', exact: true }).click()
+  await page.getByRole('button', { name: 'Prices', exact: true }).click()
   await choose(page, 'Book', 'Moon Comics')
-  await choose(page, 'Settlement partner', 'Asha Artist')
+  await choose(page, 'Supplier', 'Asha Artist')
   await page.getByLabel('MRP in rupees per copy').fill('200')
-  await page.getByRole('button', { name: 'Save supply' }).click()
-  await expect(toast(page)).toContainText('Book supply saved.')
+  await page.getByRole('button', { name: 'Save price' }).click()
+  await expect(toast(page)).toContainText('Price saved.')
 
   await nav(page, 'Inventory').click()
   await choose(page, 'Fair', 'Book Fair')

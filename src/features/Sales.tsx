@@ -84,7 +84,6 @@ export default function Sales() {
           quantity: line.quantity,
           mrpUnitPaise: line.mrpUnitPaise,
           saleUnitPaise: line.saleUnitPaise,
-          storeShareBps: line.supply.storeShareBps,
           bundleShareBps: combo !== '' && customComboAllocation ? line.bundleShareBps : undefined,
           bookId: line.supply.bookId,
           creatorPartnerId: data.booksById.get(line.supply.bookId)?.creatorPartnerId ?? '',

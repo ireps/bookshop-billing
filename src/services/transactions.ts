@@ -255,7 +255,8 @@ export interface SaleLineInput {
   quantity: number
   mrpUnitPaise: number
   saleUnitPaise: number
-  storeShareBps: number
+  /** Ignored: the share is the settlement partner's default, or the bill's own share when it is edited. */
+  storeShareBps?: number
   bundleShareBps?: number
   bookId: string
   creatorPartnerId: string
@@ -316,6 +317,11 @@ export class SalesService {
     if (bills.some((bill) => bill.id !== input.editingBillId && bill.status === 'posted' && bill.fairId === input.fairId && bill.billBookCode === input.billBookCode && bill.billNumber === input.billNumber)) {
       throw new Error(`Bill ${input.billNumber} is already recorded in this bill book`)
     }
+    const [supplies, books, partners] = await Promise.all([
+      this.repository.getAll('BookSupply') as Promise<Extract<EntityEnvelope, { type: 'BookSupply' }>[]>,
+      this.repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
+      this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
+    ])
     const [existingLines, existingPayments, movements, ledgerEntries, counters] = await Promise.all([
       this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
       this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
@@ -333,36 +339,48 @@ export class SalesService {
         stock[movement.bookSupplyId] = (stock[movement.bookSupplyId] ?? 0) - movement.quantityDelta
       }
     }
+    // Each line's book, partners and share come from its price line, not from the screen. An edited bill keeps the
+    // share it was sold at; a new line uses the settlement partner's default share.
+    const soldShare = new Map(oldLines.map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
+    const lines = input.lines.map((line) => {
+      const supply = supplies.find((item) => item.id === line.bookSupplyId)
+      if (!supply) throw new Error('Price line not found')
+      const partner = partners.find((item) => item.id === supply.settlementPartnerId)
+      const storeShareBps = soldShare.get(supply.id) ?? partner?.defaultStoreShareBps
+      if (storeShareBps === undefined) throw new Error('The supplier of this book was not found')
+      const creatorPartnerId = books.find((item) => item.id === supply.bookId)?.creatorPartnerId ?? line.creatorPartnerId
+      return { ...line, storeShareBps, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
+    })
     const requested: Record<string, number> = {}
-    for (const line of input.lines) {
+    for (const line of lines) {
       if (!Number.isInteger(line.quantity) || line.quantity <= 0) throw new Error('Quantity must be a positive whole number')
       requested[line.bookSupplyId] = (requested[line.bookSupplyId] ?? 0) + line.quantity
       if (!Number.isSafeInteger(line.mrpUnitPaise) || line.mrpUnitPaise < 0 || !Number.isSafeInteger(line.saleUnitPaise) || line.saleUnitPaise < 0 || line.saleUnitPaise > line.mrpUnitPaise) throw new Error('Sale price must be between zero and MRP')
       if ((stock[line.bookSupplyId] ?? 0) < requested[line.bookSupplyId]) throw new Error('Not enough stock')
     }
-    const grossMrpPaise = input.lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
+    const grossMrpPaise = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
     const isCombo = input.comboPricePaise !== undefined
-    const regularSalePaise = input.lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
+    const regularSalePaise = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
     const netSalePaise = isCombo ? input.comboPricePaise! : regularSalePaise
     if (!Number.isSafeInteger(grossMrpPaise) || !Number.isSafeInteger(regularSalePaise) || !Number.isSafeInteger(netSalePaise) || netSalePaise < 0 || netSalePaise > grossMrpPaise) {
       throw new Error('Invalid selling amount')
     }
     if (isCombo && netSalePaise > regularSalePaise) throw new Error('Combo pack price cannot exceed the regular sale total')
-    const hasCustomBundleShares = input.lines.some((line) => line.bundleShareBps !== undefined)
+    const hasCustomBundleShares = lines.some((line) => line.bundleShareBps !== undefined)
     if (hasCustomBundleShares && !isCombo) throw new Error('Custom book percentages require a combo pack price')
-    if (hasCustomBundleShares && (input.lines.some((line) => !Number.isSafeInteger(line.bundleShareBps)
+    if (hasCustomBundleShares && (lines.some((line) => !Number.isSafeInteger(line.bundleShareBps)
       || (line.bundleShareBps ?? -1) < 0 || (line.bundleShareBps ?? 10_001) > 10_000)
-      || input.lines.reduce((sum, line) => sum + (line.bundleShareBps ?? 0), 0) !== 10_000)) {
+      || lines.reduce((sum, line) => sum + (line.bundleShareBps ?? 0), 0) !== 10_000)) {
       throw new Error('Combo book percentages must total 100%')
     }
     const allocations = isCombo
       ? largestRemainderAllocation(
         hasCustomBundleShares
-          ? input.lines.map((line) => line.bundleShareBps!)
-          : input.lines.map((line) => line.quantity * line.mrpUnitPaise),
+          ? lines.map((line) => line.bundleShareBps!)
+          : lines.map((line) => line.quantity * line.mrpUnitPaise),
         netSalePaise,
       )
-      : input.lines.map((line) => line.quantity * line.saleUnitPaise)
+      : lines.map((line) => line.quantity * line.saleUnitPaise)
     const cashPaise = input.paymentMode === 'cash' ? netSalePaise : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
     const onlinePaise = input.paymentMode === 'online' ? netSalePaise : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
     if (cashPaise + onlinePaise !== netSalePaise) throw new Error('Payment amounts must add up exactly to the bill total')
@@ -378,7 +396,7 @@ export class SalesService {
     }
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
-    input.lines.forEach((line, index) => {
+    lines.forEach((line, index) => {
       const lineGross = line.quantity * line.mrpUnitPaise
       const lineNet = allocations[index]
       const calculation = mrpSaleLine(lineGross, lineNet, line.storeShareBps)
