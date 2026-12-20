@@ -238,22 +238,21 @@ export default function Finance(_props: { onLock: () => void }) {
     setCloseCounts(classifications)
   }
 
-  /** Creates a backup and hands it to the user. Returns true only if it was shared or downloaded. */
-  async function saveBackup(): Promise<boolean> {
+  /** Creates a backup and hands it to the user. Returns how it was delivered; records the date unless cancelled. */
+  async function saveBackup() {
     const blob = await new BackupService().createLocalPackage()
     const result = await deliverBackup(blob, `onlycartoons-${todayLocal()}.ocbackup`)
-    if (result === 'cancelled') return false
-    recordBackup(new Date().toISOString())
-    return true
+    if (result !== 'cancelled') recordBackup(new Date().toISOString())
+    return result
   }
 
   async function exportBackup() {
     setError(''); setMessage('')
     if (!window.confirm('Create a plain, unencrypted full backup containing sensitive business records?')) return
     try {
-      setMessage(await saveBackup()
-        ? 'Backup created. Keep it in Files or iCloud, and a second place.'
-        : 'Backup cancelled. Nothing was saved.')
+      setMessage(await saveBackup() === 'cancelled'
+        ? 'Backup cancelled. Nothing was saved.'
+        : 'Backup created. Keep it in Files or iCloud, and a second place.')
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup could not be created') }
   }
 
@@ -265,8 +264,15 @@ export default function Finance(_props: { onLock: () => void }) {
       setBackupPreview(`Backup export date: ${preview.createdAt} · Fairs ${preview.fairCount} · Partners ${preview.partnerCount} · Bills ${preview.billCount}`)
       if (!window.confirm('A restore replaces all current local data. First save a safety backup of the current data, then restore this file?')) return
       await service.restore(file, {
-        safetyBackup: async () => await saveBackup()
-          && window.confirm('Safety backup saved. Replace the current local database with the chosen backup?'),
+        safetyBackup: async () => {
+          const result = await saveBackup()
+          if (result === 'cancelled') return false
+          // A download can be blocked without any error, so ask the user to check it arrived.
+          const question = result === 'downloaded'
+            ? 'Check that the safety backup file was downloaded (Files → Downloads). Only if it is there, press OK to replace the current data with the chosen backup.'
+            : 'Safety backup saved. Replace the current local database with the chosen backup?'
+          return window.confirm(question)
+        },
       })
       setMessage('Local backup restored.')
       window.location.reload()

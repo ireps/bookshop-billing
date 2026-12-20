@@ -327,6 +327,11 @@ export class FairCloseService {
     }
     const fair = fairs.find((item) => item.id === targetFairId)
     if (!fair) throw new Error('Fair not found')
+    if (nextFairId) {
+      const nextFair = fairs.find((item) => item.id === nextFairId)
+      if (!nextFair) throw new Error('The fair to carry stock to was not found')
+      if (nextFair.status === 'closed') throw new Error(`${nextFair.name} is closed, so stock cannot be carried to it`)
+    }
 
     // Every copy the fair holds (before this close) must be classified exactly once.
     const previousIds = new Set(previousMovements.map((movement) => movement.id))
@@ -374,6 +379,15 @@ export class FairCloseService {
             businessDate: date, reason, updatedAt: now,
           })
         }
+      }
+    }
+    // On an edit, removing carry-forward from a fair that has since sold those copies must not leave it below zero.
+    const resultingMovements = [...allMovements.filter((movement) => !previousIds.has(movement.id)), ...newMovements]
+    for (const otherFairId of new Set(previousMovements.map((movement) => movement.fairId).filter((id) => id !== targetFairId))) {
+      const otherStock = stockFromMovements(resultingMovements, otherFairId)
+      if (Object.values(otherStock).some((quantity) => quantity < 0)) {
+        const name = fairs.find((item) => item.id === otherFairId)?.name ?? 'The next fair'
+        throw new Error(`${name} has already sold some of the carried copies, so this change would push its stock below zero.`)
       }
     }
     const audit: Extract<EntityEnvelope, { type: 'AuditLog' }> = {

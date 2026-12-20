@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 58 tests pass: pricing, transactions, database migration, phase 1 audit fixes, and UI tests (happy-dom and Testing Library).
+- 61 tests pass: pricing, transactions, database migration, phase 1 audit fixes, and UI tests (happy-dom and Testing Library).
 - TypeScript and production Vite build pass.
 - Lint completes with React hook warnings only, and runs in CI.
 - Production dependency audit has been run.

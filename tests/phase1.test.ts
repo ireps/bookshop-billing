@@ -147,6 +147,34 @@ describe('phase 1 service fixes', () => {
     expect(await stockIn(otherFairId)).toBe(4)
   })
 
+  it('rejects a fair-close edit that would push the next fair below zero', async () => {
+    const service = new FairCloseService(repository)
+    const close = await service.closeFair(fairId, otherFairId, '2026-12-20', 'Fair ended', [
+      { bookSupplyId: supplyId, returned: 0, carried: 5, damaged: 0, missing: 0 },
+    ])
+    await new SalesService(repository).saveSale({ fairId: otherFairId, billBookCode: 'A', billNumber: '1', businessDate: '2026-12-21', lines: [line(4)], paymentMode: 'cash' })
+    await expect(service.editFairClose(close.id, otherFairId, '2026-12-20', 'Fair ended', [
+      { bookSupplyId: supplyId, returned: 3, carried: 2, damaged: 0, missing: 0 },
+    ], 'Fewer carried')).rejects.toThrow('below zero')
+    expect(await stockIn(otherFairId)).toBe(1)
+  })
+
+  it('only carries stock to a fair that exists and is open', async () => {
+    const service = new FairCloseService(repository)
+    const counts = [{ bookSupplyId: supplyId, returned: 0, carried: 5, damaged: 0, missing: 0 }]
+    await expect(service.closeFair(fairId, 'missing-fair', '2026-12-20', 'Fair ended', counts)).rejects.toThrow('not found')
+    const fair = (await new FairService(repository).list()).find((item) => item.id === otherFairId)!
+    await new FairService(repository).update({ ...fair, status: 'closed' }, 'Ended')
+    await expect(service.closeFair(fairId, otherFairId, '2026-12-20', 'Fair ended', counts)).rejects.toThrow('closed')
+  })
+
+  it('checks stock across repeated lines of the same supply on one bill', async () => {
+    await expect(new SalesService(repository).saveSale({
+      fairId, billBookCode: 'A', billNumber: '1', businessDate: '2026-12-19', lines: [line(3), line(3)], paymentMode: 'cash',
+    })).rejects.toThrow('Not enough stock')
+    expect(await stockIn(fairId)).toBe(5)
+  })
+
   // 8
   it('counts cash received from partners in the daily cash check', async () => {
     await new SettlementService(repository).settle({

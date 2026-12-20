@@ -64,8 +64,9 @@ export class BackupService {
 
   /** Replaces all local data with the backup, but only after safetyBackup reports that a copy of the current data was saved. */
   async restore(file: File, options: { safetyBackup: () => Promise<boolean> }): Promise<void> {
+    // safetyBackup resolves true only when a copy of the current data was saved and the user still wants to restore.
     const data = await readPackage(file)
-    if (!await options.safetyBackup()) throw new Error('The safety backup was not saved, so nothing was restored')
+    if (!await options.safetyBackup()) throw new Error('Restore stopped before replacing anything: the safety backup was not confirmed. Your current data is unchanged.')
     await db.transaction('rw', db.records, async () => {
       await db.records.clear()
       await db.records.bulkPut(data.records)

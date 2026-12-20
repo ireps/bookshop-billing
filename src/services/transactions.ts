@@ -229,7 +229,7 @@ export interface SaleInput {
 function assertFairOpen(fairs: Extract<EntityEnvelope, { type: 'Fair' }>[], fairId: string) {
   const fair = fairs.find((item) => item.id === fairId)
   if (!fair) throw new Error('Fair not found')
-  if (fair.status === 'closed') throw new Error(`${fair.name} is closed. Reopen the fair before changing its sales.`)
+  if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Partners → Fairs.`)
 }
 
 export class SalesService {
@@ -288,10 +288,12 @@ export class SalesService {
         stock[movement.bookSupplyId] = (stock[movement.bookSupplyId] ?? 0) - movement.quantityDelta
       }
     }
+    const requested: Record<string, number> = {}
     for (const line of input.lines) {
       if (!Number.isInteger(line.quantity) || line.quantity <= 0) throw new Error('Quantity must be a positive whole number')
+      requested[line.bookSupplyId] = (requested[line.bookSupplyId] ?? 0) + line.quantity
       if (!Number.isSafeInteger(line.mrpUnitPaise) || line.mrpUnitPaise < 0 || !Number.isSafeInteger(line.saleUnitPaise) || line.saleUnitPaise < 0 || line.saleUnitPaise > line.mrpUnitPaise) throw new Error('Sale price must be between zero and MRP')
-      if ((stock[line.bookSupplyId] ?? 0) < line.quantity) throw new Error('Not enough stock')
+      if ((stock[line.bookSupplyId] ?? 0) < requested[line.bookSupplyId]) throw new Error('Not enough stock')
     }
     const grossMrpPaise = input.lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0)
     const isCombo = input.comboPricePaise !== undefined
