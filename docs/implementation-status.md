@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 84 tests pass: pricing, transactions, database migration, phase 1 and 2 audit work, and UI tests (happy-dom and Testing Library).
+- 124 tests pass: pricing, transactions, database migration, phase 1, 2 and 3 audit work, and UI tests (happy-dom and Testing Library).
 - TypeScript and production Vite build pass.
 - Lint completes with React hook warnings only, and runs in CI.
 - Production dependency audit has been run.
@@ -60,3 +60,14 @@ Status: complete by explicit owner authorization.
 - Hash routes: #/sales, #/inventory/count and so on, so the back gesture and reloads keep the screen.
 - Receive: quantities can be typed (numeric keypad) as well as tapped.
 - Stock count: enter counts for any number of books and post them in one go; each row says the difference in plain words.
+
+## Phase 3: owner tools
+
+- Home dashboard: each open fair's bills and books sold today and its low-stock books, plus storage protection and a backup reminder once the last backup is older than the Settings reminder.
+- Finance PIN: a 4–6 digit PIN (stored as a salted SHA-256 hash in the Settings record) hides Finance until entered; "Lock Finance" leaves it. A forgotten PIN can be removed by typing RESET PIN, which is recorded and shown in Settings. The PIN hides the screen; the data is not encrypted.
+- Reports (Finance → Reports): books sold, sales by day with cash/online split and refunds, stock with low-stock flags and a reorder list per partner, partner statement with a running balance, and a printable fair-close summary. CSV downloads show rupees and the bills CSV includes fair, bill book and payment mode.
+- Bills screen (#/bills): filter by fair, date or bill number; the detail shows lines, payments, returns and history, with Return books and Void.
+- Single-book returns: a new SalesReturn record. Stock goes back to the bill's fair; the refund and partner earnings reversed are pro rata on the running total, so a fully returned line refunds exactly its amount. Cash refunds reduce the daily cash check; refunds reduce net sales. A bill with returns can no longer be edited or voided (return the rest instead).
+- Low-stock alerts: a shop-wide level in Settings, and an optional level per supply (Partners → Supplies → Edit).
+- Settings screen (#/settings): shop name, default fair discount, default share, backup reminder, low-stock level, Finance PIN and storage status. Settings live in the database, so they travel with backups.
+- Update prompt: the service worker now waits ("A new version of the app is ready. Reload now / Later") instead of swapping versions mid-bill.

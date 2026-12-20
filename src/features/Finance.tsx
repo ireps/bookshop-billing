@@ -4,19 +4,25 @@ import { FinancialService, ExpenseService, SettlementService, ReconciliationServ
 import { BackupService, deliverBackup, takeSelectedFile } from '../services/backup'
 import { todayLocal } from '../domain/dates'
 import { useAppStore } from '../stores/appStore'
+import { SettingsService } from '../services/settings'
+import PinLock from '../components/PinLock'
+import Reports from './Reports'
 import type { EntityEnvelope } from '../types/domain'
 import AlphabetFilter from '../components/AlphabetFilter'
 import Toast from '../components/Toast'
 import { matchesAlphabetFilter, sortByName } from '../domain/alphabetFilter'
 
-export default function Finance(_props: { onLock: () => void }) {
+export default function Finance({ onLock }: { onLock: () => void }) {
   const repository = new LocalRepository()
+  // undefined while checking; the PIN only hides the screen, the data still loads underneath.
+  const [hasPin, setHasPin] = useState<boolean>()
+  const [unlocked, setUnlocked] = useState(false)
+  useEffect(() => { void new SettingsService(new LocalRepository()).hasPin().then(setHasPin) }, [])
   const [tab, setTab] = useState<'summary' | 'partners' | 'expenses' | 'settlements' | 'reports' | 'close' | 'backup'>('summary')
   const [fairs, setFairs] = useState<Extract<EntityEnvelope, { type: 'Fair' }>[]>([])
   const [fairId, setFairId] = useState('')
   const [partners, setPartners] = useState<Extract<EntityEnvelope, { type: 'Partner' }>[]>([])
   const [books, setBooks] = useState<Extract<EntityEnvelope, { type: 'Book' }>[]>([])
-  const [bills, setBills] = useState<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>([])
   const [expenses, setExpenses] = useState<Extract<EntityEnvelope, { type: 'Expense' }>[]>([])
   const [settlements, setSettlements] = useState<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>([])
   const [dailyClosings, setDailyClosings] = useState<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>([])
@@ -24,7 +30,7 @@ export default function Finance(_props: { onLock: () => void }) {
   const [inventoryMovements, setInventoryMovements] = useState<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>([])
   const [auditLogs, setAuditLogs] = useState<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>([])
   const [balances, setBalances] = useState<Record<string, number>>({})
-  const [summary, setSummary] = useState({ billCount: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, operatingResultPaise: 0 })
+  const [summary, setSummary] = useState({ billCount: 0, refundsPaise: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, operatingResultPaise: 0 })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const dismissMessage = useCallback(() => setMessage(''), [])
@@ -74,7 +80,6 @@ export default function Finance(_props: { onLock: () => void }) {
     setFairs(nextFairs)
     setPartners(all.filter((item): item is Extract<EntityEnvelope, { type: 'Partner' }> => item.type === 'Partner'))
     setBooks(all.filter((item): item is Extract<EntityEnvelope, { type: 'Book' }> => item.type === 'Book'))
-    setBills(all.filter((item): item is Extract<EntityEnvelope, { type: 'SalesBill' }> => item.type === 'SalesBill'))
     setExpenses(all.filter((item): item is Extract<EntityEnvelope, { type: 'Expense' }> => item.type === 'Expense'))
     setSettlements(all.filter((item): item is Extract<EntityEnvelope, { type: 'PartnerSettlement' }> => item.type === 'PartnerSettlement'))
     setDailyClosings(all.filter((item): item is Extract<EntityEnvelope, { type: 'DailyClosing' }> => item.type === 'DailyClosing'))
@@ -282,25 +287,24 @@ export default function Finance(_props: { onLock: () => void }) {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Backup validation failed') }
   }
 
-  function exportPlainReport() {
-    if (!window.confirm('Export a plain-text sensitive financial report? It will contain money and partner records.')) return
-    const csv = ['Bill,Date,Gross MRP,Net Sale,Status', ...bills.filter((bill) => !fairId || bill.fairId === fairId).map((bill) =>
-      [bill.billNumber, bill.businessDate, bill.grossMrpPaise, bill.netSalePaise, bill.status].join(',')
-    )].join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    const link = document.createElement('a'); link.href = url; link.download = 'sales-report.csv'; link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  }
-
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
   const bookTitleForSupply = (supply: Extract<EntityEnvelope, { type: 'BookSupply' }>) =>
     books.find((book) => book.id === supply.bookId)?.title
   const unlinkedSupplies = supplies.filter((supply) => !bookTitleForSupply(supply))
 
+  if (hasPin === undefined) return <p>Loading…</p>
+  if (hasPin && !unlocked) {
+    const settings = new SettingsService(repository)
+    return <>
+      <header className="page-header"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div></header>
+      <PinLock verify={(pin) => settings.verifyPin(pin)} onUnlock={() => setUnlocked(true)} onReset={(confirmation) => settings.resetPin(confirmation)} />
+    </>
+  }
+
   return <>
-    <header className="page-header"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div></header>
-    <label className="fair-select">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
-    <div className="segmented finance-tabs">
+    <header className="page-header no-print"><div><p className="eyebrow">Financial area</p><h1>Finance</h1></div>{hasPin && <button className="secondary" onClick={onLock}>Lock Finance</button>}</header>
+    <label className="fair-select no-print">Active fair<select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option value={fair.id} key={fair.id}>{fair.name}</option>)}</select></label>
+    <div className="segmented finance-tabs no-print">
       {([['summary','Money'],['partners','Partner balances'],['expenses','Expenses'],['settlements','Settlements'],['reports','Reports'],['close','Fair close'],['backup','Backup']] as const).map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
     </div>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
@@ -366,7 +370,7 @@ export default function Finance(_props: { onLock: () => void }) {
         return <div className="list-row" key={closing.id}><span><strong>{fairs.find((fair) => fair.id === closing.fairId)?.name ?? 'Unknown fair'} · {closing.businessDate}</strong><small>Expected {money(closing.expectedClosingCashPaise)} · Physical {money(closing.physicalClosingCashPaise)} · Difference {money(closing.differencePaise)}</small>{edits.map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" onClick={() => startDailyClosingEdit(closing)}>Edit</button></div>
       })}{!dailyClosings.some((closing) => (!fairId || closing.fairId === fairId) && matchesAlphabetFilter(fairs.find((fair) => fair.id === closing.fairId)?.name ?? '', recordLetter)) && <p>No daily closings match this filter.</p>}</section>
     </>}
-    {tab === 'reports' && <section className="action-grid"><button onClick={exportPlainReport}><strong>Sales report</strong><span>Export plain CSV after confirmation</span></button><button><strong>Stock remaining</strong><span>Inventory summary in Finance</span></button><button><strong>Fair closing</strong><span>Use fair-close workflow</span></button></section>}
+    {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} />}
     {tab === 'close' && <>
       <section className="panel form-grid"><h2>{editingFairCloseId ? 'Edit fair closing' : 'Fair closing'}</h2>
       <label>Closing date<input type="date" value={fairCloseDate} onChange={(event) => setFairCloseDate(event.target.value)} /></label>

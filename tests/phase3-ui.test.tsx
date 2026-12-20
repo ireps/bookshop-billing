@@ -109,7 +109,7 @@ describe('Settings screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
     expect(await screen.findByText('Settings saved.')).toBeTruthy()
     expect(await new SettingsService(repository).get()).toMatchObject({ shopName: 'Comic Corner', defaultStoreShareBps: 4000 })
-    expect(screen.getByText(/Storage/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Data safety' })).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('New PIN'), { target: { value: '2468' } })
     fireEvent.click(screen.getByRole('button', { name: 'Set PIN' }))
@@ -158,6 +158,7 @@ describe('Reports', () => {
     open('#/finance')
     fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
     fireEvent.click(screen.getByRole('button', { name: 'Partner statement' }))
+    await screen.findByRole('option', { name: 'Creator One' })
     fireEvent.change(screen.getByLabelText('Partner'), { target: { value: shop.creatorId } })
     const table = await screen.findByRole('table', { name: 'Partner statement' })
     await waitFor(() => expect(within(table).getAllByText(/Sale: Test Book × 1/).length).toBe(2))
