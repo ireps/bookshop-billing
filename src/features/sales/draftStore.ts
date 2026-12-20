@@ -1,19 +1,13 @@
-import type { PaymentMode } from './types'
+import type { ParkedDraft } from '../../types/domain'
 
 /** An unsaved new bill, kept in the browser so closing the app or the tab does not lose it. */
-export interface StoredDraft {
+export interface StoredDraft extends ParkedDraft {
   fairId: string
   billBook: string
   date: string
-  lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number; customPrice?: boolean }[]
-  packs: { packId: string; quantity: number }[]
-  combo: string
-  customComboAllocation: boolean
-  paymentMode: PaymentMode
-  cash: string
-  online: string
-  onlineReference: string
-  cashReceived: string
+  /** Set when the bill was a parked one, resumed: it keeps that number. */
+  parkedBillId?: string
+  billNumber?: string
 }
 
 const KEY = 'onlycartoons.saleDraft'

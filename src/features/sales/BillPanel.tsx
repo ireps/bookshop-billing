@@ -5,6 +5,7 @@ import { quickCashAmounts } from '../../domain/tileColors'
 import { sortByName } from '../../domain/alphabetFilter'
 import Field from '../../components/Field'
 import { Button } from '../../components/ui/button'
+import { Badge } from '../../components/ui/badge'
 import { Input } from '../../components/ui/input'
 import { cn } from '../../lib/utils'
 import { money, type Book, type BookSupply, type Partner, type SalesBill } from './types'
@@ -20,6 +21,8 @@ interface Props {
   lastBill?: SalesBill
   onSave: () => void
   onCancelEdit: () => void
+  /** Keeps this bill's number aside (with what is in it) to finish later. */
+  onPark: () => void
   onEditLastBill: (bill: SalesBill) => void
   onRepeatLastBill: (bill: SalesBill) => void
   /** Name of the fair the bill is for. */
@@ -31,7 +34,7 @@ interface Props {
 const rupees = (paise: number) => (paise / 100).toFixed(2)
 
 /** The bill being built, always beside the books: lines, prices, totals, payment and Save. */
-export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
+export default function BillPanel({ draft, booksById, suppliesById, fairId, saving, lastBill, onSave, onCancelEdit, onPark, onEditLastBill, onRepeatLastBill, fairName, details }: Props) {
   const { lines, packs, combo, customComboAllocation, editingBillId, correctionReason, gross, regularTotal, packsTotal, net, bundleShareTotalBps, paymentMode, cash, online, cashReceived } = draft
   const title = (bookId: string) => booksById.get(bookId)?.title ?? 'Book'
   const empty = lines.length === 0 && packs.length === 0
@@ -65,10 +68,14 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="grid">
-        <h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>
+        <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{editingBillId ? `Editing bill ${draft.billBook} · ${draft.billNumber}` : `Bill ${draft.billBook} · ${draft.billNumber || '—'}`}</h2>{draft.parkedBillId && <Badge variant="warning">Parked</Badge>}</div>
         <p className="text-sm text-muted-foreground">{fairName || 'No fair chosen'} · {draft.date}{draft.receiptCount ? ` · ${draft.receiptCount} ${draft.receiptCount === 1 ? 'book' : 'books'}` : ''}</p>
       </div>
-      {editingBillId && <Button variant="outline" onClick={onCancelEdit}>Cancel edit</Button>}
+      {editingBillId ? <Button variant="outline" onClick={onCancelEdit}>Cancel edit</Button>
+        : <div className="flex gap-2">
+          {draft.parkedBillId && <Button variant="outline" onClick={onCancelEdit} title="Leave it parked and start a new bill">Close</Button>}
+          <Button variant="outline" disabled={saving || !fairId || !draft.billNumber} onClick={onPark}>Park bill</Button>
+        </div>}
     </div>
     <details className="group -mt-2" open={!fairId || undefined}>
       <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Change fair, bill book, number or date</summary>

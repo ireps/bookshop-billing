@@ -5,6 +5,19 @@ export interface SalesReturnLine { salesLineId: string; bookSupplyId: string; qu
 export interface ComboPackItem { bookSupplyId: string; packShareBps: number; storeShareBps: number }
 
 /** A saved bill set aside for later: 'review' needs checking, 'pending' waits for the customer to come back. No kind means review (older flags). */
+/** The unsaved contents of a parked bill: books, packs and payment as typed at the till. */
+export interface ParkedDraft {
+  lines: { supplyId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise: number; bundleShareBps: number; customPrice?: boolean }[]
+  packs: { packId: string; quantity: number }[]
+  combo: string
+  customComboAllocation: boolean
+  paymentMode: 'cash' | 'online' | 'split'
+  cash: string
+  online: string
+  onlineReference: string
+  cashReceived: string
+}
+
 export interface BillReview { note: string; flaggedAt: string; kind?: 'review' | 'pending' }
 
 export type EntityEnvelope =
@@ -27,8 +40,10 @@ export type EntityEnvelope =
   | { type: 'FairClosing'; id: string; fairId: string; nextFairId: string | null; businessDate: string; status: 'closed' | 'reopened'; reason: string; updatedAt: string }
   | { type: 'ComboPack'; id: string; name: string; /** Price of one pack. */ pricePaise: number; items: ComboPackItem[]; active: boolean; updatedAt: string }
   | { type: 'BillBookCounter'; id: string; fairId: string; billBookCode: string; nextNumber: number; updatedAt: string }
+  /** A bill number kept aside while details are missing. Nothing is sold until it is resumed and saved. */
+  | { type: 'ParkedBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; note: string; draft: ParkedDraft; createdAt: string; updatedAt: string }
 
 export const ENTITY_TYPES: readonly EntityEnvelope['type'][] = [
   'Fair', 'Partner', 'Book', 'BookSupply', 'Settings', 'InventoryReceipt', 'InventoryMovement', 'SalesBill', 'SalesLine', 'SalesReturn',
-  'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter', 'ComboPack',
+  'Payment', 'Expense', 'PartnerLedgerEntry', 'PartnerSettlement', 'DailyClosing', 'AuditLog', 'FairClosing', 'BillBookCounter', 'ComboPack', 'ParkedBill',
 ]

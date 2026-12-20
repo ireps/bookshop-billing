@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 297 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 315 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -150,3 +150,11 @@ Status: complete by explicit owner authorization.
 - A flagged bill shows a Review badge in Bills and Recent bills. Its details show the note with Change note and Mark reviewed (with an optional note on what was done). Both steps are kept in the bill's history.
 - Bills has a "Flagged only" filter. Home shows "N bills to review" when any are flagged, and opens Bills on them.
 - Editing a flagged bill keeps the flag; deleting a bill erases it.
+- A saved bill can instead be marked **Pending, customer coming back** (Pending badge; cleared with Mark complete). Home counts bills to review and pending bills separately.
+
+## Parked bills
+
+- **Park bill** (in the bill's header on Sales) keeps the bill's number aside with whatever is in it, plus an optional note on what's missing. The next bill takes the following number. Nothing is sold: no stock, money or partner earnings move until the bill is resumed and saved. An empty bill can be parked just to hold its number.
+- Sales lists **Parked bills** for the fair. **Resume** loads one into the till with its own number, fair, bill book and date (blocked while another bill has books in it). Saving it posts it under that number and removes it from the list in the same transaction; parking it again updates it.
+- No other bill can be saved or parked under a parked number. **Discard** (⋯ menu) needs a reason; the number is not reused, so the bill book shows a gap. Parking needs an open fair; erasing a fair erases its parked bills.
+- Home shows "N parked bills" and opens Sales.

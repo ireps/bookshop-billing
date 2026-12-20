@@ -5,16 +5,16 @@ import { stockFromMovements } from '../../services/transactions'
 import { salesCatalog } from '../../domain/catalog'
 import { sortByName } from '../../domain/alphabetFilter'
 import type { EntityEnvelope } from '../../types/domain'
-import type { AuditLog, Book, ComboPack, BookSupply, Fair, Partner, SalesBill } from './types'
+import type { AuditLog, Book, ComboPack, BookSupply, Fair, ParkedBill, Partner, SalesBill } from './types'
 
 interface BaseData { fairs: Fair[]; books: Book[]; supplies: BookSupply[]; partners: Partner[]; audits: AuditLog[]; packs: ComboPack[] }
 type Movement = Extract<EntityEnvelope, { type: 'InventoryMovement' }>
 /** Copies sold per price line (sales less voids and returns), at this fair and at all fairs. */
 export interface SoldCounts { fair: Record<string, number>; all: Record<string, number> }
-interface FairData { fairId: string; bills: SalesBill[]; stock: Record<string, number>; sold: SoldCounts }
+interface FairData { fairId: string; bills: SalesBill[]; parked: ParkedBill[]; stock: Record<string, number>; sold: SoldCounts }
 
 const emptyBase: BaseData = { fairs: [], books: [], supplies: [], partners: [], audits: [], packs: [] }
-const emptyFair: FairData = { fairId: '', bills: [], stock: {}, sold: { fair: {}, all: {} } }
+const emptyFair: FairData = { fairId: '', bills: [], parked: [], stock: {}, sold: { fair: {}, all: {} } }
 
 async function loadBase(): Promise<BaseData> {
   const [fairs, books, supplies, partners, audits, packs] = await Promise.all([
@@ -28,9 +28,10 @@ async function loadBase(): Promise<BaseData> {
 }
 
 async function loadFairData(fairId: string): Promise<FairData> {
-  const [bills, movements] = await Promise.all([
+  const [bills, movements, parked] = await Promise.all([
     fairId ? repository.getByFair('SalesBill', fairId) : Promise.resolve([]),
     repository.getAll('InventoryMovement') as Promise<Movement[]>,
+    fairId ? repository.getByFair('ParkedBill', fairId) : Promise.resolve([]),
   ])
   const sold: SoldCounts = { fair: {}, all: {} }
   for (const movement of movements) {
@@ -40,7 +41,8 @@ async function loadFairData(fairId: string): Promise<FairData> {
     sold.all[movement.bookSupplyId] = (sold.all[movement.bookSupplyId] ?? 0) - movement.quantityDelta
     if (movement.fairId === fairId) sold.fair[movement.bookSupplyId] = (sold.fair[movement.bookSupplyId] ?? 0) - movement.quantityDelta
   }
-  return { fairId, bills: (bills as SalesBill[]).sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)), stock: stockFromMovements(movements, fairId || undefined), sold }
+  return { fairId, bills: (bills as SalesBill[]).sort((a, b) => b.enteredAt.localeCompare(a.enteredAt)),
+    parked: (parked as ParkedBill[]).sort((a, b) => a.billNumber.localeCompare(b.billNumber, undefined, { numeric: true })), stock: stockFromMovements(movements, fairId || undefined), sold }
 }
 
 /**
@@ -99,6 +101,6 @@ export function useSalesData(fairChoice: string | undefined) {
 
   return {
     fairId, activeFair, billBooks, fairOptions, booksById, suppliesById, partnersById, catalogGroups,
-    packs, activePacks, audits, fairBills, stock: current.stock, sold: current.sold, reload, patchFair,
+    packs, activePacks, audits, fairBills, parked: current.parked, stock: current.stock, sold: current.sold, reload, patchFair,
   }
 }

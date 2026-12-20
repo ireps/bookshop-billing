@@ -9,6 +9,7 @@ export type SalesLine = Extract<EntityEnvelope, { type: 'SalesLine' }>
 export type ComboPack = Extract<EntityEnvelope, { type: 'ComboPack' }>
 export type Payment = Extract<EntityEnvelope, { type: 'Payment' }>
 export type AuditLog = Extract<EntityEnvelope, { type: 'AuditLog' }>
+export type ParkedBill = Extract<EntityEnvelope, { type: 'ParkedBill' }>
 
 export interface DraftLine {
   supply: BookSupply

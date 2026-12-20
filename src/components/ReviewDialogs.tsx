@@ -1,15 +1,12 @@
 import { useId, useState } from 'react'
 import type { BillReview } from '../types/domain'
+import { REVIEW_TEXT, type ReviewKind } from './reviewText'
+
+export type { ReviewKind }
+export { REVIEW_TEXT }
 import { Dialog } from './Dialog'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
-
-export type ReviewKind = NonNullable<BillReview['kind']>
-
-export const REVIEW_TEXT: Record<ReviewKind, { badge: string; heading: string; done: string; doneTitle: string }> = {
-  review: { badge: 'Review', heading: 'Flagged for review', done: 'Mark reviewed', doneTitle: 'reviewed' },
-  pending: { badge: 'Pending', heading: 'Pending, customer coming back', done: 'Mark complete', doneTitle: 'complete' },
-}
 
 interface Props { billLabel: string; busy?: boolean; onCancel: () => void }
 

@@ -13,8 +13,9 @@ import BillPanel from './sales/BillPanel'
 import Catalog from './sales/Catalog'
 import NewBillBookForm from './sales/NewBillBookForm'
 import RecentBills from './sales/RecentBills'
+import ParkedBills, { DiscardParkedDialog, ParkDialog } from './sales/ParkedBills'
 import { SaleDetails, SalePageHeader } from './sales/SaleHeader'
-import { money, type SalesBill } from './sales/types'
+import { money, type ParkedBill, type SalesBill } from './sales/types'
 import { useSaleDraft } from './sales/useSaleDraft'
 import { useSalesData } from './sales/useSalesData'
 
@@ -36,6 +37,8 @@ export default function Sales() {
   const [voidingBill, setVoidingBill] = useState<SalesBill>()
   const [flagging, setFlagging] = useState<{ bill: SalesBill; kind: ReviewKind }>()
   const [voiding, setVoiding] = useState(false)
+  const [parking, setParking] = useState(false)
+  const [discarding, setDiscarding] = useState<ParkedBill>()
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
 
@@ -102,6 +105,7 @@ export default function Sales() {
         onlineReference: draft.onlineReference,
         editingBillId,
         correctionReason: editingBillId ? draft.correctionReason : undefined,
+        parkedBillId: draft.parkedBillId,
       })
       // Save & next bill: keep the fair, bill book and date (or go back to where the cashier was before editing
       // an old bill), clear the cart and move to the next bill number.
@@ -158,6 +162,54 @@ export default function Sales() {
     }
   }
 
+  async function park(note: string) {
+    if (voiding || !fairId) return
+    setError(''); setMessage('')
+    setVoiding(true)
+    const label = `${draft.billBook} · ${draft.billNumber}`
+    const next = draft.beforeEdit ?? { fairId, billBook: draft.billBook, date: draft.date }
+    try {
+      await new SalesService(repository).parkBill({
+        fairId, billBookCode: draft.billBook, billNumber: draft.billNumber, businessDate: draft.date, note,
+        draft: draft.toParkedDraft(), parkedBillId: draft.parkedBillId,
+      })
+      setParking(false)
+      startNewBill()
+      const nextNumber = await new SalesService(repository).nextBillNumber(next.fairId, next.billBook)
+      setBillNumber(String(nextNumber))
+      setMessage(`Bill ${label} parked. Next: bill ${next.billBook} · ${nextNumber}.`)
+      await data.reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Bill could not be parked')
+    } finally {
+      setVoiding(false)
+    }
+  }
+
+  function resume(parked: ParkedBill) {
+    setError(''); setMessage('')
+    const dropped = draft.resumeParked(parked)
+    if (dropped) setMessage(`Some books on bill ${parked.billBookCode} · ${parked.billNumber} are no longer for sale, so they were left out.`)
+    setBillOpen(true)
+  }
+
+  async function discard(reason: string) {
+    if (!discarding || voiding) return
+    setError(''); setMessage('')
+    setVoiding(true)
+    try {
+      await new SalesService(repository).discardParked(discarding.id, reason)
+      if (draft.parkedBillId === discarding.id) startNewBill()
+      setMessage(`Parked bill ${discarding.billBookCode} · ${discarding.billNumber} discarded. Its number stays unused.`)
+      setDiscarding(undefined)
+      await data.reload()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Parked bill could not be discarded')
+    } finally {
+      setVoiding(false)
+    }
+  }
+
   const hasItems = draft.lines.length > 0 || draft.packs.length > 0
 
   return <>
@@ -169,6 +221,8 @@ export default function Sales() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voidingBill && <VoidBillDialog billLabel={`${voidingBill.billBookCode} · ${voidingBill.billNumber}`} busy={voiding} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoidingBill(undefined)} />}
     {flagging && <FlagBillDialog key={flagging.bill.id + flagging.kind} billLabel={`${flagging.bill.billBookCode} · ${flagging.bill.billNumber}`} initialKind={flagging.kind} busy={voiding} onConfirm={(note, kind) => void flagBill(note, kind)} onCancel={() => setFlagging(undefined)} />}
+    {parking && <ParkDialog billLabel={`${draft.billBook} · ${draft.billNumber}`} busy={voiding} onConfirm={(note) => void park(note)} onCancel={() => setParking(false)} />}
+    {discarding && <DiscardParkedDialog billLabel={`${discarding.billBookCode} · ${discarding.billNumber}`} busy={voiding} onConfirm={(reason) => void discard(reason)} onCancel={() => setDiscarding(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {draft.restored && <Alert variant="warning" className="flex flex-wrap items-center gap-3">
         <AlertDescription className="flex-1">The app closed before this bill was saved, so we brought back the bill you hadn’t saved. Check it and carry on.</AlertDescription>
@@ -186,6 +240,7 @@ export default function Sales() {
             packs={data.activePacks} booksById={data.booksById} suppliesById={data.suppliesById} packAtLimit={draft.packAtLimit}
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
             onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
+          <ParkedBills parked={data.parked} onResume={resume} onDiscard={setDiscarding} resumeBlocked={hasItems || Boolean(draft.editingBillId)} openId={draft.parkedBillId} />
           <RecentBills bills={data.fairBills} audits={data.audits} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
@@ -195,7 +250,7 @@ export default function Sales() {
         )}>
           {billOpen && <div className="mb-2 flex justify-end side:hidden"><Button variant="outline" onClick={() => setBillOpen(false)}>Back to books</Button></div>}
           <BillPanel draft={draft} booksById={data.booksById} suppliesById={data.suppliesById} partnersById={data.partnersById} fairId={fairId}
-            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
+            saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
             fairName={activeFair?.name ?? ''} details={<SaleDetails
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
         onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
