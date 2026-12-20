@@ -10,16 +10,28 @@ import type { EntityEnvelope } from './types/domain'
 import Inventory from './features/Inventory'
 import Sales from './features/Sales'
 import FinanceArea from './features/Finance'
+import Bills from './features/Bills'
+import SettingsScreen from './features/Settings'
+import UpdatePrompt from './components/UpdatePrompt'
+import { storageClass, storageMessage } from './components/storageMessage'
+import { ReportService, type HomeFair } from './services/reports'
+import { DEFAULT_SETTINGS, SettingsService, backupDue } from './services/settings'
 import AlphabetFilter from './components/AlphabetFilter'
 import SearchBox from './components/SearchBox'
 import Toast from './components/Toast'
 import { matchesSearch } from './domain/search'
 import { matchesAlphabetFilter, sortByName } from './domain/alphabetFilter'
 
-type Screen = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
+import type { Destination } from './domain/routes'
 
 function App() {
-  const { destination, setDestination, setStorageProtection, loadLastBackup, applyHash } = useAppStore()
+  const { destination, setDestination, setStorageProtection, loadLastBackup, applyHash, setShopName } = useAppStore()
+
+  useEffect(() => {
+    let cancelled = false
+    void new SettingsService(new LocalRepository()).get().then((settings) => { if (!cancelled) setShopName(settings.shopName) })
+    return () => { cancelled = true }
+  }, [setShopName])
 
   useEffect(() => {
     const follow = () => applyHash(window.location.hash)
@@ -37,48 +49,84 @@ function App() {
 
   return (
     <div className="app-shell">
-      <aside className="nav-rail" aria-label="Primary navigation">
+      <aside className="nav-rail no-print" aria-label="Primary navigation">
         <div className="brand">Only<br />Cartoons</div>
         {([
           ['home', 'Home'],
           ['sales', 'Sales'],
+          ['bills', 'Bills'],
           ['inventory', 'Inventory'],
           ['partners', 'Partners'],
           ['finance', 'Finance'],
-        ] as [Screen, string][]).map(([key, label]) => (
+          ['settings', 'Settings'],
+        ] as [Destination, string][]).map(([key, label]) => (
           <button key={key} className={destination === key ? 'active' : ''} onClick={() => setDestination(key)}>{label}</button>
         ))}
       </aside>
       <main className="content">
+        <UpdatePrompt />
         {destination === 'home' && <Home />}
         {destination === 'partners' && <Partners />}
         {destination === 'sales' && <Sales />}
         {destination === 'inventory' && <Inventory />}
+        {destination === 'bills' && <Bills />}
         {destination === 'finance' && <FinanceArea onLock={() => setDestination('home')} />}
+        {destination === 'settings' && <SettingsScreen />}
       </main>
     </div>
   )
 }
 
+const LOW_STOCK_SHOWN = 8
+const INITIAL_FORM_DEFAULTS = { discount: String(DEFAULT_SETTINGS.defaultDiscountBps / 100), share: String(DEFAULT_SETTINGS.defaultStoreShareBps) }
+
 function Home() {
-  const { setDestination, openInventory, storageProtection, lastBackupAt } = useAppStore()
-  const storageMessage = {
-    checking: 'Checking storage protection…',
-    granted: 'Storage is protected: the browser will not clear this app’s data on its own.',
-    denied: 'Storage is not protected: the browser may clear this app’s data when space runs low. Back up often.',
-    unsupported: 'This browser cannot protect storage. Back up often.',
-  }[storageProtection]
+  const { setDestination, openInventory, storageProtection, lastBackupAt, shopName } = useAppStore()
+  const [fairs, setFairs] = useState<HomeFair[]>()
+  const [reminderDays, setReminderDays] = useState(DEFAULT_SETTINGS.backupReminderDays)
+  useEffect(() => {
+    let cancelled = false
+    const repository = new LocalRepository()
+    void Promise.all([new ReportService(repository).homeSnapshot(todayLocal()), new SettingsService(repository).get()]).then(([snapshot, settings]) => {
+      if (cancelled) return
+      setFairs(snapshot)
+      setReminderDays(settings.backupReminderDays)
+    })
+    return () => { cancelled = true }
+  }, [])
+  // Read the clock once when Home opens, so rendering stays pure.
+  const [openedAt] = useState(() => new Date())
+  const due = backupDue(lastBackupAt, openedAt, reminderDays)
+  const backupText = !lastBackupAt
+    ? 'No backup yet. Create one in Finance → Backup.'
+    : due
+      ? `Time for a backup: the last one was on ${todayLocal(new Date(lastBackupAt))}. Go to Finance → Backup.`
+      : `Last backup: ${todayLocal(new Date(lastBackupAt))}`
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
   return <>
-    <header className="page-header"><div><p className="eyebrow">Today</p><h1>OnlyCartoons</h1></div></header>
+    <header className="page-header"><div><p className="eyebrow">Today · {todayLocal()}</p><h1>{shopName}</h1></div></header>
+    <section className="fair-today-grid">
+      {fairs?.map(({ fair, billsToday, booksToday, lowStock }) => <article key={fair.id} className="panel fair-today" aria-label={`${fair.name} today`}>
+        <h2>{fair.name}</h2>
+        <p className="fair-today-counts"><strong>{plural(billsToday, 'bill', 'bills')} today</strong><strong>{plural(booksToday, 'book', 'books')} sold today</strong></p>
+        {lowStock.length === 0 ? <p className="hint">No books are low on stock.</p> : <>
+          <h3>Low stock</h3>
+          <ul className="low-stock-list">{lowStock.slice(0, LOW_STOCK_SHOWN).map((item) => <li key={item.bookSupplyId}>{item.title} ({item.supplierName}): {item.quantity} left</li>)}</ul>
+          {lowStock.length > LOW_STOCK_SHOWN && <p className="hint">and {lowStock.length - LOW_STOCK_SHOWN} more. See Finance → Reports → Stock for the reorder list.</p>}
+        </>}
+      </article>)}
+      {fairs?.length === 0 && <p className="panel">No open fair. Create one in Partners → Fairs.</p>}
+    </section>
     <section className="panel data-safety">
-      <p className={storageProtection === 'granted' ? 'success' : storageProtection === 'checking' ? '' : 'error'}>{storageMessage}</p>
-      <p className={lastBackupAt ? '' : 'error'}>{lastBackupAt ? `Last backup: ${todayLocal(new Date(lastBackupAt))}` : 'No backup yet. Create one in Finance → Backup.'}</p>
+      <p className={storageClass(storageProtection)}>{storageMessage(storageProtection)}</p>
+      <p className={due ? 'error' : ''}>{backupText}</p>
     </section>
     <section className="action-grid">
       <button onClick={() => setDestination('sales')}><strong>Record a sale</strong><span>Enter a physical bill</span></button>
+      <button onClick={() => setDestination('bills')}><strong>Find a bill</strong><span>Check, return books or void</span></button>
       <button onClick={() => openInventory('receive')}><strong>Receive books</strong><span>Add supplied stock</span></button>
-      <button onClick={() => setDestination('partners')}><strong>Find a book</strong><span>Search catalogue and stock</span></button>
       <button onClick={() => openInventory('count')}><strong>Add stock count</strong><span>Correct an inventory count</span></button>
+      <button onClick={() => setDestination('partners')}><strong>Find a book</strong><span>Search catalogue and stock</span></button>
     </section>
   </>
 }
@@ -96,13 +144,13 @@ function Partners() {
   const [fairBillBooks, setFairBillBooks] = useState('A')
   const [fairStart, setFairStart] = useState(todayLocal())
   const [fairEnd, setFairEnd] = useState(todayLocal())
-  const [fairDiscount, setFairDiscount] = useState('10')
+  const [fairDiscount, setFairDiscount] = useState(INITIAL_FORM_DEFAULTS.discount)
   const [editingFairId, setEditingFairId] = useState('')
   const [fairDraft, setFairDraft] = useState<{ name: string; location: string; startDate: string; endDate: string; status: 'active' | 'closed'; defaultDiscount: string; billBooks: string }>()
   const [fairCorrectionReason, setFairCorrectionReason] = useState('')
   const [name, setName] = useState('')
   const [partnerType, setPartnerType] = useState<'creator' | 'publisher' | 'mixed'>('creator')
-  const [share, setShare] = useState('5000')
+  const [share, setShare] = useState(INITIAL_FORM_DEFAULTS.share)
   const [partnerContact, setPartnerContact] = useState('')
   const [partnerNotes, setPartnerNotes] = useState('')
   const [editingPartnerId, setEditingPartnerId] = useState('')
@@ -124,7 +172,7 @@ function Partners() {
   const [editingSupplyId, setEditingSupplyId] = useState('')
   const [supplyDraft, setSupplyDraft] = useState<{
     bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
-    storeShare: string; effectiveDate: string; active: boolean; correctionReason: string
+    storeShare: string; effectiveDate: string; active: boolean; lowStockThreshold: string; correctionReason: string
   }>()
   const [stock, setStock] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
@@ -153,6 +201,17 @@ function Partners() {
   }
 
   useEffect(() => { void refresh() }, [])
+  // New fairs and partners start from the shop's defaults in Settings.
+  const [defaults, setDefaults] = useState(INITIAL_FORM_DEFAULTS)
+  useEffect(() => {
+    void new SettingsService(new LocalRepository()).get().then((settings) => {
+      const next = { discount: String(settings.defaultDiscountBps / 100), share: String(settings.defaultStoreShareBps) }
+      setDefaults(next)
+      // Only replace a field the user has not touched yet (it still holds the built-in starting value).
+      setFairDiscount((current) => current === INITIAL_FORM_DEFAULTS.discount ? next.discount : current)
+      setShare((current) => current === INITIAL_FORM_DEFAULTS.share ? next.share : current)
+    })
+  }, [])
 
   async function addFair() {
     setError(''); setMessage('')
@@ -162,7 +221,7 @@ function Partners() {
         status: 'active', defaultDiscountBps: Math.round(Number(fairDiscount) * 100),
         billBooks: [...new Set(fairBillBooks.split(',').map((code) => code.trim()).filter(Boolean))],
       })
-      setFairName(''); setFairLocation(''); setFairBillBooks('A'); setFairDiscount('10'); setMessage('Fair saved.')
+      setFairName(''); setFairLocation(''); setFairBillBooks('A'); setFairDiscount(defaults.discount); setMessage('Fair saved.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Fair could not be saved') }
   }
@@ -236,7 +295,7 @@ function Partners() {
           defaultStoreShareBps: Number(share), active: partnerActive,
         })
       }
-      setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setEditingPartnerId('')
+      setName(''); setPartnerContact(''); setPartnerNotes(''); setShare(defaults.share); setEditingPartnerId('')
       setPartnerActive(true); setPartnerCorrectionReason('')
       setMessage(existing ? 'Partner updated.' : 'Partner saved.')
       await refresh()
@@ -320,6 +379,7 @@ function Partners() {
       storeShare: String(supply.storeShareBps / 100),
       effectiveDate: today < supply.effectiveDate ? supply.effectiveDate : today,
       active: supply.active,
+      lowStockThreshold: supply.lowStockThreshold === undefined ? '' : String(supply.lowStockThreshold),
       correctionReason: '',
     })
     setError('')
@@ -338,6 +398,7 @@ function Partners() {
         storeShareBps: Math.round(Number(supplyDraft.storeShare) * 100),
         priceEffectiveDate: supplyDraft.effectiveDate,
         active: supplyDraft.active,
+        lowStockThreshold: supplyDraft.lowStockThreshold.trim() === '' ? undefined : Number(supplyDraft.lowStockThreshold),
         correctionReason: supplyDraft.correctionReason,
       })
       setEditingSupplyId('')
@@ -425,7 +486,7 @@ function Partners() {
         <label>Active<select value={partnerActive ? 'yes' : 'no'} onChange={(event) => setPartnerActive(event.target.value === 'yes')}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
         {editingPartnerId && <label>Reason for correction<input value={partnerCorrectionReason} onChange={(event) => setPartnerCorrectionReason(event.target.value)} /></label>}
         <button className="primary" disabled={Boolean(editingPartnerId) && !partnerCorrectionReason.trim()} onClick={() => void savePartner()}>{editingPartnerId ? 'Save changes' : 'Save partner'}</button>
-        {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare('5000'); setPartnerActive(true); setPartnerCorrectionReason('') }}>Cancel edit</button>}
+        {editingPartnerId && <button className="secondary" onClick={() => { setEditingPartnerId(''); setName(''); setPartnerContact(''); setPartnerNotes(''); setShare(defaults.share); setPartnerActive(true); setPartnerCorrectionReason('') }}>Cancel edit</button>}
       </section>
       <section className="list-panel"><h2>Partners</h2>{partners.length === 0 ? <p>No partners added.</p> : sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name)).map((partner) => <div className="list-row" key={partner.id}><span><strong>{partner.name}</strong><small>{partner.partnerType} · {partner.active ? 'Active' : 'Inactive'}</small>{editHistory('Partner', partner.id).map((audit) => <small key={audit.id}>Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</small>)}</span><button className="secondary" aria-label={`Edit ${partner.name}`} onClick={() => editPartner(partner)}>Edit</button></div>)}{partners.length > 0 && !partners.some((partner) => shown(partner.name)) && <p>No partners match this filter.</p>}</section>
     </>}
@@ -475,6 +536,7 @@ function Partners() {
             <label>OnlyCartoons share (%)<input type="number" min="0" max="100" step="0.01" value={supplyDraft.storeShare} onChange={(event) => setSupplyDraft({ ...supplyDraft, storeShare: event.target.value })} /></label>
             <label>Prices apply from<input type="date" value={supplyDraft.effectiveDate} onChange={(event) => setSupplyDraft({ ...supplyDraft, effectiveDate: event.target.value })} /></label>
             <label>Active<select value={supplyDraft.active ? 'yes' : 'no'} onChange={(event) => setSupplyDraft({ ...supplyDraft, active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></label>
+            <label>Low-stock alert at (blank = shop default)<input type="number" min="0" inputMode="numeric" value={supplyDraft.lowStockThreshold} onChange={(event) => setSupplyDraft({ ...supplyDraft, lowStockThreshold: event.target.value })} /></label>
             <label>Reason for correction<input value={supplyDraft.correctionReason} onChange={(event) => setSupplyDraft({ ...supplyDraft, correctionReason: event.target.value })} /></label>
             <button className="primary" disabled={!supplyDraft.correctionReason.trim()} onClick={() => void saveSupply(supply)}>Save supply</button>
           </div>}

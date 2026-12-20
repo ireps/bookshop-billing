@@ -223,6 +223,33 @@ export class InventoryService {
 
 }
 
+type SalesReturn = Extract<EntityEnvelope, { type: 'SalesReturn' }>
+
+export interface ReturnInput {
+  billId: string
+  businessDate: string
+  items: Array<{ salesLineId: string; quantity: number }>
+  refundMode: 'cash' | 'online'
+  reason: string
+}
+
+export interface BillDetail {
+  bill: Extract<EntityEnvelope, { type: 'SalesBill' }>
+  fairName: string
+  fairOpen: boolean
+  lines: Array<{ line: Extract<EntityEnvelope, { type: 'SalesLine' }>; title: string; supplierName: string; returnedQuantity: number }>
+  payments: Extract<EntityEnvelope, { type: 'Payment' }>[]
+  returns: SalesReturn[]
+  audits: Extract<EntityEnvelope, { type: 'AuditLog' }>[]
+}
+
+/** Copies of each sales line already returned. */
+export function returnedBySalesLine(returns: SalesReturn[]): Record<string, number> {
+  const result: Record<string, number> = {}
+  for (const item of returns) for (const line of item.lines) result[line.salesLineId] = (result[line.salesLineId] ?? 0) + line.quantity
+  return result
+}
+
 export interface SaleLineInput {
   bookSupplyId: string
   quantity: number
@@ -281,6 +308,9 @@ export class SalesService {
     ])
     const previousBill = input.editingBillId ? bills.find((bill) => bill.id === input.editingBillId) : undefined
     if (input.editingBillId && (!previousBill || previousBill.status !== 'posted')) throw new Error('Only posted bills can be edited')
+    if (previousBill && (await this.repository.getAll('SalesReturn') as SalesReturn[]).some((item) => item.billId === previousBill.id)) {
+      throw new Error('This bill has returned books, so it cannot be edited. Use Return books on the Bills screen for further changes.')
+    }
     assertFairOpen(fairs, input.fairId)
     if (previousBill && previousBill.fairId !== input.fairId) assertFairOpen(fairs, previousBill.fairId)
     if (bills.some((bill) => bill.id !== input.editingBillId && bill.status === 'posted' && bill.fairId === input.fairId && bill.billBookCode === input.billBookCode && bill.billNumber === input.billNumber)) {
@@ -429,19 +459,128 @@ export class SalesService {
     return bill
   }
 
+  /**
+   * Takes back some copies from a posted bill: stock returns to the bill's fair, and the refund and partner earnings
+   * reversed are the line's amounts pro rata. Amounts are worked out on the running total returned, so once every copy
+   * is back the refunds add up exactly to the line's amount.
+   */
+  async returnBooks(input: ReturnInput): Promise<SalesReturn> {
+    if (!input.reason.trim()) throw new Error('A reason for the return is required')
+    validateBusinessDate(input.businessDate)
+    if (input.items.length === 0 || input.items.some((item) => !Number.isInteger(item.quantity) || item.quantity <= 0)) {
+      throw new Error('Return quantities must be whole numbers above zero')
+    }
+    if (new Set(input.items.map((item) => item.salesLineId)).size !== input.items.length) throw new Error('Each book can only be listed once per return')
+    if (input.refundMode !== 'cash' && input.refundMode !== 'online') throw new Error('Refund must be cash or online')
+    return this.repository.transaction(async () => {
+      const [bills, fairs, lines, returns, books] = await Promise.all([
+        this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
+        this.repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
+      ])
+      const bill = bills.find((item) => item.id === input.billId)
+      if (!bill) throw new Error('Bill not found')
+      if (bill.status !== 'posted') throw new Error('Only posted bills can take returns')
+      assertFairOpen(fairs, bill.fairId)
+      if (input.businessDate < bill.businessDate) throw new Error('A return cannot be dated before the sale')
+      const alreadyReturned = returnedBySalesLine(returns.filter((item) => item.billId === bill.id))
+      const now = new Date().toISOString()
+      const returnId = crypto.randomUUID()
+      const payloads: Array<{ payload: EntityEnvelope; id?: string }> = []
+      const returnLines = input.items.map((item) => {
+        const line = lines.find((candidate) => candidate.id === item.salesLineId && candidate.billId === bill.id)
+        if (!line) throw new Error('That book is not on this bill')
+        const before = alreadyReturned[line.id] ?? 0
+        const left = line.quantity - before
+        if (item.quantity > left) {
+          const title = books.find((book) => book.id === line.bookId)?.title ?? 'this book'
+          throw new Error(`Only ${left} of ${title} can still be returned`)
+        }
+        const share = (total: number, copies: number) => Math.round(total * copies / line.quantity)
+        const refundPaise = share(line.netSellingAmountPaise, before + item.quantity) - share(line.netSellingAmountPaise, before)
+        const partnerEarningsReversalPaise = share(line.partnerEarningsPaise, before + item.quantity) - share(line.partnerEarningsPaise, before)
+        payloads.push({ payload: {
+          type: 'InventoryMovement', id: crypto.randomUUID(), fairId: bill.fairId, bookSupplyId: line.bookSupplyId,
+          movementType: 'return', quantityDelta: item.quantity, sourceType: 'SalesReturn', sourceId: returnId,
+          businessDate: input.businessDate, reason: input.reason, updatedAt: now,
+        } })
+        if (partnerEarningsReversalPaise !== 0) {
+          payloads.push({ payload: {
+            type: 'PartnerLedgerEntry', id: crypto.randomUUID(), fairId: bill.fairId, partnerId: line.settlementPartnerId,
+            transactionType: 'sale-reversal', signedAmountPaise: -partnerEarningsReversalPaise,
+            sourceType: 'SalesReturn', sourceId: returnId, businessDate: input.businessDate, updatedAt: now,
+          } })
+        }
+        return { salesLineId: line.id, bookSupplyId: line.bookSupplyId, quantity: item.quantity, refundPaise, partnerEarningsReversalPaise }
+      })
+      const salesReturn: SalesReturn = {
+        type: 'SalesReturn', id: returnId, billId: bill.id, fairId: bill.fairId, businessDate: input.businessDate,
+        refundMode: input.refundMode, refundPaise: returnLines.reduce((sum, line) => sum + line.refundPaise, 0),
+        reason: input.reason.trim(), lines: returnLines, updatedAt: now,
+      }
+      payloads.push({ payload: salesReturn, id: returnId })
+      payloads.push({ payload: {
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: bill.id,
+        operation: 'sales-return', beforeSnapshot: null, afterSnapshot: salesReturn, reason: salesReturn.reason, createdAt: now,
+      } })
+      this.repository.requireTransaction()
+      await this.repository.putMany(payloads)
+      return salesReturn
+    })
+  }
+
+  async billDetail(billId: string): Promise<BillDetail> {
+    const [bills, fairs, lines, payments, returns, audits, books, partners] = await Promise.all([
+      this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+      this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+      this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
+      this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+      this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
+      this.repository.getAll('AuditLog') as Promise<Extract<EntityEnvelope, { type: 'AuditLog' }>[]>,
+      this.repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
+      this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
+    ])
+    const bill = bills.find((item) => item.id === billId)
+    if (!bill) throw new Error('Bill not found')
+    const fair = fairs.find((item) => item.id === bill.fairId)
+    const billReturns = returns.filter((item) => item.billId === billId).sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
+    const returned = returnedBySalesLine(billReturns)
+    return {
+      bill,
+      fairName: fair?.name ?? 'Unknown fair',
+      fairOpen: fair?.status === 'active',
+      lines: lines.filter((line) => line.billId === billId).map((line) => ({
+        line,
+        title: books.find((book) => book.id === line.bookId)?.title ?? 'Unknown book',
+        supplierName: partners.find((partner) => partner.id === line.settlementPartnerId)?.name ?? 'Unknown partner',
+        returnedQuantity: returned[line.id] ?? 0,
+      })),
+      payments: payments.filter((payment) => payment.billId === billId),
+      returns: billReturns,
+      audits: audits.filter((audit) => audit.entityId === billId).sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
+    }
+  }
+
   /** Voids a bill. Stock and partner earnings go back to the bill's own fair and business date. */
   async voidSale(billId: string, reason: string) {
     if (!reason.trim()) throw new Error('A reason is required')
     await this.repository.transaction(async () => {
-      const [bills, fairs, lines, ledger] = await Promise.all([
+      const [bills, fairs, lines, ledger, returns] = await Promise.all([
         this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
         this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
         this.repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
         this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
       ])
       const original = bills.find((item) => item.id === billId)
       if (!original) throw new Error('Bill not found')
       if (original.status === 'void') throw new Error('Bill is already void')
+      // Voiding would give back the returned copies and refund a second time.
+      if (returns.some((item) => item.billId === billId)) {
+        throw new Error('This bill has returned books, so it cannot be voided. Return the remaining books instead (Bills → Details → Return books).')
+      }
       assertFairOpen(fairs, original.fairId)
       const { fairId, businessDate } = original
       const now = new Date().toISOString()

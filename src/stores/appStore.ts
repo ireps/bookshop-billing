@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { getLastBackupAt, setLastBackupAt, type StorageProtection } from '../services/deviceStorage'
+import { DEFAULT_SETTINGS } from '../services/settings'
 import { hashToRoute, routeToHash, type Destination, type InventoryTab, type Route } from '../domain/routes'
 
 export type { InventoryTab }
@@ -27,6 +28,9 @@ interface AppState {
   lastBackupAt: string | null
   recordBackup: (iso: string) => void
   loadLastBackup: () => void
+  /** From Settings; shown on Home and in the navigation. */
+  shopName: string
+  setShopName: (name: string) => void
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -50,4 +54,6 @@ export const useAppStore = create<AppState>((set) => ({
     set({ lastBackupAt: iso })
   },
   loadLastBackup: () => set({ lastBackupAt: getLastBackupAt() }),
+  shopName: DEFAULT_SETTINGS.shopName,
+  setShopName: (shopName) => set({ shopName }),
 }))

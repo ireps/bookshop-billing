@@ -134,6 +134,8 @@ export class BookService {
     storeShareBps: number
     priceEffectiveDate: string
     active?: boolean
+    /** Alert when stock at a fair is at or below this; undefined uses the shop default. */
+    lowStockThreshold?: number
     correctionReason?: string
   }) {
     const supplies = await this.repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]
@@ -142,6 +144,9 @@ export class BookService {
     if (!input.correctionReason?.trim()) throw new Error('A reason for editing the supply is required')
     this.validateSupplyPrices(input.mrpPaise, input.salePricePaise, input.storeShareBps, input.priceEffectiveDate)
     if (input.priceEffectiveDate < supply.effectiveDate) throw new Error('Price effective date cannot be before the supply start date')
+    if (input.lowStockThreshold !== undefined && (!Number.isInteger(input.lowStockThreshold) || input.lowStockThreshold < 0 || input.lowStockThreshold > 1000)) {
+      throw new Error('Low-stock alert must be a whole number from 0 to 1000')
+    }
 
     const currentPrices = supplyPriceAtDate(supply, input.priceEffectiveDate)
     const history = supply.priceHistory?.length
@@ -164,8 +169,10 @@ export class BookService {
       priceHistory: history.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
       storeShareBps: input.storeShareBps,
       active: input.active ?? supply.active,
+      lowStockThreshold: input.lowStockThreshold,
       updatedAt: new Date().toISOString(),
     }
+    if (updated.lowStockThreshold === undefined) delete updated.lowStockThreshold
     const audit = auditUpdate(supply, updated, input.correctionReason)
     await this.repository.applyChanges(
       [updated, audit].map((payload) => toLocalRecord(payload, payload.id)),

@@ -32,19 +32,26 @@ export class FinancialService {
     const lines = await this.repository.getAll('SalesLine') as Extract<EntityEnvelope, { type: 'SalesLine' }>[]
     const posted = bills.filter((bill) => bill.status === 'posted' && (!fairId || bill.fairId === fairId))
     const grossMrpPaise = posted.reduce((sum, bill) => sum + bill.grossMrpPaise, 0)
-    const netSalePaise = posted.reduce((sum, bill) => sum + bill.netSalePaise, 0)
+    const billedPaise = posted.reduce((sum, bill) => sum + bill.netSalePaise, 0)
+    const postedIds = new Set(posted.map((bill) => bill.id))
+    const returns = (await this.repository.getAll('SalesReturn') as Extract<EntityEnvelope, { type: 'SalesReturn' }>[])
+      .filter((item) => postedIds.has(item.billId))
+    const refundsPaise = returns.reduce((sum, item) => sum + item.refundPaise, 0)
+    const earningsReversedPaise = returns.reduce((sum, item) => sum + item.lines.reduce((total, line) => total + line.partnerEarningsReversalPaise, 0), 0)
     const partnerEarningsPaise = lines
-      .filter((line) => posted.some((bill) => bill.id === line.billId))
-      .reduce((sum, line) => sum + line.partnerEarningsPaise, 0)
+      .filter((line) => postedIds.has(line.billId))
+      .reduce((sum, line) => sum + line.partnerEarningsPaise, 0) - earningsReversedPaise
     const discountShortfallPaise = lines
-      .filter((line) => posted.some((bill) => bill.id === line.billId))
+      .filter((line) => postedIds.has(line.billId))
       .reduce((sum, line) => sum + line.discountShortfallPaise, 0)
     const expenses = await this.repository.getAll('Expense') as Extract<EntityEnvelope, { type: 'Expense' }>[]
     const overheadPaise = expenses
       .filter((expense) => expense.chargeType === 'overhead' && (!fairId || expense.fairId === fairId))
       .reduce((sum, expense) => sum + expense.amountPaise, 0)
+    const netSalePaise = billedPaise - refundsPaise
     return {
       billCount: posted.length,
+      refundsPaise,
       grossMrpPaise,
       netSalePaise,
       partnerEarningsPaise,
@@ -225,7 +232,10 @@ export class ReconciliationService {
     const daySettlements = settlements.filter((settlement) => settlement.fairId === input.fairId && settlement.businessDate === input.businessDate && settlement.paymentMode === 'cash')
     const cashPaidToPartners = daySettlements.filter((settlement) => settlement.direction === 'paid-to-partner').reduce((sum, settlement) => sum + settlement.amountPaise, 0)
     const cashReceivedFromPartners = daySettlements.filter((settlement) => settlement.direction === 'received-from-partner').reduce((sum, settlement) => sum + settlement.amountPaise, 0)
-    const expectedClosingCashPaise = input.openingFloatPaise + cashSales + cashReceivedFromPartners - cashExpenses - cashPaidToPartners
+    const returns = await this.repository.getAll('SalesReturn') as Extract<EntityEnvelope, { type: 'SalesReturn' }>[]
+    const cashRefunds = returns.filter((item) => item.fairId === input.fairId && item.businessDate === input.businessDate && item.refundMode === 'cash')
+      .reduce((sum, item) => sum + item.refundPaise, 0)
+    const expectedClosingCashPaise = input.openingFloatPaise + cashSales + cashReceivedFromPartners - cashExpenses - cashPaidToPartners - cashRefunds
     return {
       type: 'DailyClosing', id: crypto.randomUUID(), fairId: input.fairId, businessDate: input.businessDate,
       openingFloatPaise: input.openingFloatPaise, physicalClosingCashPaise, expectedClosingCashPaise,

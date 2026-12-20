@@ -1,8 +1,8 @@
-export type Destination = 'home' | 'sales' | 'inventory' | 'partners' | 'finance'
+export type Destination = 'home' | 'sales' | 'bills' | 'inventory' | 'partners' | 'finance' | 'settings'
 export type InventoryTab = 'receive' | 'count' | 'postings'
 export interface Route { destination: Destination; inventoryTab: InventoryTab }
 
-const destinations: Destination[] = ['home', 'sales', 'inventory', 'partners', 'finance']
+const destinations: Destination[] = ['home', 'sales', 'bills', 'inventory', 'partners', 'finance', 'settings']
 const inventoryTabs: InventoryTab[] = ['receive', 'count', 'postings']
 
 /** '#/inventory/count' → Inventory on the Stock count tab. Unknown hashes go Home. */
