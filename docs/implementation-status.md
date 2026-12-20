@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 315 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 320 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -158,3 +158,4 @@ Status: complete by explicit owner authorization.
 - Sales lists **Parked bills** for the fair. **Resume** loads one into the till with its own number, fair, bill book and date (blocked while another bill has books in it). Saving it posts it under that number and removes it from the list in the same transaction; parking it again updates it.
 - No other bill can be saved or parked under a parked number. **Discard** (⋯ menu) needs a reason; the number is not reused, so the bill book shows a gap. Parking needs an open fair; erasing a fair erases its parked bills.
 - Home shows "N parked bills" and opens Sales.
+- While a parked bill is open, its fair, bill book and number are locked, and Edit last bill is off. A parked bill whose fair is closed or whose bill book is gone can't be resumed (discard it instead). A kept unsaved bill pointing to a parked bill that no longer exists comes back as a normal new bill. Saving a parked bill is recorded in the history.

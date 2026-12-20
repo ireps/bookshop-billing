@@ -168,3 +168,55 @@ describe('Erasing a fair with parked bills', () => {
     expect(await parked()).toEqual([])
   })
 })
+
+describe('Parked bills: review fixes', () => {
+  const parkTwelve = () => sales.parkBill({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '12', businessDate: '2026-12-20', note: '', draft: { ...emptyDraft, lines: [{ supplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, bundleShareBps: 0 }] } })
+
+  it('while a parked bill is open, its fair, bill book and number can’t be changed', async () => {
+    await parkTwelve()
+    await openTill('13')
+    fireEvent.click(screen.getByRole('button', { name: 'Resume bill A · 12' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    await within(bill).findByText('Bill A · 12')
+    expect((within(bill).getByLabelText('Fair') as HTMLSelectElement).disabled).toBe(true)
+    expect((within(bill).getByLabelText('Bill book') as HTMLSelectElement).disabled).toBe(true)
+    expect((within(bill).getByLabelText('Bill number') as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it('Edit last bill can’t be used while a parked bill is open, even an empty one', async () => {
+    await sales.parkBill({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '12', businessDate: '2026-12-20', note: '', draft: emptyDraft })
+    await openTill('13')
+    fireEvent.click(screen.getByRole('button', { name: 'Resume bill A · 12' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    await within(bill).findByText('Parked')
+    expect(within(bill).getByRole('button', { name: 'Edit last bill' }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('a kept unsaved bill that points to a parked bill which is gone becomes a normal new bill', async () => {
+    localStorage.setItem('onlycartoons.saleDraft', JSON.stringify({
+      ...emptyDraft, fairId: shop.fairAId, billBook: 'A', date: '2026-12-20', parkedBillId: 'gone', billNumber: '12',
+      lines: [{ supplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, bundleShareBps: 0 }],
+    }))
+    render(<Sales />)
+    const bill = await screen.findByRole('region', { name: 'Bill' })
+    await within(bill).findByText(/Test Book/)
+    await waitFor(() => expect((within(bill).getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    expect(within(bill).queryByText('Parked')).toBeNull()
+    expect((within(bill).getByLabelText('Bill number') as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('a parked bill whose bill book no longer exists can’t be resumed', async () => {
+    await sales.parkBill({ fairId: shop.fairAId, billBookCode: 'Z', billNumber: '5', businessDate: '2026-12-20', note: '', draft: emptyDraft })
+    await openTill('12')
+    fireEvent.click(screen.getByRole('button', { name: 'Resume bill Z · 5' }))
+    expect(await screen.findByText(/bill book Z/i)).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Bill' })).queryByText('Parked')).toBeNull()
+  })
+
+  it('saving a parked bill records which parked bill it came from', async () => {
+    const saved = await parkTwelve()
+    await sales.saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '12', businessDate: '2026-12-20', lines: [line()], paymentMode: 'cash', parkedBillId: saved.id })
+    const audits = (await repository.getAll('AuditLog')) as Rec<'AuditLog'>[]
+    expect(audits.some((item) => item.entityId === saved.id && item.operation === 'parked-saved')).toBe(true)
+  })
+})

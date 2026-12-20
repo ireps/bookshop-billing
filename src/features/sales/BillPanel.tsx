@@ -87,7 +87,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
         <span className="text-muted-foreground tabular-nums">Last bill {lastBill.billBookCode} · {lastBill.billNumber} · {money(lastBill.netSalePaise)}</span>
         <span className="flex gap-2">
           {empty && <Button variant="outline" aria-label="Repeat last bill" onClick={() => onRepeatLastBill(lastBill)}>Repeat</Button>}
-          <Button variant="outline" aria-label="Edit last bill" disabled={!empty} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
+          <Button variant="outline" aria-label="Edit last bill" disabled={!empty || Boolean(draft.parkedBillId)} onClick={() => onEditLastBill(lastBill)}>Edit</Button>
         </span>
       </div>
       {!empty && <p className="text-xs text-muted-foreground">Save or clear this bill before editing another.</p>}

@@ -544,7 +544,13 @@ export class SalesService {
     }
     payloads.push({ payload: counter, id: counter.id })
     const deleteIds = [...oldLines, ...oldPayments, ...oldMovements, ...oldLedgerEntries].map((record) => record.id)
-    if (input.parkedBillId) deleteIds.push(input.parkedBillId)
+    if (input.parkedBillId) {
+      deleteIds.push(input.parkedBillId)
+      payloads.push({ payload: {
+        type: 'AuditLog', id: crypto.randomUUID(), entityType: 'ParkedBill', entityId: input.parkedBillId, operation: 'parked-saved',
+        beforeSnapshot: allParked.find((item) => item.id === input.parkedBillId) ?? null, afterSnapshot: { billId }, reason: `Saved as bill ${input.billBookCode} · ${input.billNumber}`, createdAt: now,
+      } })
+    }
     // Deleting the old sale movements already returns their stock to the old fair, including when the bill moves fair.
     if (previousBill && input.correctionReason) {
       const afterRecords = payloads.map((item) => item.payload)

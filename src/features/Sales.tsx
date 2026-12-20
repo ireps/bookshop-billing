@@ -188,6 +188,11 @@ export default function Sales() {
 
   function resume(parked: ParkedBill) {
     setError(''); setMessage('')
+    const fair = data.fairOptions.find((item) => item.id === parked.fairId && item.status === 'active')
+    if (!fair) return setError('This parked bill’s fair is closed, so it can’t be saved. Discard it, or set the fair back to Active in Partners → Fairs.')
+    const books = fair.billBooks?.length ? fair.billBooks : ['A']
+    if (!books.includes(parked.billBookCode)) return setError(`Bill book ${parked.billBookCode} no longer exists at ${fair.name}, so this bill can’t be saved under its number. Discard it, or add the bill book back.`)
+    if (draft.editingBillId) return setError('Finish or cancel the bill you are editing first.')
     const dropped = draft.resumeParked(parked)
     if (dropped) setMessage(`Some books on bill ${parked.billBookCode} · ${parked.billNumber} are no longer for sale, so they were left out.`)
     setBillOpen(true)
@@ -253,7 +258,7 @@ export default function Sales() {
             saving={saving} lastBill={lastBill} onSave={() => void save()} onCancelEdit={startNewBill} onPark={() => setParking(true)} onEditLastBill={(bill) => void startEdit(bill)} onRepeatLastBill={(bill) => void draft.repeatBill(bill)}
             fairName={activeFair?.name ?? ''} details={<SaleDetails
         fairId={fairId} fairOptions={data.fairOptions} billBook={draft.billBook} billBooks={billBooks} billNumber={draft.billNumber} date={draft.date}
-        onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate}
+        onFairChange={draft.changeFair} onBillBookChange={draft.setBillBook} onBillNumberChange={draft.setBillNumber} onDateChange={draft.changeDate} locked={Boolean(draft.parkedBillId)}
       />} />
         </div>
       </div>

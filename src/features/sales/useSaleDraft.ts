@@ -69,13 +69,15 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (!saved) return
     const { keptLines, keptPacks } = fromDraft(saved, saved.date)
     if (keptLines.length === 0 && keptPacks.length === 0) { clearDraft(); return }
-    // Applied after this render, like other loaded data.
-    void Promise.resolve().then(() => {
+    // Applied after this render, like other loaded data. A parked bill it points to must still exist: it may have been
+    // saved (the app closed before the kept bill was cleared), discarded or erased since; then it is a normal new bill.
+    void (saved.parkedBillId ? repository.getAll('ParkedBill') : Promise.resolve([])).then((parkedNow) => {
+      const stillParked = parkedNow.some((item) => item.id === saved.parkedBillId && item.type === 'ParkedBill' && item.billNumber === saved.billNumber)
       if (openFairIdsRef.current.has(saved.fairId)) setFairChoice(saved.fairId)
       setBillBookChoice(saved.billBook); setDate(saved.date)
       setLines(keptLines); setPacks(keptPacks); setCombo(saved.combo); setCustomComboAllocation(saved.customComboAllocation)
       setPaymentMode(saved.paymentMode); setCash(saved.cash); setOnline(saved.online); setOnlineReference(saved.onlineReference); setCashReceived(saved.cashReceived)
-      if (saved.parkedBillId && saved.billNumber) { setParkedBillId(saved.parkedBillId); setBillNumber(saved.billNumber) }
+      if (stillParked && saved.parkedBillId && saved.billNumber) { setParkedBillId(saved.parkedBillId); setBillNumber(saved.billNumber) }
       setRestored(true)
     })
   }, [suppliesById, comboPacks, setFairChoice, fromDraft])
@@ -335,7 +337,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
     setOnline(paymentOnline ? (paymentOnline / 100).toFixed(2) : '')
     setOnlineReference(payments.find((payment) => payment.reference)?.reference ?? '')
-    setEditingBillId(bill.id); setCorrectionReason('')
+    setEditingBillId(bill.id); setParkedBillId(undefined); setCorrectionReason('')
   }, [suppliesById, beforeEdit, fairId, billBook, date, setFairChoice])
 
   /** Loads a parked bill into the till with its own number, fair, bill book and date. */
