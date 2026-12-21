@@ -333,16 +333,18 @@ export class SalesService {
       if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Pack quantity must be a positive whole number')
       const sold = oldLines.filter((line) => line.comboPackId === comboPackId)
       const pack = definitions.find((item) => item.id === comboPackId)
-      let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number }[] }
+      // weight: what the pack price is split by. Book prices in the pack (or, on an edited bill, the amounts the books were
+      // sold at) when there are any, so each book keeps its exact amount; otherwise the books' shares.
+      let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number; weight?: number }[] }
       if (sold.length > 0) {
         terms = { name: sold[0].comboPackName ?? pack?.name ?? 'Combo pack', pricePaise: sold[0].comboPackPricePaise ?? 0,
-          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot })) }
+          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot, weight: line.netSellingAmountPaise })) }
       } else {
         if (!pack) throw new Error('Combo pack not found')
         if (!pack.active) throw new Error(`${pack.name} is inactive. Make it active in Partners → Combo packs to sell it.`)
         const inactive = inactiveBooksInPack(pack, supplies, books)
         if (inactive.length) throw new Error(inactivePackMessage(pack.name, inactive))
-        terms = pack
+        terms = { ...pack, items: pack.items.map((item) => ({ ...item, weight: item.pricePaise })) }
       }
       if (pricePaise !== undefined) {
         if (!Number.isSafeInteger(pricePaise) || pricePaise < 0) throw new Error(`Enter a valid price for ${terms.name}`)
@@ -353,7 +355,12 @@ export class SalesService {
         if (pricePaise > mrp) throw new Error(`${terms.name} can’t be sold for more than its books’ MRP (₹${(mrp / 100).toFixed(2)})`)
         terms = { ...terms, pricePaise }
       }
-      const parts = largestRemainderAllocation(terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)
+      const weights = terms.items.map((item) => item.weight)
+      const total = (list: (number | undefined)[]) => list.every((weight) => weight !== undefined) ? list.reduce((sum: number, weight) => sum + (weight ?? 0), 0) : 0
+      const shares = terms.items.map((item) => item.packShareBps)
+      // Weights that add up to nothing fall back to the shares, then to equal parts, so a split never fails.
+      const chosen = total(weights) > 0 ? weights as number[] : total(shares) > 0 ? shares : terms.items.map(() => 1)
+      const parts = largestRemainderAllocation(chosen, terms.pricePaise * quantity)
       return terms.items.map((item, index) => {
         const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
         if (!supply) throw new Error(`A book in ${terms.name} was not found`)
