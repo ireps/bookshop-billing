@@ -30,10 +30,10 @@ afterEach(async () => {
 describe('Home', () => {
   it('shows storage protection and the last backup date, and opens Stock count', async () => {
     Object.defineProperty(navigator, 'storage', { configurable: true, value: { persisted: async () => false, persist: async () => true } })
-    localStorage.setItem('onlycartoons.lastBackupAt', '2026-12-20T10:00:00.000Z')
+    localStorage.setItem('onlycartoons.lastBackupAt', new Date().toISOString())
     render(<App />)
     expect(await screen.findByText(/Storage is protected/)).toBeTruthy()
-    expect(screen.getByText(/Last backup: 2026-12-20/)).toBeTruthy()
+    expect(screen.getByText(`Last backup: ${todayLocal()}`)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /Add stock count/ }))
     expect(await screen.findByRole('heading', { name: 'Post a physical count' })).toBeTruthy()

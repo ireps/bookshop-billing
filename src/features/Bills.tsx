@@ -8,6 +8,7 @@ import type { EntityEnvelope } from '../types/domain'
 import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
 import { ShortPaymentDialog } from '../components/ShortPaymentDialog'
+import { ChangeDateDialog } from '../components/ChangeDateDialog'
 import { FlagBillDialog, REVIEW_TEXT, ReviewBadge, ReviewedDialog, type ReviewKind } from '../components/ReviewDialogs'
 import { useAppStore } from '../stores/appStore'
 import { Flag } from 'lucide-react'
@@ -47,6 +48,11 @@ export default function Bills() {
   const [reviewDialog, setReviewDialog] = useState<'flag' | 'reviewed'>()
   const [recordingShort, setRecordingShort] = useState(false)
   const [shortOnly, setShortOnly] = useState(false)
+  // Select mode: tick bills to change their date together.
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [changingDate, setChangingDate] = useState(false)
+  const openBillForEdit = useAppStore((state) => state.openBillForEdit)
   // Home's "bills to review" button opens this screen on flagged bills; the request is read once.
   const [flaggedOnly, setFlaggedOnly] = useState(() => useAppStore.getState().billsFlaggedOnly)
   useEffect(() => { useAppStore.getState().clearBillsFlaggedOnly() }, [])
@@ -131,6 +137,31 @@ export default function Bills() {
     }
   }
 
+  // Only ticked bills still shown count: a filter change hides the others, and they are left alone.
+  const shownSelected = results.slice(0, SHOWN).filter((item) => selected.has(item.id))
+
+  function toggleSelected(id: string) {
+    setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
+  }
+
+  async function changeDates(newDate: string, reason: string) {
+    if (busy) return
+    setError(''); setMessage('')
+    setBusy(true)
+    try {
+      const { changed, skipped } = await sales.changeBillDates(shownSelected.map((item) => item.id), newDate, reason)
+      const moved = `${changed} ${changed === 1 ? 'bill' : 'bills'} moved to ${newDate}.`
+      setMessage(skipped.length ? `${moved} Not moved: ${skipped.map((item) => `${item.label} (${item.why})`).join('; ')}.` : moved)
+      setChangingDate(false); setSelected(new Set()); setSelecting(false)
+      if (detail) await openDetail(detail.bill.id)
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Dates not changed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function recordShort(paise: number, reason: string) {
     if (!detail || busy) return
     setError(''); setMessage('')
@@ -173,6 +204,7 @@ export default function Bills() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
     {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} initialKind={detail.bill.review?.kind} onConfirm={(note, kind) => void changeReview(note, kind)} onCancel={() => setReviewDialog(undefined)} />}
+    {changingDate && <ChangeDateDialog count={shownSelected.length} busy={busy} onConfirm={(newDate, reason) => void changeDates(newDate, reason)} onCancel={() => setChangingDate(false)} />}
     {recordingShort && detail && <ShortPaymentDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(paise, reason) => void recordShort(paise, reason)} onCancel={() => setRecordingShort(false)} />}
     {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} kind={detail.bill.review?.kind ?? 'review'} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -185,6 +217,7 @@ export default function Bills() {
       <CardFooter className="justify-start">
         <Button variant={flaggedOnly ? 'default' : 'outline'} aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((current) => !current)}><Flag aria-hidden />Flagged only ({flaggedCount})</Button>
         {(shortCount > 0 || shortOnly) && <Button variant={shortOnly ? 'default' : 'outline'} aria-pressed={shortOnly} onClick={() => setShortOnly((current) => !current)}>Paid short only ({shortCount})</Button>}
+        <Button variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { setSelecting((current) => !current); setSelected(new Set()) }}>{selecting ? 'Done selecting' : 'Select bills'}</Button>
         {(fairId || date || number || flaggedOnly || shortOnly) && <Button variant="outline" onClick={() => { setFairId(''); setDate(''); setNumber(''); setFlaggedOnly(false); setShortOnly(false) }}>Clear filters</Button>}
       </CardFooter>
     </Card>
@@ -267,6 +300,7 @@ export default function Bills() {
       <CardFooter>
         <DeleteButton as="button" type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
           onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
+        {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => openBillForEdit(detail.bill.id)}>Edit bill</Button>}
         {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag or mark pending</Button>}
         {canChange && !returning && detail.payments.length > 0 && <Button variant="outline" onClick={() => setRecordingShort(true)}>Record short payment</Button>}
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
@@ -275,11 +309,18 @@ export default function Bills() {
     </Card>}
 
     <Card>
-      <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle>
+        {selecting && <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setSelected(new Set(results.slice(0, SHOWN).map((bill) => bill.id)))}>Select all shown</Button>
+          <Button disabled={shownSelected.length === 0} onClick={() => setChangingDate(true)}>Change date ({shownSelected.length})</Button>
+        </div>}
+      </CardHeader>
       {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table>
-        <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-        <TableBody>{results.slice(0, SHOWN).map((bill) => <TableRow className="bill-row" key={bill.id}>
-          <TableCell className="font-medium">{billLabel(bill)}</TableCell>
+        <TableHeader><TableRow>{selecting && <TableHead><span className="sr-only">Select</span></TableHead>}<TableHead>Bill</TableHead><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+        <TableBody>{results.slice(0, SHOWN).map((bill) => <TableRow className="bill-row cursor-pointer" key={bill.id} aria-selected={selecting ? selected.has(bill.id) : undefined}
+          onClick={(event) => { if ((event.target as HTMLElement).closest('button, input')) return; if (selecting) toggleSelected(bill.id); else void openDetail(bill.id) }}>
+          {selecting && <TableCell><input type="checkbox" className="size-5 accent-[var(--primary)]" aria-label={`Select bill ${billLabel(bill)}`} checked={selected.has(bill.id)} onChange={() => toggleSelected(bill.id)} /></TableCell>}
+          <TableCell className="font-medium"><button type="button" className="min-h-11 cursor-pointer text-left" aria-label={`Open bill ${billLabel(bill)}`} onClick={() => { if (selecting) toggleSelected(bill.id); else void openDetail(bill.id) }}>{billLabel(bill)}</button></TableCell>
           <TableCell>{fairName(bill.fairId)}</TableCell>
           <TableCell>{bill.businessDate}</TableCell>
           <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>

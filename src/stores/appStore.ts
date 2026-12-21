@@ -39,6 +39,10 @@ interface AppState {
   billsFlaggedOnly: boolean
   openFlaggedBills: () => void
   clearBillsFlaggedOnly: () => void
+  /** Set by Bills' Edit button: Sales opens with that bill loaded for editing. Read once, then cleared. */
+  billToEdit: string | null
+  openBillForEdit: (billId: string) => void
+  clearBillToEdit: () => void
 }
 
 export interface PartnerFocus { partnerId: string; name: string; task: 'receive' | 'count' | 'payment' | 'statement' }
@@ -82,4 +86,11 @@ export const useAppStore = create<AppState>((set) => ({
     navigateTo(route)
   },
   clearBillsFlaggedOnly: () => set({ billsFlaggedOnly: false }),
+  billToEdit: null,
+  openBillForEdit: (billId) => {
+    const route: Route = { destination: 'sales', inventoryTab: 'receive' }
+    set({ ...route, billToEdit: billId })
+    navigateTo(route)
+  },
+  clearBillToEdit: () => set({ billToEdit: null }),
 }))

@@ -140,7 +140,11 @@ export const cashCheckFormSchema = z.object({
   businessDate: date,
   openingFloat: rupeesOrBlank,
   physicalCash: rupeesOrZero,
-}).transform(({ openingFloat, physicalCash, businessDate }) => ({ businessDate, openingFloatPaise: openingFloat, physicalClosingCashPaise: physicalCash }))
+  /** Optional: what the PhonePe app shows received that day; blank means not checked. */
+  onlineReceived: z.string().optional()
+    .refine((value) => !value?.trim() || rupeesToPaise(value) !== undefined, 'Enter an amount in rupees (0 or more)')
+    .transform((value) => value?.trim() ? rupeesToPaise(value)! : undefined),
+}).transform(({ openingFloat, physicalCash, businessDate, onlineReceived }) => ({ businessDate, openingFloatPaise: openingFloat, physicalClosingCashPaise: physicalCash, countedOnlinePaise: onlineReceived }))
 
 export const settingsFormSchema = z.object({
   shopName: required('Enter a shop name'),
