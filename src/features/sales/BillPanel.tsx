@@ -159,6 +159,12 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           </div>
           {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<Button variant="outline" className="h-10" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</Button></p>}
           {problemText && <p className="text-xs text-destructive">{problemText}</p>}
+          {(() => {
+            // A backdated bill uses the price on its date; say when a newer price starts, so an old price isn't a surprise.
+            const later = (line.supply.priceHistory ?? []).filter((item) => item.effectiveDate > draft.date)
+              .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))[0]
+            return later && <p className="text-xs text-warning tabular-nums">New price {money(later.salePricePaise)} from {later.effectiveDate}</p>
+          })()}
           {combo !== '' && customComboAllocation && <Field label={`${bookTitle} pack share (%)`}><input type="number" min="0" max="100" step="0.01" value={(line.bundleShareBps / 100).toFixed(2)} onChange={(event) => draft.setLineBundleShare(line.supply.id, event.target.value)} /></Field>}
         </li>
       })}

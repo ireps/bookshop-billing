@@ -90,7 +90,7 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
         <Field label="Supplier (who is paid)"><select value={draft.settlementPartnerId} onChange={(event) => onDraft({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
         <Field label="MRP (₹)"><input type="number" min="0" step="0.01" value={draft.mrp} onChange={(event) => onDraft({ mrp: event.target.value })} /></Field>
         <Field label="Sale price (₹)"><input type="number" min="0" step="0.01" value={draft.salePrice} onChange={(event) => onDraft({ salePrice: event.target.value })} /></Field>
-        <Field label="Price applies from (can be backdated)"><input type="date" value={draft.effectiveDate} onChange={(event) => onDraft({ effectiveDate: event.target.value })} /></Field>
+        <Field label="Price applies from (can be backdated)" hint="Bills dated before this keep the old price."><input type="date" value={draft.effectiveDate} onChange={(event) => onDraft({ effectiveDate: event.target.value })} /></Field>
         <Field label="Active"><select value={draft.active ? 'yes' : 'no'} onChange={(event) => onDraft({ active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></Field>
         <Field label="Low-stock alert at (blank = shop default)"><input type="number" min="0" inputMode="numeric" value={draft.lowStockThreshold} onChange={(event) => onDraft({ lowStockThreshold: event.target.value })} /></Field>
         <Field label="Reason for correction"><input value={draft.correctionReason} onChange={(event) => onDraft({ correctionReason: event.target.value })} /></Field>
@@ -129,7 +129,7 @@ export function AddPriceForm({ book, partners, supplies, onDone, refresh, setMes
       <Field label="Supplier (who is paid)" error={errors.settlementPartnerId}><select value={values.settlementPartnerId} onChange={(event) => set({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
       <Field label="MRP in rupees per copy" error={errors.mrp}><input type="number" min="0" step="0.01" value={values.mrp} onChange={(event) => set({ mrp: event.target.value })} /></Field>
       <Field label="Sale price in rupees" error={errors.salePrice}><input type="number" min="0" step="0.01" value={values.salePrice} placeholder={values.mrp ? `Default ₹${(Number(values.mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} onChange={(event) => set({ salePrice: event.target.value })} /></Field>
-      <Field label="Price applies from" error={errors.effectiveDate}><input type="date" value={values.effectiveDate} onChange={(event) => set({ effectiveDate: event.target.value })} /></Field>
+      <Field label="Price applies from" hint="Bills dated before this keep the old price." error={errors.effectiveDate}><input type="date" value={values.effectiveDate} onChange={(event) => set({ effectiveDate: event.target.value })} /></Field>
     </FormGrid>
     <p className="text-sm text-muted-foreground">
       {supplier && <>OnlyCartoons share: {supplier.defaultStoreShareBps / 100}%, set on {supplier.name} in Partners.</>}

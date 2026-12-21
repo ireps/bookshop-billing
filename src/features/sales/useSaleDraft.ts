@@ -56,8 +56,12 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const fromDraft = useCallback((saved: ParkedDraft, onDate: string) => ({
     keptLines: saved.lines.flatMap((line): DraftLine[] => {
       const supply = suppliesById.get(line.supplyId)
-      return supply && supply.active !== false ? [{ supply, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps,
-        customPrice: line.customPrice ?? line.saleUnitPaise !== supplyPriceAtDate(supply, onDate).salePricePaise }] : []
+      if (!supply || supply.active === false) return []
+      // Prices come from the price line as it is now (it may have changed since the bill was kept); a price typed by
+      // hand on the bill stays.
+      const price = supplyPriceAtDate(supply, onDate)
+      const customPrice = line.customPrice ?? line.saleUnitPaise !== price.salePricePaise
+      return [{ supply, quantity: line.quantity, mrpUnitPaise: price.mrpPaise, saleUnitPaise: customPrice ? line.saleUnitPaise : price.salePricePaise, bundleShareBps: line.bundleShareBps, customPrice }]
     }),
     keptPacks: saved.packs.flatMap((entry): DraftPack[] => {
       const pack = comboPacks.find((item) => item.id === entry.packId)

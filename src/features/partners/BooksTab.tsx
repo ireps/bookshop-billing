@@ -157,7 +157,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
             </Field>
             <Field label="MRP in rupees per copy" error={priceFieldErrors.mrp}><input type="number" min="0" step="0.01" value={price.mrp} onChange={(event) => setPrice((current) => ({ ...current, mrp: event.target.value }))} /></Field>
             <Field label="Sale price in rupees" error={priceFieldErrors.salePrice}><input type="number" min="0" step="0.01" value={price.salePrice} placeholder={price.mrp ? `Default ₹${(Number(price.mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} onChange={(event) => setPrice((current) => ({ ...current, salePrice: event.target.value }))} /></Field>
-            <Field label="Price applies from" error={priceFieldErrors.effectiveDate}><input type="date" value={price.effectiveDate} onChange={(event) => setPrice((current) => ({ ...current, effectiveDate: event.target.value }))} /></Field>
+            <Field label="Price applies from" hint="Bills dated before this keep the old price." error={priceFieldErrors.effectiveDate}><input type="date" value={price.effectiveDate} onChange={(event) => setPrice((current) => ({ ...current, effectiveDate: event.target.value }))} /></Field>
           </FormGrid>
           {(() => {
             const supplier = partners.find((partner) => partner.id === (price.settlementPartnerId || getValues('creatorPartnerId')))
