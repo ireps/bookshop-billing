@@ -29,7 +29,7 @@ export default function PartnerSharesTab({ report, scope, onMessage }: { report:
         <h2 className="text-lg font-semibold">Partner shares · {scope}</h2>
         <p className="text-sm text-muted-foreground">Each creator’s and publisher’s sales, how they split, and what is still owed.</p>
       </div>
-      <ReportActions name="partner-shares" csv={() => partnerSharesCsv(rows)} onMessage={onMessage} />
+      <ReportActions name="partner-shares" csv={() => partnerSharesCsv(report.partners)} onMessage={onMessage} />
     </div>
     {selling.length > 0 && <Card>
       <CardHeader><CardTitle>Net sales by partner</CardTitle></CardHeader>

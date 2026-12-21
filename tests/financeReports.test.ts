@@ -141,3 +141,31 @@ describe('Finance report CSVs', () => {
     expect(packsCsv(data.packs).split('\n')).toHaveLength(1)
   })
 })
+
+describe('Finance report (review fixes)', () => {
+  it('counts a refund in the collections of the fair and day it was paid out, like the cash check', async () => {
+    const bill = (await repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]).find((item) => item.billNumber === '11')!
+    const line = (await repository.getAll('SalesLine') as Extract<EntityEnvelope, { type: 'SalesLine' }>[]).find((item) => item.billId === bill.id)!
+    const refund = await sales().returnBooks({ billId: bill.id, businessDate: '2026-12-21', items: [{ salesLineId: line.id, quantity: 1 }], refundMode: 'cash', reason: 'Back' })
+    // Pretend the money went back at Fair B's stall.
+    await repository.put({ ...refund, fairId: shop.fairBId } as never, refund.id)
+    const fairB = await report(shop.fairBId)
+    expect(fairB.collections.refundsCashPaise).toBe(19800)
+    expect(fairB.days.find((day) => day.date === '2026-12-21')?.refundsPaise).toBe(19800)
+    const fairA = await report(shop.fairAId)
+    expect(fairA.collections.refundsCashPaise).toBe(0)
+    // Sales figures stay with the bill's fair.
+    expect(fairA.sales.refundsPaise).toBe(19800)
+  })
+
+  it('adds up online check figures only from cash checks where online was counted', async () => {
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '', countedOnlinePaise: 0 }, 19800)
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairBId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
+    const closings = await repository.getAll('DailyClosing') as Extract<EntityEnvelope, { type: 'DailyClosing' }>[]
+    const b = closings.find((item) => item.fairId === shop.fairBId)!
+    await repository.put({ ...b, expectedOnlinePaise: 5000 } as never, b.id)
+    const check = (await report()).days[0].cashCheck!
+    expect(check.expectedOnlinePaise).toBe(0)
+    expect(check.countedOnlinePaise).toBe(0)
+  })
+})

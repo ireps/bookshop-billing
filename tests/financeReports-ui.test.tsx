@@ -87,3 +87,21 @@ describe('Finance reports', () => {
     expect(screen.getByText('No combo packs sold yet.')).toBeTruthy()
   })
 })
+
+describe('Partner shares CSV', () => {
+  it('downloads every partner even while a letter filter is on', async () => {
+    const { partnerSharesCsv } = await import('../src/services/financeReports')
+    const backup = await import('../src/services/backup')
+    let saved = ''
+    const spy = (await import('vitest')).vi.spyOn(backup, 'deliverBackup').mockImplementation(async (blob: Blob) => { saved = await blob.text(); return 'downloaded' })
+    await openFairA()
+    fireEvent.click(screen.getByRole('button', { name: 'Partner shares' }))
+    await screen.findByRole('table', { name: 'Partner shares' })
+    fireEvent.click(screen.getByRole('button', { name: 'C' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
+    await waitFor(() => expect(saved).toContain('Publisher Co'))
+    expect(saved).toContain('Creator One')
+    expect(partnerSharesCsv).toBeTruthy()
+    spy.mockRestore()
+  })
+})

@@ -73,6 +73,9 @@ export class FinanceReportService {
     const lineById = new Map(postedLines.map((line) => [line.id, line]))
     const postedReturns = returns.filter((item) => postedById.has(item.billId))
     const returnedLines = postedReturns.flatMap((item) => item.lines)
+    // Money paid back counts where and when it was paid (as the daily cash check counts it), whichever fair sold the bill.
+    const postedAnywhere = new Set(bills.filter((bill) => bill.status === 'posted').map((bill) => bill.id))
+    const refundsPaidHere = returns.filter((item) => inFair(item) && postedAnywhere.has(item.billId))
     const fairExpenses = expenses.filter(inFair)
     const fairSettlements = settlements.filter(inFair)
 
@@ -116,7 +119,7 @@ export class FinanceReportService {
       if (isCashPayment(payment)) target.cashPaise += payment.amountPaise
       else target.onlinePaise += payment.amountPaise
     }
-    for (const item of postedReturns) {
+    for (const item of refundsPaidHere) {
       const target = day(item.businessDate)
       target.refundsPaise += item.refundPaise
       target.returnedCopies += sum(item.lines, (line) => line.quantity)
@@ -127,15 +130,16 @@ export class FinanceReportService {
       if (item.direction === 'received-from-partner') target.partnersInPaise += item.amountPaise
       else target.partnersOutPaise += item.amountPaise
     }
-    const fairClosings = closings.filter(inFair)
+    const fairClosings = closings.filter((closing) => inFair(closing) && closing.status === 'closed')
     for (const closing of fairClosings) {
       const target = day(closing.businessDate)
       const check: CashCheckFigures = target.cashCheck ?? { expectedCashPaise: 0, countedCashPaise: 0, cashDifferencePaise: 0 }
       check.expectedCashPaise += closing.expectedClosingCashPaise
       check.countedCashPaise += closing.physicalClosingCashPaise
       check.cashDifferencePaise += closing.differencePaise
-      if (closing.expectedOnlinePaise !== undefined) check.expectedOnlinePaise = (check.expectedOnlinePaise ?? 0) + closing.expectedOnlinePaise
+      // Online figures only from checks where online was counted, so expected less counted is the difference.
       if (closing.countedOnlinePaise !== undefined) {
+        check.expectedOnlinePaise = (check.expectedOnlinePaise ?? 0) + (closing.expectedOnlinePaise ?? 0)
         check.countedOnlinePaise = (check.countedOnlinePaise ?? 0) + closing.countedOnlinePaise
         check.onlineDifferencePaise = (check.onlineDifferencePaise ?? 0) + (closing.onlineDifferencePaise ?? 0)
       }
@@ -146,8 +150,8 @@ export class FinanceReportService {
     const collections: CollectionTotals = {
       cashPaise: sum(fairPayments.filter(isCashPayment), (payment) => payment.amountPaise),
       onlinePaise: sum(fairPayments.filter((payment) => !isCashPayment(payment)), (payment) => payment.amountPaise),
-      refundsCashPaise: sum(postedReturns.filter((item) => item.refundMode === 'cash'), (item) => item.refundPaise),
-      refundsOnlinePaise: sum(postedReturns.filter((item) => item.refundMode !== 'cash'), (item) => item.refundPaise),
+      refundsCashPaise: sum(refundsPaidHere.filter((item) => item.refundMode === 'cash'), (item) => item.refundPaise),
+      refundsOnlinePaise: sum(refundsPaidHere.filter((item) => item.refundMode !== 'cash'), (item) => item.refundPaise),
       expensesCashPaise: sum(fairExpenses.filter(cash), (expense) => expense.amountPaise),
       expensesOnlinePaise: sum(fairExpenses.filter((expense) => !cash(expense)), (expense) => expense.amountPaise),
       partnersInCashPaise: partnerMoney('received-from-partner', true), partnersInOnlinePaise: partnerMoney('received-from-partner', false),
