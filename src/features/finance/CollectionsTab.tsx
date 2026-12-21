@@ -8,6 +8,10 @@ import { Figure, ReportActions, Statement } from './reportParts'
 import { shortDate } from './reportFiles'
 
 const difference = (paise: number | undefined) => paise === undefined ? '–' : paise === 0 ? 'Matches' : `${paise > 0 ? '+' : '−'}${money(Math.abs(paise))}`
+/** A day's amount with its running total underneath, so the table doesn't get wider. */
+function WithSoFar({ paise, soFar }: { paise: number; soFar: number }) {
+  return <><span className="block">{money(paise)}</span><span className="block text-xs text-muted-foreground">{money(soFar)} so far</span></>
+}
 const sumOf = (days: CollectionDay[], pick: (day: CollectionDay) => number) => days.reduce((total, day) => total + pick(day), 0)
 
 export default function CollectionsTab({ report, scope, onMessage }: { report: FinanceRecords['report']; scope: string; onMessage: (text: string) => void }) {
@@ -16,10 +20,13 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
   // Columns that are empty for every day are left out, so the table fits the iPad.
   const anyRefunds = days.some((day) => day.refundsPaise), anyShort = days.some((day) => day.shortPaise)
   const anyPartners = days.some((day) => day.partnersInPaise || day.partnersOutPaise)
+  // Cash and online results on their own lines, so the column stays narrow.
   const checkText = (day: CollectionDay) => {
     if (!day.cashCheck) return 'Not checked'
-    const cashPart = `Cash ${difference(day.cashCheck.cashDifferencePaise).toLowerCase()}`
-    return day.cashCheck.countedOnlinePaise === undefined ? cashPart : `${cashPart} · Online ${difference(day.cashCheck.onlineDifferencePaise).toLowerCase()}`
+    return <>
+      <span className="block">Cash {difference(day.cashCheck.cashDifferencePaise).toLowerCase()}</span>
+      {day.cashCheck.countedOnlinePaise !== undefined && <span className="block">Online {difference(day.cashCheck.onlineDifferencePaise).toLowerCase()}</span>}
+    </>
   }
   return <div className="grid gap-6 printable">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -55,7 +62,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
       ]} />
     </div>
     <Card>
-      <CardHeader><CardTitle>Day by day</CardTitle><CardDescription>Expenses include charges to partners. A difference is counted less expected.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Day by day</CardTitle><CardDescription>Under each amount: the running total so far (net sales take off refunds). Expenses include charges to partners. A difference is counted less expected.</CardDescription></CardHeader>
       {days.length === 0 ? <p className="text-sm text-muted-foreground">No sales or payments yet.</p> : <div className="overflow-x-auto"><Table aria-label="Collections by day">
         <TableHeader><TableRow>
           <TableHead>Day</TableHead><TableHead className="text-right">Bills</TableHead><TableHead className="text-right">Sales</TableHead>
@@ -66,14 +73,14 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
         <TableBody>{days.map((day) => <TableRow key={day.date}>
           <TableCell className="font-medium whitespace-nowrap">{shortDate(day.date)}</TableCell>
           <TableCell className="text-right tabular-nums">{day.billCount}</TableCell>
-          <TableCell className="text-right tabular-nums">{money(day.salesPaise)}</TableCell>
-          <TableCell className="text-right tabular-nums">{money(day.cashPaise)}</TableCell>
-          <TableCell className="text-right tabular-nums">{money(day.onlinePaise)}</TableCell>
+          <TableCell className="text-right tabular-nums whitespace-nowrap"><WithSoFar paise={day.salesPaise} soFar={day.salesToDatePaise} /></TableCell>
+          <TableCell className="text-right tabular-nums whitespace-nowrap"><WithSoFar paise={day.cashPaise} soFar={day.cashToDatePaise} /></TableCell>
+          <TableCell className="text-right tabular-nums whitespace-nowrap"><WithSoFar paise={day.onlinePaise} soFar={day.onlineToDatePaise} /></TableCell>
           {anyRefunds && <TableCell className="text-right tabular-nums">{day.refundsPaise ? money(day.refundsPaise) : '–'}</TableCell>}
           {anyShort && <TableCell className="text-right tabular-nums">{day.shortPaise ? money(day.shortPaise) : '–'}</TableCell>}
           <TableCell className="text-right tabular-nums">{day.expensesPaise ? money(day.expensesPaise) : '–'}</TableCell>
           {anyPartners && <TableCell className="text-right tabular-nums whitespace-nowrap">{day.partnersInPaise || day.partnersOutPaise ? `${money(day.partnersInPaise)} / ${money(day.partnersOutPaise)}` : '–'}</TableCell>}
-          <TableCell className={cn('tabular-nums', !day.cashCheck && 'text-muted-foreground', ((day.cashCheck?.cashDifferencePaise ?? 0) < 0 || (day.cashCheck?.onlineDifferencePaise ?? 0) < 0) && 'text-rose-700')}>{checkText(day)}</TableCell>
+          <TableCell className={cn('tabular-nums whitespace-nowrap', !day.cashCheck && 'text-muted-foreground', ((day.cashCheck?.cashDifferencePaise ?? 0) < 0 || (day.cashCheck?.onlineDifferencePaise ?? 0) < 0) && 'text-rose-700')}>{checkText(day)}</TableCell>
         </TableRow>)}</TableBody>
         <TableFooter><TableRow>
           <TableCell>Total</TableCell>
@@ -85,7 +92,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
           {anyShort && <TableCell className="text-right tabular-nums">{money(sumOf(days, (day) => day.shortPaise))}</TableCell>}
           <TableCell className="text-right tabular-nums">{money(c.expensesCashPaise + c.expensesOnlinePaise)}</TableCell>
           {anyPartners && <TableCell className="text-right tabular-nums whitespace-nowrap">{money(c.partnersInCashPaise + c.partnersInOnlinePaise)} / {money(c.partnersOutCashPaise + c.partnersOutOnlinePaise)}</TableCell>}
-          <TableCell className="tabular-nums">{c.checkedDays ? `Cash ${difference(c.cashDifferencePaise).toLowerCase()}` : ''}</TableCell>
+          <TableCell className="tabular-nums whitespace-nowrap">{c.checkedDays ? `Cash ${difference(c.cashDifferencePaise).toLowerCase()}` : ''}</TableCell>
         </TableRow></TableFooter>
       </Table></div>}
     </Card>

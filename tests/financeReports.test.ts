@@ -169,3 +169,20 @@ describe('Finance report (review fixes)', () => {
     expect(check.countedOnlinePaise).toBe(0)
   })
 })
+
+describe('Finance report: running totals', () => {
+  it('adds up net sales, cash and online day by day', async () => {
+    await busyDay()
+    const { days } = await report(shop.fairAId)
+    expect(days.map((day) => day.salesToDatePaise)).toEqual([19800, 19800 + 54000 + 19800 - 27000])
+    expect(days.map((day) => day.cashToDatePaise)).toEqual([19800, 19800 + 18000])
+    expect(days.map((day) => day.onlineToDatePaise)).toEqual([0, 54000])
+  })
+
+  it('puts the running totals in the CSV', async () => {
+    await busyDay()
+    const csv = collectionsCsv((await report(shop.fairAId)).days).split('\n')
+    expect(csv[0]).toContain('Net sales so far,Cash so far,Online so far')
+    expect(csv[2]).toContain('666.00,378.00,540.00')
+  })
+})

@@ -105,3 +105,16 @@ describe('Partner shares CSV', () => {
     spy.mockRestore()
   })
 })
+
+describe('Running totals on Collections', () => {
+  it('shows sales, cash and online so far under each day', async () => {
+    await openFairA()
+    fireEvent.click(screen.getByRole('button', { name: 'Collections' }))
+    const table = await screen.findByRole('table', { name: 'Collections by day' })
+    const second = within(table).getAllByRole('row')[2]
+    // 19 Dec ₹198 cash, then 20 Dec ₹270 online.
+    expect(second.textContent).toContain('₹468.00 so far')
+    expect(second.textContent).toContain('₹198.00 so far')
+    expect(second.textContent).toContain('₹270.00 so far')
+  })
+})

@@ -25,6 +25,8 @@ export interface CollectionDay {
   expensesPaise: number; partnersInPaise: number; partnersOutPaise: number
   /** The day's saved cash checks added up; null when none was done. */
   cashCheck: CashCheckFigures | null
+  /** Running totals from the first day to this one: net sales (less refunds), cash and online from bills. */
+  salesToDatePaise: number; cashToDatePaise: number; onlineToDatePaise: number
 }
 
 export interface CollectionTotals {
@@ -101,7 +103,7 @@ export class FinanceReportService {
     const day = (date: string) => {
       let found = days.get(date)
       if (!found) {
-        found = { date, billCount: 0, copies: 0, returnedCopies: 0, salesPaise: 0, cashPaise: 0, onlinePaise: 0, refundsPaise: 0, shortPaise: 0, expensesPaise: 0, partnersInPaise: 0, partnersOutPaise: 0, cashCheck: null }
+        found = { date, billCount: 0, copies: 0, returnedCopies: 0, salesPaise: 0, cashPaise: 0, onlinePaise: 0, refundsPaise: 0, shortPaise: 0, expensesPaise: 0, partnersInPaise: 0, partnersOutPaise: 0, cashCheck: null, salesToDatePaise: 0, cashToDatePaise: 0, onlineToDatePaise: 0 }
         days.set(date, found)
       }
       return found
@@ -251,18 +253,25 @@ export class FinanceReportService {
     const packList = [...packRows.values()].map(({ billIds: _ignored, ...pack }) => ({ ...pack, storeSharePaise: pack.netSalePaise - pack.partnerEarningsPaise }))
       .sort((left, right) => right.packsSold - left.packsSold || left.name.localeCompare(right.name))
 
-    return { sales, days: [...days.values()].sort((left, right) => left.date.localeCompare(right.date)), collections, partners: partnerRows, books: bookList, packs: packList }
+    const dayList = [...days.values()].sort((left, right) => left.date.localeCompare(right.date))
+    let salesSoFar = 0, cashSoFar = 0, onlineSoFar = 0
+    for (const item of dayList) {
+      salesSoFar += item.salesPaise - item.refundsPaise; cashSoFar += item.cashPaise; onlineSoFar += item.onlinePaise
+      item.salesToDatePaise = salesSoFar; item.cashToDatePaise = cashSoFar; item.onlineToDatePaise = onlineSoFar
+    }
+    return { sales, days: dayList, collections, partners: partnerRows, books: bookList, packs: packList }
   }
 }
 
 export function collectionsCsv(days: CollectionDay[]): string {
   return toCsv([
-    ['Date', 'Bills', 'Copies sold', 'Copies returned', 'Sales', 'Cash from bills', 'Online from bills', 'Refunds', 'Paid short', 'Expenses', 'From partners', 'To partners', 'Cash expected', 'Cash counted', 'Cash difference', 'Online expected', 'Online counted', 'Online difference'],
+    ['Date', 'Bills', 'Copies sold', 'Copies returned', 'Sales', 'Cash from bills', 'Online from bills', 'Refunds', 'Paid short', 'Expenses', 'From partners', 'To partners', 'Cash expected', 'Cash counted', 'Cash difference', 'Online expected', 'Online counted', 'Online difference', 'Net sales so far', 'Cash so far', 'Online so far'],
     ...days.map((day) => [
       day.date, day.billCount, day.copies, day.returnedCopies, rupees(day.salesPaise), rupees(day.cashPaise), rupees(day.onlinePaise), rupees(day.refundsPaise), rupees(day.shortPaise),
       rupees(day.expensesPaise), rupees(day.partnersInPaise), rupees(day.partnersOutPaise),
       ...(day.cashCheck ? [rupees(day.cashCheck.expectedCashPaise), rupees(day.cashCheck.countedCashPaise), rupees(day.cashCheck.cashDifferencePaise)] : ['', '', '']),
       ...(day.cashCheck?.countedOnlinePaise !== undefined ? [rupees(day.cashCheck.expectedOnlinePaise ?? 0), rupees(day.cashCheck.countedOnlinePaise), rupees(day.cashCheck.onlineDifferencePaise ?? 0)] : ['', '', '']),
+      rupees(day.salesToDatePaise), rupees(day.cashToDatePaise), rupees(day.onlineToDatePaise),
     ]),
   ])
 }
