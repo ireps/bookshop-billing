@@ -115,23 +115,23 @@ export class BookService {
    * Adds a price line for a book from a supplier. If that book and supplier already have a line, the price is added
    * to it from the given date instead, so a price change never makes a second line. Returns the line.
    */
-  async createSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }) {
+  async createSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number; replaceLaterPrices?: boolean }) {
     const salePricePaise = input.salePricePaise ?? Math.floor(input.mrpPaise * 0.9)
     this.validateSupplyPrices(input.mrpPaise, salePricePaise, input.effectiveDate)
     return this.repository.transaction(() => this.writeSupply(input, salePricePaise))
   }
-  private async writeSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number }, salePricePaise: number) {
+  private async writeSupply(input: Omit<Supply, 'type' | 'id' | 'updatedAt' | 'storeShareBps'> & { storeShareBps?: number; replaceLaterPrices?: boolean }, salePricePaise: number) {
     const supplies = await this.repository.getAll('BookSupply') as Supply[]
     const existing = supplies.find((item) => item.bookId === input.bookId && item.settlementPartnerId === input.settlementPartnerId)
     this.repository.requireTransaction()
     if (existing) {
       // A new price means the book is being sold again, so the line is active again.
-      const updated = { ...withPrice(existing, { effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }), active: true, updatedAt: new Date().toISOString() }
+      const updated = { ...withPrice(existing, { effectiveDate: input.effectiveDate, mrpPaise: input.mrpPaise, salePricePaise }, input.replaceLaterPrices), active: true, updatedAt: new Date().toISOString() }
       await this.repository.applyChanges([toLocalRecord(updated, updated.id)], [])
       return updated
     }
-    const { storeShareBps: _ignored, ...fields } = input
-    void _ignored
+    const { storeShareBps: _ignored, replaceLaterPrices: _replace, ...fields } = input
+    void _ignored; void _replace
     const supply: Supply = {
       type: 'BookSupply',
       id: crypto.randomUUID(),
@@ -155,6 +155,8 @@ export class BookService {
     /** Alert when stock at a fair is at or below this; undefined uses the shop default. */
     lowStockThreshold?: number
     correctionReason?: string
+    /** A backdated price replaces the prices after its date, so it applies from that date onwards. */
+    replaceLaterPrices?: boolean
   }) {
     const supplies = await this.repository.getAll('BookSupply') as Supply[]
     const supply = supplies.find((item) => item.id === input.supplyId)
@@ -170,8 +172,9 @@ export class BookService {
     }
 
     const currentPrices = supplyPriceAtDate(supply, input.priceEffectiveDate)
-    const priced = currentPrices.mrpPaise !== input.mrpPaise || currentPrices.salePricePaise !== input.salePricePaise || input.priceEffectiveDate < supply.effectiveDate
-      ? withPrice(supply, { effectiveDate: input.priceEffectiveDate, mrpPaise: input.mrpPaise, salePricePaise: input.salePricePaise })
+    const laterPrices = input.replaceLaterPrices && historyOf(supply).some((price) => price.effectiveDate > input.priceEffectiveDate)
+    const priced = currentPrices.mrpPaise !== input.mrpPaise || currentPrices.salePricePaise !== input.salePricePaise || input.priceEffectiveDate < supply.effectiveDate || laterPrices
+      ? withPrice(supply, { effectiveDate: input.priceEffectiveDate, mrpPaise: input.mrpPaise, salePricePaise: input.salePricePaise }, input.replaceLaterPrices)
       : supply
     const updated: Supply = {
       ...priced,
@@ -292,9 +295,12 @@ function historyOf(supply: Supply): Price[] {
     : [{ effectiveDate: supply.effectiveDate, mrpPaise: supply.mrpPaise, salePricePaise: supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9) }]
 }
 
-/** The line with this price added (or replacing one on the same date). The line starts at its earliest price. */
-function withPrice(supply: Supply, price: Price): Supply {
-  const history = historyOf(supply).filter((item) => item.effectiveDate !== price.effectiveDate)
+/**
+ * The line with this price added (or replacing one on the same date). The line starts at its earliest price.
+ * replaceLater drops the prices after this one, so it applies from its date onwards.
+ */
+function withPrice(supply: Supply, price: Price, replaceLater = false): Supply {
+  const history = historyOf(supply).filter((item) => item.effectiveDate !== price.effectiveDate && !(replaceLater && item.effectiveDate > price.effectiveDate))
   history.push(price)
   history.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
   const latest = history[history.length - 1]

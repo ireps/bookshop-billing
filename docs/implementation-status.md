@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 371 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 380 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -190,3 +190,12 @@ Status: complete by explicit owner authorization.
 - Daily cash check: optional **Online received (PhonePe)**; the check stores expected and counted online and the
   difference. It lists the day's bills with a Cash / Online switch (`SalesService.switchPaymentMode`, not for split
   bills); a saved cash check for that day is recalculated when a bill is switched.
+
+## Price changes in the till
+
+- Unsaved bills kept on the iPad and parked bills take the price line's current price for the bill's date when they
+  are reopened; a price typed by hand on the bill stays.
+- A backdated bill shows "New price ₹x from <date>" when a newer price starts after the bill's date.
+- A backdated price can replace the prices after its date ("Also replace the later price", on by default in the edit
+  and add-price forms; `replaceLaterPrices` in `BookService.updateSupply` / `createSupply`), so it applies from its date
+  onwards. Bills already saved keep the price they were sold at.
