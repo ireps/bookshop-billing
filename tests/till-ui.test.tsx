@@ -173,9 +173,10 @@ describe('Till review fixes', () => {
     const editLast = within(bill()).getByRole('button', { name: 'Edit last bill' }) as HTMLButtonElement
     expect(editLast.disabled).toBe(true)
     expect(within(bill()).getByText('Save or clear this bill before editing another.')).toBeTruthy()
-    const recent = screen.getAllByRole('button', { name: 'Edit' }).filter((button) => !bill().contains(button)) as HTMLButtonElement[]
-    expect(recent.length).toBeGreaterThan(0)
-    expect(recent.every((button) => button.disabled)).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Open bill A · 11' }))
+    const view = await screen.findByRole('dialog', { name: 'Bill A · 11' })
+    expect((within(view).getByRole('button', { name: 'Edit bill' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(await within(view).findByText('Save or clear the bill you’re making before editing this one.')).toBeTruthy()
   })
 
   it('remembers that a price was changed by hand when the unsaved bill is kept', async () => {

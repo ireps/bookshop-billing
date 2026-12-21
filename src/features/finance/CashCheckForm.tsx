@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useCallback, useEffect, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import Field, { FormGrid } from '../../components/Field'
@@ -10,17 +10,20 @@ import { todayLocal } from '../../domain/dates'
 import { cashCheckFormSchema } from '../../forms/schemas'
 import { repository } from '../../db/localRepository'
 import { ReconciliationService } from '../../services/finance'
+import { SalesService } from '../../services/transactions'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { money, type Rec, type TabProps } from './shared'
 
 type CashInput = z.input<typeof cashCheckFormSchema>
 type CashOutput = z.output<typeof cashCheckFormSchema>
 
-const blankCashCheck = (): CashInput => ({ businessDate: todayLocal(), openingFloat: '', physicalCash: '' })
+const blankCashCheck = (): CashInput => ({ businessDate: todayLocal(), openingFloat: '', physicalCash: '', onlineReceived: '' })
 
 const closingValues = (closing: Rec<'DailyClosing'>): CashInput => ({
   businessDate: closing.businessDate,
   openingFloat: (closing.openingFloatPaise / 100).toFixed(2),
   physicalCash: (closing.physicalClosingCashPaise / 100).toFixed(2),
+  onlineReceived: closing.countedOnlinePaise !== undefined ? (closing.countedOnlinePaise / 100).toFixed(2) : '',
 })
 
 interface Props extends TabProps {
@@ -34,36 +37,86 @@ interface Props extends TabProps {
 
 export default function CashCheckForm({ editing, result, onResult, onEditingChange, fairId, refresh, setMessage, setError }: Props) {
   const [correctionReason, setCorrectionReason] = useState('')
-  const { register, handleSubmit, formState: { errors } } = useForm<CashInput, unknown, CashOutput>({
+  const { register, handleSubmit, control, formState: { errors } } = useForm<CashInput, unknown, CashOutput>({
     resolver: zodResolver(cashCheckFormSchema), defaultValues: editing ? closingValues(editing) : blankCashCheck(),
   })
+  // The day's bills with their cash and online amounts, so a bill paid the other way can be switched in one tap.
+  const checkFairId = editing?.fairId ?? fairId
+  const checkDate = useWatch({ control, name: 'businessDate' })
+  const [day, setDay] = useState<Awaited<ReturnType<ReconciliationService['dayBills']>>>()
+  const [switching, setSwitching] = useState('')
+  const loadDay = useCallback(async () => {
+    if (!checkFairId || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate ?? '')) { setDay(undefined); return }
+    setDay(await new ReconciliationService(repository).dayBills(checkFairId, checkDate))
+  }, [checkFairId, checkDate])
+  useEffect(() => {
+    let cancelled = false
+    if (!checkFairId || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate ?? '')) return
+    void new ReconciliationService(repository).dayBills(checkFairId, checkDate).then((loaded) => { if (!cancelled) setDay(loaded) })
+    return () => { cancelled = true }
+  }, [checkFairId, checkDate])
+
+  async function switchMode(billId: string, label: string, mode: 'cash' | 'online') {
+    setError(''); setMessage('')
+    setSwitching(billId)
+    try {
+      await new SalesService(repository).switchPaymentMode(billId, mode)
+      setMessage(`Bill ${label} is now ${mode === 'cash' ? 'cash' : 'online'}.`)
+      await loadDay()
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Payment not switched') }
+    finally { setSwitching('') }
+  }
 
   async function save(values: CashOutput) {
     setError(''); setMessage('')
     if (!editing && !fairId) return setError('Select a fair')
     try {
-      const input = { fairId: editing?.fairId ?? fairId, businessDate: values.businessDate, openingFloatPaise: values.openingFloatPaise }
+      const input = { fairId: editing?.fairId ?? fairId, businessDate: values.businessDate, openingFloatPaise: values.openingFloatPaise, countedOnlinePaise: values.countedOnlinePaise }
       const reconciliation = new ReconciliationService(repository)
       const closing = editing
         ? await reconciliation.updateClosing(editing.id, input, values.physicalClosingCashPaise, correctionReason)
         : await reconciliation.closeDay({ ...input, reason: '' }, values.physicalClosingCashPaise)
       onResult(closing)
       onEditingChange(null); setCorrectionReason('')
-      setMessage(closing.differencePaise === 0 ? 'Cash reconciles exactly.' : 'Cash has a difference to review.')
+      const online = closing.onlineDifferencePaise ?? 0
+      setMessage(closing.differencePaise === 0 && online === 0 ? (closing.countedOnlinePaise !== undefined ? 'Cash and online reconcile exactly.' : 'Cash reconciles exactly.') : 'There is a difference to review.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Daily close could not be saved') }
   }
 
-  return <form noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
+  return <form noValidate aria-label="Daily cash check" onSubmit={(event) => { void handleSubmit(save)(event) }}>
     <Card>
       <CardHeader><CardTitle>{editing ? 'Edit daily cash check' : 'Daily cash check'}</CardTitle></CardHeader>
       <FormGrid>
         <Field label="Cash check date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
         <Field label="Opening float (₹)" error={errors.openingFloat?.message}><input type="number" min="0" step="0.01" {...register('openingFloat')} /></Field>
         <Field label="Physical closing cash (₹)" error={errors.physicalCash?.message}><input type="number" min="0" step="0.01" {...register('physicalCash')} /></Field>
+        <Field label="Online received (PhonePe) (₹)" error={errors.onlineReceived?.message}><input type="number" min="0" step="0.01" inputMode="decimal" placeholder="Optional" {...register('onlineReceived')} /></Field>
         {editing && <Field label="Reason for correction"><input value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></Field>}
       </FormGrid>
-      {result && <Alert variant={result.differencePaise === 0 ? 'success' : 'warning'} className="tabular-nums">Expected {money(result.expectedClosingCashPaise)} · Difference {money(result.differencePaise)}</Alert>}
+      {day && <div className="grid gap-2">
+        <p className="text-sm font-medium tabular-nums">Cash from bills {money(day.cashPaise)} · Online from bills {money(day.onlinePaise)}</p>
+        {day.bills.length === 0 ? <p className="text-sm text-muted-foreground">No bills on this day.</p> : <Table aria-label="Bills on this day">
+          <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Paid by</TableHead></TableRow></TableHeader>
+          <TableBody>{day.bills.map((item) => <TableRow key={item.id}>
+            <TableCell className="font-medium">{item.label}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(item.cashPaise + item.onlinePaise)}</TableCell>
+            <TableCell>{item.mode === 'split' ? <span className="text-sm text-muted-foreground tabular-nums">Split · cash {money(item.cashPaise)} · online {money(item.onlinePaise)}</span>
+              : item.mode === 'none' ? <span className="text-sm text-muted-foreground">No payment</span>
+              : <div className="inline-flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label={`Paid by for ${item.label}`}>
+                {(['cash', 'online'] as const).map((mode) => <button key={mode} type="button" aria-pressed={item.mode === mode} disabled={switching === item.id}
+                  aria-label={item.mode === mode ? `${item.label} paid by ${mode}` : `Switch ${item.label} to ${mode}`}
+                  className={`h-11 cursor-pointer rounded-md px-4 text-sm font-medium ${item.mode === mode ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+                  onClick={() => { if (item.mode !== mode) void switchMode(item.id, item.label, mode) }}>{mode === 'cash' ? 'Cash' : 'Online'}</button>)}
+              </div>}</TableCell>
+          </TableRow>)}</TableBody>
+        </Table>}
+      </div>}
+      {result && <Alert variant={result.differencePaise === 0 && (result.onlineDifferencePaise ?? 0) === 0 ? 'success' : 'warning'} className="grid gap-1 tabular-nums">
+        <span>Cash: expected {money(result.expectedClosingCashPaise)} · Difference {money(result.differencePaise)}</span>
+        {result.countedOnlinePaise !== undefined && <span>Online: expected {money(result.expectedOnlinePaise ?? 0)} · Difference {money(result.onlineDifferencePaise ?? 0)}</span>}
+      </Alert>}
       <CardFooter>
         {editing && <Button variant="outline" onClick={() => { onEditingChange(null); setCorrectionReason('') }}>Cancel edit</Button>}
         <Button type="submit" disabled={Boolean(editing) && !correctionReason.trim()}>{editing ? 'Save changes' : 'Calculate and close day'}</Button>

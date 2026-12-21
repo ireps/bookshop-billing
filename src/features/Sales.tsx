@@ -1,5 +1,5 @@
 import { rememberFair } from '../domain/currentFair'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { FairService } from '../services/masterData'
 import { SalesService } from '../services/transactions'
@@ -13,6 +13,9 @@ import BillPanel from './sales/BillPanel'
 import Catalog from './sales/Catalog'
 import NewBillBookForm from './sales/NewBillBookForm'
 import RecentBills from './sales/RecentBills'
+import BillViewDialog from './sales/BillViewDialog'
+import { loadDraft } from './sales/draftStore'
+import { useAppStore } from '../stores/appStore'
 import ParkedBills, { DiscardParkedDialog, ParkDialog } from './sales/ParkedBills'
 import { SaleDetails, SalePageHeader } from './sales/SaleHeader'
 import { money, type ParkedBill, type SalesBill } from './sales/types'
@@ -36,6 +39,7 @@ export default function Sales() {
   const [error, setError] = useState('')
   const [voidingBill, setVoidingBill] = useState<SalesBill>()
   const [flagging, setFlagging] = useState<{ bill: SalesBill; kind: ReviewKind }>()
+  const [viewing, setViewing] = useState<SalesBill>()
   const [voiding, setVoiding] = useState(false)
   const [parking, setParking] = useState(false)
   const [discarding, setDiscarding] = useState<ParkedBill>()
@@ -76,6 +80,21 @@ export default function Sales() {
     await editBill(bill)
     setError(''); setBillOpen(true)
   }, [editBill])
+
+  // Bills → Edit: open that bill here for editing, unless an unsaved bill would be thrown away.
+  const billToEdit = useAppStore((state) => state.billToEdit)
+  const clearBillToEdit = useAppStore((state) => state.clearBillToEdit)
+  const booksLoaded = data.suppliesById.size > 0
+  useEffect(() => {
+    if (!billToEdit || !booksLoaded) return
+    clearBillToEdit()
+    void repository.getAll('SalesBill').then((all) => {
+      const bill = all.find((item): item is SalesBill => item.type === 'SalesBill' && item.id === billToEdit)
+      if (!bill) { setError('That bill no longer exists.'); return }
+      if (loadDraft()) { setError(`Save or clear the bill you were making, then edit bill ${bill.billBookCode} · ${bill.billNumber} from Recent bills.`); return }
+      void startEdit(bill)
+    })
+  }, [billToEdit, booksLoaded, clearBillToEdit, startEdit])
 
   async function save() {
     if (savingRef.current) return
@@ -226,6 +245,7 @@ export default function Sales() {
     />
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voidingBill && <VoidBillDialog billLabel={`${voidingBill.billBookCode} · ${voidingBill.billNumber}`} busy={voiding} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoidingBill(undefined)} />}
+    {viewing && <BillViewDialog key={viewing.id} bill={viewing} editBlocked={hasItems && !draft.editingBillId} onClose={() => setViewing(undefined)} onEdit={() => { const bill = viewing; setViewing(undefined); void startEdit(bill) }} />}
     {flagging && <FlagBillDialog key={flagging.bill.id + flagging.kind} billLabel={`${flagging.bill.billBookCode} · ${flagging.bill.billNumber}`} initialKind={flagging.kind} busy={voiding} onConfirm={(note, kind) => void flagBill(note, kind)} onCancel={() => setFlagging(undefined)} />}
     {parking && <ParkDialog billLabel={`${draft.billBook} · ${draft.billNumber}`} busy={voiding} onConfirm={(note) => void park(note)} onCancel={() => setParking(false)} />}
     {discarding && <DiscardParkedDialog billLabel={`${discarding.billBookCode} · ${discarding.billNumber}`} busy={voiding} onConfirm={(reason) => void discard(reason)} onCancel={() => setDiscarding(undefined)} />}
@@ -248,7 +268,7 @@ export default function Sales() {
             packsInBill={(packId) => draft.packs.find((entry) => entry.pack.id === packId)?.quantity ?? 0} onAddPack={draft.addPack} sold={data.sold}
             onAddCopies={draft.addCopies} roomFor={(supplyId) => Math.max(0, draft.limitFor(supplyId) - draft.usedInCart(supplyId))} />
           <ParkedBills parked={data.parked} onResume={resume} onDiscard={setDiscarding} resumeBlocked={hasItems || Boolean(draft.editingBillId)} openId={draft.parkedBillId} />
-          <RecentBills bills={data.fairBills} onEdit={(bill) => void startEdit(bill)} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} editBlocked={hasItems && !draft.editingBillId} />
+          <RecentBills bills={data.fairBills} onOpen={setViewing} onVoid={setVoidingBill} onFlag={(bill, kind) => setFlagging({ bill, kind })} />
         </div>
         {/* Beside the books on a wide screen; a sheet over the page on narrow screens. */}
         <div className={cn(

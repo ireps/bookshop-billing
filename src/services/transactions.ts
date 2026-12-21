@@ -1,6 +1,7 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope, ParkedDraft } from '../types/domain'
 import { inactiveBooksInPack, inactivePackMessage } from './comboPacks'
+import { isCashPayment, recalculatedClosing } from '../domain/cashCheck'
 import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
@@ -817,6 +818,90 @@ export class SalesService {
       changed.push({ payload: { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation: 'short-payment', beforeSnapshot: original, afterSnapshot: bill, reason: reason.trim(), createdAt: now } })
       this.repository.requireTransaction()
       await this.repository.applyChanges(changed.map((item) => toLocalRecord(item.payload, item.id ?? item.payload.id)), removed)
+    })
+  }
+
+  /**
+   * Moves bills to another business date, with their stock movements and partner earnings. Bills that can't move
+   * (void, closed fair, a saved cash check on either day, a return dated before the new date) are left as they are
+   * and listed with the reason.
+   */
+  async changeBillDates(billIds: string[], businessDate: string, reason: string) {
+    validateBusinessDate(businessDate)
+    if (!reason.trim()) throw new Error('A reason is required')
+    return this.repository.transaction(async () => {
+      const [bills, fairs, closings, returns, movements, ledger] = await Promise.all([
+        this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
+        this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
+        this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+      ])
+      const now = new Date().toISOString()
+      const changes: EntityEnvelope[] = []
+      const skipped: { label: string; why: string }[] = []
+      let changed = 0
+      const checked = (fairId: string, date: string) => closings.some((item) => item.fairId === fairId && item.businessDate === date)
+      for (const id of new Set(billIds)) {
+        const original = bills.find((item) => item.id === id)
+        if (!original) continue
+        const label = `${original.billBookCode} · ${original.billNumber}`
+        const fair = fairs.find((item) => item.id === original.fairId)
+        const firstReturn = returns.filter((item) => item.billId === id).map((item) => item.businessDate).sort()[0]
+        const why = original.businessDate === businessDate ? `already on ${businessDate}`
+          : original.status !== 'posted' ? 'it is void'
+          : !fair || fair.status === 'closed' ? `${fair?.name ?? 'its fair'} is closed`
+          : checked(original.fairId, original.businessDate) ? `the cash check for ${original.businessDate} is saved`
+          : checked(original.fairId, businessDate) ? `the cash check for ${businessDate} is saved`
+          : firstReturn && firstReturn < businessDate ? `it has a return dated ${firstReturn}`
+          : ''
+        if (why) { skipped.push({ label, why }); continue }
+        const bill: SalesBillRecord = { ...original, businessDate, updatedAt: now }
+        changes.push(bill)
+        for (const movement of movements) if (movement.sourceType === 'SalesBill' && movement.sourceId === id) changes.push({ ...movement, businessDate, updatedAt: now })
+        for (const entry of ledger) if (entry.sourceType === 'SalesBill' && entry.sourceId === id) changes.push({ ...entry, businessDate, updatedAt: now })
+        changes.push({ type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: id, operation: 'date-changed', beforeSnapshot: { businessDate: original.businessDate }, afterSnapshot: { businessDate }, reason: reason.trim(), createdAt: now })
+        changed += 1
+      }
+      this.repository.requireTransaction()
+      if (changes.length) await this.repository.applyChanges(changes.map((payload) => toLocalRecord(payload, payload.id)), [])
+      return { changed, skipped }
+    })
+  }
+
+  /**
+   * Moves a cash bill's payment to online, or an online bill's to cash (not split bills). A saved cash check for that
+   * day is worked out again so it stays right.
+   */
+  async switchPaymentMode(billId: string, mode: 'cash' | 'online') {
+    await this.repository.transaction(async () => {
+      const [bills, fairs, payments, closings, expenses, settlements, returns] = await Promise.all([
+        this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
+        this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
+        this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+        this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
+        this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
+        this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
+        this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
+      ])
+      const bill = bills.find((item) => item.id === billId)
+      if (!bill) throw new Error('Bill not found')
+      if (bill.status !== 'posted') throw new Error('This bill is void')
+      assertFairOpen(fairs, bill.fairId)
+      const own = payments.filter((payment) => payment.billId === billId)
+      if (own.some(isCashPayment) && own.some((payment) => !isCashPayment(payment))) throw new Error('This bill was paid by split payment; edit the bill to change it')
+      const now = new Date().toISOString()
+      const switched = own.filter((payment) => (mode === 'online') === isCashPayment(payment))
+        .map((payment) => ({ ...payment, paymentMode: mode, updatedAt: now }))
+      if (switched.length === 0) return
+      const updatedPayments = payments.map((payment) => switched.find((item) => item.id === payment.id) ?? payment)
+      const changes: EntityEnvelope[] = [...switched,
+        { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation: 'payment-switched', beforeSnapshot: own, afterSnapshot: switched, reason: mode === 'online' ? 'Paid online, not cash' : 'Paid in cash, not online', createdAt: now }]
+      const closing = closings.find((item) => item.fairId === bill.fairId && item.businessDate === bill.businessDate)
+      if (closing) changes.push(recalculatedClosing(closing, { bills, payments: updatedPayments, expenses, settlements, returns }, now))
+      this.repository.requireTransaction()
+      await this.repository.applyChanges(changes.map((payload) => toLocalRecord(payload, payload.id)), [])
     })
   }
 

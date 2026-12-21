@@ -89,7 +89,8 @@ describe('Sales checkout', () => {
     fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairAId } })
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
     const today = (screen.getByLabelText('Sale date') as HTMLInputElement).value
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open bill A · 11' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit bill' }))
     fireEvent.change(await screen.findByLabelText('Reason for correction'), { target: { value: 'Fixing payment' } })
     fireEvent.click(within(bill()).getByRole('button', { name: 'Save bill changes' }))
     expect(await screen.findByText(/Bill 11 updated/)).toBeTruthy()

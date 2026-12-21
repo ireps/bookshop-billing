@@ -96,7 +96,8 @@ describe('Sales combo packs', () => {
       expect(found).toBeTruthy()
       return found as HTMLElement
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Open bill A · 12' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit bill' }))
     const bill = screen.getByRole('region', { name: 'Bill' })
     expect((await within(bill).findByLabelText('Copies of Duo')).textContent).toBe('2')
     expect(within(bill).getAllByRole('listitem')).toHaveLength(1)
@@ -113,7 +114,8 @@ describe('Sales combo packs', () => {
       expect(found).toBeTruthy()
       return found as HTMLElement
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Open bill A · 12' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit bill' }))
     const bill = screen.getByRole('region', { name: 'Bill' })
     await within(bill).findByLabelText('More Duo')
     expect((within(bill).getByLabelText('Price of Duo (₹ each)') as HTMLInputElement).value).toBe('400.00')

@@ -1,6 +1,7 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
 import { stockFromMovements } from './transactions'
+import { expectedForDay, isCashPayment } from '../domain/cashCheck'
 
 function validateExpenseInput(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
   const parsedDate = Date.parse(`${input.businessDate}T00:00:00Z`)
@@ -218,7 +219,7 @@ export class SettlementService {
 export class ReconciliationService {
   private repository: LocalRepository
   constructor(repository: LocalRepository) { this.repository = repository }
-  async closeDay(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string }, physicalClosingCashPaise: number) {
+  async closeDay(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string; countedOnlinePaise?: number }, physicalClosingCashPaise: number) {
     return this.repository.transaction(async () => {
       await this.assertNoOtherClose(input.fairId, input.businessDate)
       const closing = await this.calculate(input, physicalClosingCashPaise)
@@ -235,7 +236,7 @@ export class ReconciliationService {
     }
   }
 
-  async updateClosing(closingId: string, input: { fairId: string; businessDate: string; openingFloatPaise: number }, physicalClosingCashPaise: number, correctionReason: string) {
+  async updateClosing(closingId: string, input: { fairId: string; businessDate: string; openingFloatPaise: number; countedOnlinePaise?: number }, physicalClosingCashPaise: number, correctionReason: string) {
     if (!correctionReason.trim()) throw new Error('A reason for editing the daily close is required')
     return this.repository.transaction(async () => {
       const previous = (await this.repository.getAll('DailyClosing') as Extract<EntityEnvelope, { type: 'DailyClosing' }>[])
@@ -258,30 +259,54 @@ export class ReconciliationService {
     })
   }
 
-  private async calculate(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string }, physicalClosingCashPaise: number) {
+  /** The day's posted bills with what each paid in cash and online, and the totals. */
+  async dayBills(fairId: string, businessDate: string) {
+    const [bills, payments] = await Promise.all([
+      this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+      this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+    ])
+    const list = bills.filter((bill) => bill.status === 'posted' && bill.fairId === fairId && bill.businessDate === businessDate)
+      .sort((left, right) => left.enteredAt.localeCompare(right.enteredAt))
+      .map((bill) => {
+        const own = payments.filter((payment) => payment.billId === bill.id)
+        const cashPaise = own.filter(isCashPayment).reduce((sum, payment) => sum + payment.amountPaise, 0)
+        const onlinePaise = own.filter((payment) => !isCashPayment(payment)).reduce((sum, payment) => sum + payment.amountPaise, 0)
+        const mode: 'cash' | 'online' | 'split' | 'none' = cashPaise && onlinePaise ? 'split' : cashPaise ? 'cash' : onlinePaise ? 'online' : 'none'
+        return { id: bill.id, label: `${bill.billBookCode} · ${bill.billNumber}`, netSalePaise: bill.netSalePaise, cashPaise, onlinePaise, mode }
+      })
+    return {
+      bills: list,
+      cashPaise: list.reduce((sum, item) => sum + item.cashPaise, 0),
+      onlinePaise: list.reduce((sum, item) => sum + item.onlinePaise, 0),
+    }
+  }
+
+  private async calculate(input: { fairId: string; businessDate: string; openingFloatPaise: number; reason: string; countedOnlinePaise?: number }, physicalClosingCashPaise: number) {
     if (![input.openingFloatPaise, physicalClosingCashPaise].every((amount) => Number.isSafeInteger(amount) && amount >= 0)) {
       throw new Error('Closing cash amounts must be non-negative whole paise values')
     }
-    const payments = await this.repository.getAll('Payment') as Extract<EntityEnvelope, { type: 'Payment' }>[]
-    const bills = await this.repository.getAll('SalesBill') as Extract<EntityEnvelope, { type: 'SalesBill' }>[]
-    const postedIds = new Set(bills.filter((bill) => bill.status === 'posted' && bill.fairId === input.fairId && bill.businessDate === input.businessDate).map((bill) => bill.id))
-    const cashSales = payments.filter((payment) => postedIds.has(payment.billId) && (payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash')).reduce((sum, payment) => sum + payment.amountPaise, 0)
-    const expenses = await this.repository.getAll('Expense') as Extract<EntityEnvelope, { type: 'Expense' }>[]
-    const cashExpenses = expenses.filter((expense) => expense.fairId === input.fairId && expense.businessDate === input.businessDate && expense.paymentMode === 'cash').reduce((sum, expense) => sum + expense.amountPaise, 0)
-    const settlements = await this.repository.getAll('PartnerSettlement') as Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]
-    const daySettlements = settlements.filter((settlement) => settlement.fairId === input.fairId && settlement.businessDate === input.businessDate && settlement.paymentMode === 'cash')
-    const cashPaidToPartners = daySettlements.filter((settlement) => settlement.direction === 'paid-to-partner').reduce((sum, settlement) => sum + settlement.amountPaise, 0)
-    const cashReceivedFromPartners = daySettlements.filter((settlement) => settlement.direction === 'received-from-partner').reduce((sum, settlement) => sum + settlement.amountPaise, 0)
-    const returns = await this.repository.getAll('SalesReturn') as Extract<EntityEnvelope, { type: 'SalesReturn' }>[]
-    const cashRefunds = returns.filter((item) => item.fairId === input.fairId && item.businessDate === input.businessDate && item.refundMode === 'cash')
-      .reduce((sum, item) => sum + item.refundPaise, 0)
-    const expectedClosingCashPaise = input.openingFloatPaise + cashSales + cashReceivedFromPartners - cashExpenses - cashPaidToPartners - cashRefunds
-    return {
+    if (input.countedOnlinePaise !== undefined && !(Number.isSafeInteger(input.countedOnlinePaise) && input.countedOnlinePaise >= 0)) {
+      throw new Error('The online amount must be zero or more')
+    }
+    const [payments, bills, expenses, settlements, returns] = await Promise.all([
+      this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+      this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+      this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
+      this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
+      this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
+    ])
+    const expected = expectedForDay({ payments, bills, expenses, settlements, returns }, input.fairId, input.businessDate, input.openingFloatPaise)
+    const closing: Extract<EntityEnvelope, { type: 'DailyClosing' }> = {
       type: 'DailyClosing', id: crypto.randomUUID(), fairId: input.fairId, businessDate: input.businessDate,
-      openingFloatPaise: input.openingFloatPaise, physicalClosingCashPaise, expectedClosingCashPaise,
-      differencePaise: physicalClosingCashPaise - expectedClosingCashPaise, status: 'closed',
-      reason: input.reason, updatedAt: new Date().toISOString(),
-    } satisfies Extract<EntityEnvelope, { type: 'DailyClosing' }>
+      openingFloatPaise: input.openingFloatPaise, physicalClosingCashPaise, expectedClosingCashPaise: expected.expectedClosingCashPaise,
+      differencePaise: physicalClosingCashPaise - expected.expectedClosingCashPaise, status: 'closed',
+      reason: input.reason, updatedAt: new Date().toISOString(), expectedOnlinePaise: expected.expectedOnlinePaise,
+    }
+    if (input.countedOnlinePaise !== undefined) {
+      closing.countedOnlinePaise = input.countedOnlinePaise
+      closing.onlineDifferencePaise = input.countedOnlinePaise - expected.expectedOnlinePaise
+    }
+    return closing
   }
 }
 

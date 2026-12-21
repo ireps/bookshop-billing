@@ -1,0 +1,223 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../src/db/database'
+import { useAppStore } from '../src/stores/appStore'
+import { SalesService } from '../src/services/transactions'
+import { FairService } from '../src/services/masterData'
+import { ReconciliationService } from '../src/services/finance'
+import Bills from '../src/features/Bills'
+import Sales from '../src/features/Sales'
+import Finance from '../src/features/Finance'
+import type { EntityEnvelope } from '../src/types/domain'
+import { repository, seedShop, type SeededShop } from './uiSeed'
+
+type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
+const sales = new SalesService(repository)
+const recon = new ReconciliationService(repository)
+let shop: SeededShop
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+  window.location.hash = ''
+  useAppStore.setState({ destination: 'bills', inventoryTab: 'receive', storageProtection: 'checking', lastBackupAt: null, billsFlaggedOnly: false, billToEdit: null })
+  shop = await seedShop()
+  localStorage.setItem('onlycartoons.currentFair', shop.fairAId)
+})
+
+afterEach(async () => {
+  cleanup()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+})
+
+const line = () => ({ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, storeShareBps: 5000, bookId: shop.bookId, creatorPartnerId: shop.creatorId, settlementPartnerId: shop.creatorId })
+const sale = (extra: Partial<Parameters<SalesService['saveSale']>[0]> = {}) => sales.saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '12', businessDate: '2026-12-20', lines: [line()], paymentMode: 'cash', ...extra })
+const all = <K extends EntityEnvelope['type']>(type: K) => repository.getAll(type) as Promise<Rec<K>[]>
+const bill = async (number: string, fairId = shop.fairAId) => (await all('SalesBill')).find((item) => item.fairId === fairId && item.billNumber === number)!
+const paymentsOf = async (billId: string) => (await all('Payment')).filter((payment) => payment.billId === billId)
+
+describe('Changing the date of several bills (service)', () => {
+  it('moves each bill with its stock movements and partner earnings, and records it in the history', async () => {
+    await sale()
+    const ids = [(await bill('11')).id, (await bill('12')).id]
+    const result = await sales.changeBillDates(ids, '2026-12-21', 'Wrong date on the iPad')
+    expect(result.changed).toBe(2)
+    expect(result.skipped).toEqual([])
+    for (const id of ids) {
+      expect((await all('SalesBill')).find((item) => item.id === id)!.businessDate).toBe('2026-12-21')
+      expect((await all('InventoryMovement')).filter((item) => item.sourceId === id).every((item) => item.businessDate === '2026-12-21')).toBe(true)
+      expect((await all('PartnerLedgerEntry')).filter((item) => item.sourceId === id).every((item) => item.businessDate === '2026-12-21')).toBe(true)
+    }
+    const audits = (await all('AuditLog')).filter((audit) => audit.operation === 'date-changed')
+    expect(audits).toHaveLength(2)
+    expect(audits[0].reason).toBe('Wrong date on the iPad')
+  })
+
+  it('leaves out void bills, closed fairs, days with a saved cash check, and bills with earlier returns, and says why', async () => {
+    await sale()
+    await sale({ billNumber: '13' })
+    await sale({ billNumber: '14', businessDate: '2026-12-22' })
+    const twelve = await bill('12'), thirteen = await bill('13'), fourteen = await bill('14'), eleven = await bill('11'), twentyTwo = await bill('22', shop.fairBId)
+    await sales.voidSale(twelve.id, 'mistake')
+    await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
+    const salesLine = (await all('SalesLine')).find((item) => item.billId === thirteen.id)!
+    await sales.returnBooks({ billId: thirteen.id, businessDate: '2026-12-20', refundMode: 'cash', reason: 'back', items: [{ salesLineId: salesLine.id, quantity: 1 }] })
+    const fairs = new FairService(repository)
+    const fairB = (await all('Fair')).find((fair) => fair.id === shop.fairBId)!
+    await fairs.update({ ...fairB, status: 'closed' })
+    const result = await sales.changeBillDates([eleven.id, twelve.id, thirteen.id, fourteen.id, twentyTwo.id], '2026-12-21', 'fix')
+    expect(result.changed).toBe(1)
+    expect((await bill('14')).businessDate).toBe('2026-12-21')
+    const why = Object.fromEntries(result.skipped.map((item) => [item.label, item.why]))
+    expect(why['A · 11']).toMatch(/cash check/)
+    expect(why['A · 12']).toMatch(/void/i)
+    expect(why['A · 13']).toMatch(/return/i)
+    expect(why['A · 22']).toMatch(/closed/)
+  })
+
+  it('also leaves out bills when the new date already has a saved cash check', async () => {
+    await sale()
+    await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-21', openingFloatPaise: 0, reason: '' }, 0)
+    const result = await sales.changeBillDates([(await bill('12')).id], '2026-12-21', 'fix')
+    expect(result.changed).toBe(0)
+    expect(result.skipped[0].why).toMatch(/2026-12-21/)
+  })
+
+  it('needs a valid date and a reason', async () => {
+    const id = (await bill('11')).id
+    await expect(sales.changeBillDates([id], '2026-13-40', 'x')).rejects.toThrow(/date/)
+    await expect(sales.changeBillDates([id], '2026-12-21', '  ')).rejects.toThrow(/reason/i)
+  })
+})
+
+describe('Switching a bill between cash and online (service)', () => {
+  it('moves the whole payment to the other mode and records it', async () => {
+    await sale()
+    const twelve = await bill('12')
+    await sales.switchPaymentMode(twelve.id, 'online')
+    expect((await paymentsOf(twelve.id)).map((payment) => [payment.paymentMode, payment.amountPaise])).toEqual([['online', 19800]])
+    await sales.switchPaymentMode(twelve.id, 'cash')
+    expect((await paymentsOf(twelve.id)).map((payment) => [payment.paymentMode, payment.amountPaise])).toEqual([['cash', 19800]])
+    expect((await all('AuditLog')).filter((audit) => audit.entityId === twelve.id && audit.operation === 'payment-switched')).toHaveLength(2)
+  })
+
+  it('refuses split, void and closed-fair bills', async () => {
+    await sale({ paymentMode: 'split', cashPaise: 10000, onlinePaise: 9800 })
+    await expect(sales.switchPaymentMode((await bill('12')).id, 'online')).rejects.toThrow(/split/i)
+    await sale({ billNumber: '13' })
+    await sales.voidSale((await bill('13')).id, 'x')
+    await expect(sales.switchPaymentMode((await bill('13')).id, 'online')).rejects.toThrow(/void/i)
+  })
+
+  it('recalculates a saved cash check for that day', async () => {
+    await sale()
+    const closing = await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-20', openingFloatPaise: 0, reason: '', countedOnlinePaise: 19800 }, 0)
+    expect(closing.differencePaise).toBe(-19800)
+    expect(closing.onlineDifferencePaise).toBe(19800)
+    await sales.switchPaymentMode((await bill('12')).id, 'online')
+    const after = (await all('DailyClosing')).find((item) => item.id === closing.id)!
+    expect(after.expectedClosingCashPaise).toBe(0)
+    expect(after.differencePaise).toBe(0)
+    expect(after.expectedOnlinePaise).toBe(19800)
+    expect(after.onlineDifferencePaise).toBe(0)
+  })
+})
+
+describe('Daily cash check with online (PhonePe)', () => {
+  it('works out the expected online and its difference', async () => {
+    await sale({ paymentMode: 'online' })
+    await sale({ billNumber: '13', paymentMode: 'split', cashPaise: 9800, onlinePaise: 10000 })
+    const closing = await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-20', openingFloatPaise: 0, reason: '', countedOnlinePaise: 29000 }, 9800)
+    expect(closing.expectedOnlinePaise).toBe(29800)
+    expect(closing.countedOnlinePaise).toBe(29000)
+    expect(closing.onlineDifferencePaise).toBe(-800)
+    expect(closing.differencePaise).toBe(0)
+  })
+
+  it('lists the day’s bills with their cash and online amounts', async () => {
+    await sale({ paymentMode: 'online' })
+    const day = await recon.dayBills(shop.fairAId, '2026-12-20')
+    expect(day.bills.map((item) => [item.label, item.cashPaise, item.onlinePaise, item.mode])).toEqual([['A · 12', 0, 19800, 'online']])
+    expect(day.onlinePaise).toBe(19800)
+  })
+})
+
+describe('Sales → Recent bills: tap a bill to see it', () => {
+  it('opens the bill read-only, and Edit loads it into the bill', async () => {
+    useAppStore.setState({ destination: 'sales' })
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 11' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Bill A · 11' })
+    expect(await within(dialog).findByText('Test Book × 1')).toBeTruthy()
+    expect(within(dialog).getByText(/Cash ₹198.00/)).toBeTruthy()
+    expect(screen.queryByLabelText('Reason for correction')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit bill' }))
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('11'))
+    expect(screen.getByLabelText('Reason for correction')).toBeTruthy()
+  })
+})
+
+describe('Bills screen', () => {
+  it('tapping a row opens its details, and Edit opens it in Sales', async () => {
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 11' }))
+    expect(await screen.findByRole('heading', { name: 'Bill A · 11' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit bill' }))
+    expect(useAppStore.getState().destination).toBe('sales')
+    expect(useAppStore.getState().billToEdit).toBe((await bill('11')).id)
+    cleanup()
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('11'))
+    expect(screen.getByLabelText('Reason for correction')).toBeTruthy()
+    expect(useAppStore.getState().billToEdit).toBeNull()
+  })
+
+  it('selects bills and changes their date together', async () => {
+    await sale()
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change date (2)' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('New date'), { target: { value: '2026-12-21' } })
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Wrong date' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change date' }))
+    expect(await screen.findByText('2 bills moved to 2026-12-21.')).toBeTruthy()
+    expect((await bill('11')).businessDate).toBe('2026-12-21')
+    expect((await bill('12')).businessDate).toBe('2026-12-21')
+  })
+
+  it('Select all ticks every bill shown', async () => {
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
+    expect(screen.getByRole('button', { name: 'Change date (2)' })).toBeTruthy()
+  })
+})
+
+describe('Finance → cash check: the day’s bills with a cash/online switch', () => {
+  it('shows expected cash and online, and switching a bill updates them', async () => {
+    await sale()
+    useAppStore.setState({ destination: 'finance' })
+    render(<Finance onLock={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settlements' }))
+    const check = await screen.findByRole('form', { name: 'Daily cash check' })
+    fireEvent.change(within(check).getByLabelText('Cash check date'), { target: { value: '2026-12-20' } })
+    const list = await within(check).findByRole('table', { name: 'Bills on this day' })
+    expect(await within(list).findByText('A · 12')).toBeTruthy()
+    expect(within(check).getByText('Cash from bills ₹198.00 · Online from bills ₹0.00')).toBeTruthy()
+    fireEvent.click(within(list).getByRole('button', { name: 'Switch A · 12 to online' }))
+    await waitFor(() => expect(within(check).getByText('Cash from bills ₹0.00 · Online from bills ₹198.00')).toBeTruthy())
+    expect(within(list).getByRole('button', { name: 'Switch A · 12 to cash' })).toBeTruthy()
+    fireEvent.change(within(check).getByLabelText('Opening float (₹)'), { target: { value: '0' } })
+    fireEvent.change(within(check).getByLabelText('Physical closing cash (₹)'), { target: { value: '0' } })
+    fireEvent.change(within(check).getByLabelText('Online received (PhonePe) (₹)'), { target: { value: '190' } })
+    fireEvent.click(within(check).getByRole('button', { name: 'Calculate and close day' }))
+    expect(await within(check).findByText(/Online: expected ₹198.00 · Difference -₹8.00|Online: expected ₹198.00 · Difference ₹-8.00/)).toBeTruthy()
+  })
+})
