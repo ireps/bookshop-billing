@@ -52,9 +52,10 @@ async function createPack() {
   await addBook(/^Publisher Book/)
   expect(input('OnlyCartoons share for Test Book (%)').value).toBe('50')
   expect(input('OnlyCartoons share for Publisher Book (%)').value).toBe('30')
-  const parts = Number(input('Share of pack price for Test Book (%)').value) + Number(input('Share of pack price for Publisher Book (%)').value)
-  expect(parts).toBe(100)
-  expect(screen.getByText('Shares add up to 100%')).toBeTruthy()
+  // A book comes in at its sale price, and the pack price is the books' prices added up.
+  expect(input('Price of Test Book in the pack (₹)').value).toBe('198.00')
+  expect(input('Price of Publisher Book in the pack (₹)').value).toBe('270.00')
+  expect(input('Pack price in rupees').value).toBe('468.00')
   change('Pack name', 'Duo')
   change('Pack price in rupees', '400')
   fireEvent.click(screen.getByRole('button', { name: 'Save pack' }))
@@ -108,25 +109,93 @@ describe('Combo packs tab', () => {
     expect(await screen.findByText(/Warn duo has an inactive book: Publisher Book/)).toBeTruthy()
   })
 
-  it('keeps parts the user typed when books are added or removed, and spreads by MRP only when asked', async () => {
+  it('sets each book’s price in the pack, and the pack price follows', async () => {
+    await openTab()
+    await addBook(/^Test Book/)
+    await addBook(/^Publisher Book/)
+    change('Price of Test Book in the pack (₹)', '150')
+    change('Price of Publisher Book in the pack (₹)', '250')
+    expect(input('Pack price in rupees').value).toBe('400.00')
+    change('Pack name', 'Priced')
+    fireEvent.click(screen.getByRole('button', { name: 'Save pack' }))
+    expect(await screen.findByText('Combo pack saved.')).toBeTruthy()
+    const [pack] = await new ComboPackService(repository).list()
+    expect(pack.pricePaise).toBe(40000)
+    expect(pack.items.map((item) => item.pricePaise)).toEqual([15000, 25000])
+  })
+
+  it('a new pack price is spread over the books by their prices; Spread by MRP spreads it by MRP', async () => {
+    await openTab()
+    await addBook(/^Test Book/)
+    await addBook(/^Publisher Book/)
+    change('Price of Test Book in the pack (₹)', '100')
+    change('Price of Publisher Book in the pack (₹)', '300')
+    change('Pack price in rupees', '200')
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('50.00')
+    expect(input('Price of Publisher Book in the pack (₹)').value).toBe('150.00')
+    fireEvent.click(screen.getByRole('button', { name: 'Spread by MRP' }))
+    // MRPs ₹220 and ₹300.
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('84.62')
+    expect(input('Price of Publisher Book in the pack (₹)').value).toBe('115.38')
+    expect(input('Pack price in rupees').value).toBe('200')
+  })
+
+  it('keeps typed prices when a book is added or removed', async () => {
     const books = new BookService(repository)
     const third = await books.createBook({ title: 'Third Book', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
     await books.createSupply({ bookId: third.id, settlementPartnerId: shop.creatorId, mrpPaise: 10000, effectiveDate: '2026-01-01', active: true })
     await openTab()
     await addBook(/^Test Book/)
     await addBook(/^Publisher Book/)
-    change('Share of pack price for Test Book (%)', '70')
-    change('Share of pack price for Publisher Book (%)', '30')
+    change('Price of Test Book in the pack (₹)', '150')
     await addBook(/^Third Book/)
-    expect(input('Share of pack price for Test Book (%)').value).toBe('70')
-    expect(input('Share of pack price for Publisher Book (%)').value).toBe('30')
-    expect(input('Share of pack price for Third Book (%)').value).toBe('0')
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('150')
+    // Third Book: MRP ₹100, sale price ₹90.
+    expect(input('Price of Third Book in the pack (₹)').value).toBe('90.00')
+    expect(input('Pack price in rupees').value).toBe('510.00')
     fireEvent.click(screen.getByRole('button', { name: 'Remove Third Book' }))
-    expect(input('Share of pack price for Test Book (%)').value).toBe('70')
-    expect(input('Share of pack price for Publisher Book (%)').value).toBe('30')
-    fireEvent.click(screen.getByRole('button', { name: 'Spread by MRP' }))
-    expect(input('Share of pack price for Test Book (%)').value).toBe('42')
-    expect(input('Share of pack price for Publisher Book (%)').value).toBe('58')
+    expect(input('Pack price in rupees').value).toBe('420.00')
+  })
+
+  it('shows book prices for a pack saved with shares only', async () => {
+    await new ComboPackService(repository).create({ name: 'Old duo', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 2500, storeShareBps: 4000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 7500, storeShareBps: 2000 },
+    ] })
+    await openTab()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Old duo' }))
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('100.00')
+    expect(input('Price of Publisher Book in the pack (₹)').value).toBe('300.00')
+    expect(input('Pack price in rupees').value).toBe('400.00')
+  })
+
+  it('adds another pack’s books, with their prices and shares, to a new pack', async () => {
+    const books = new BookService(repository)
+    const third = await books.createBook({ title: 'Third Book', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
+    await books.createSupply({ bookId: third.id, settlementPartnerId: shop.creatorId, mrpPaise: 10000, effectiveDate: '2026-01-01', active: true })
+    await new ComboPackService(repository).create({ name: 'Duo', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, storeShareBps: 4000, pricePaise: 15000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, storeShareBps: 2000, pricePaise: 25000 },
+    ] })
+    await openTab()
+    await addBook(/^Third Book/)
+    const select = await screen.findByLabelText('Add combo pack') as HTMLSelectElement
+    const option = Array.from(select.options).find((item) => item.text.startsWith('Duo'))!
+    fireEvent.change(select, { target: { value: option.value } })
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('150.00')
+    expect(input('Price of Publisher Book in the pack (₹)').value).toBe('250.00')
+    expect(input('OnlyCartoons share for Test Book (%)').value).toBe('40')
+    expect(input('OnlyCartoons share for Publisher Book (%)').value).toBe('20')
+    expect(input('Pack price in rupees').value).toBe('490.00')
+    // A pack whose books are all in already adds nothing, and says so.
+    fireEvent.change(select, { target: { value: option.value } })
+    expect(screen.getByText(/Test Book, Publisher Book (are )?already in this pack/)).toBeTruthy()
+    change('Pack name', 'Trio')
+    fireEvent.click(screen.getByRole('button', { name: 'Save pack' }))
+    expect(await screen.findByText('Combo pack saved.')).toBeTruthy()
+    const trio = (await new ComboPackService(repository).list()).find((pack) => pack.name === 'Trio')!
+    expect(trio.pricePaise).toBe(49000)
+    expect(trio.items).toHaveLength(3)
   })
 })
 

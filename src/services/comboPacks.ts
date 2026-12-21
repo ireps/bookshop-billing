@@ -1,6 +1,6 @@
 import type { LocalRepository } from '../db/localRepository'
 import { toLocalRecord } from '../db/localRepository'
-import { supplyPriceAtDate } from '../domain/pricing'
+import { largestRemainderAllocation, supplyPriceAtDate } from '../domain/pricing'
 import { todayLocal } from '../domain/dates'
 import type { ComboPackItem, EntityEnvelope } from '../types/domain'
 
@@ -46,6 +46,27 @@ export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'item
   if (checkMrp && pack.pricePaise > totalMrp) throw new Error('Pack price cannot be more than the books’ total MRP')
 }
 
+/**
+ * When every book has its own price in the pack, the pack price is those prices added up and the
+ * shares are worked out from them. Packs saved with shares only are returned unchanged.
+ */
+export function withBookPrices<T extends Pick<ComboPack, 'pricePaise' | 'items'>>(pack: T): T {
+  if (!pack.items.length || !pack.items.every((item) => item.pricePaise !== undefined)) return pack
+  const prices = pack.items.map((item) => item.pricePaise as number)
+  if (prices.some((price) => !Number.isSafeInteger(price) || price < 0)) throw new Error('Each book’s price in the pack must be zero or more')
+  const total = prices.reduce((sum, price) => sum + price, 0)
+  if (total <= 0) throw new Error('Pack price must be more than zero')
+  if (pack.pricePaise !== total) throw new Error('The books’ prices in the pack must add up to the pack price')
+  const shares = largestRemainderAllocation(prices, 10_000)
+  return { ...pack, items: pack.items.map((item, index) => ({ ...item, packShareBps: shares[index] })) }
+}
+
+/** Each book's price in the pack: its own price, or (for older packs) its share of the pack price. */
+export function bookPricesInPack(pack: Pick<ComboPack, 'pricePaise' | 'items'>): number[] {
+  if (pack.items.every((item) => item.pricePaise !== undefined)) return pack.items.map((item) => item.pricePaise as number)
+  return largestRemainderAllocation(pack.items.map((item) => item.packShareBps), pack.pricePaise)
+}
+
 /** Splits a bill's lines into the packs sold on it (for editing the bill) and its ordinary lines. */
 export function packsOnBill(lines: SalesLine[]) {
   const packs = new Map<string, number>()
@@ -65,7 +86,8 @@ export class ComboPackService {
 
   list() { return this.repository.getAll('ComboPack') as Promise<ComboPack[]> }
 
-  async create(input: { name: string; pricePaise: number; items: ComboPackItem[]; active: boolean }) {
+  async create(raw: { name: string; pricePaise: number; items: ComboPackItem[]; active: boolean }) {
+    const input = withBookPrices(raw)
     const supplies = await this.supplies()
     validatePack(input, supplies)
     refuseInactive(inactiveBooksInPack(input, supplies, await this.books()))
@@ -74,7 +96,8 @@ export class ComboPackService {
     return pack
   }
 
-  async update(pack: ComboPack, reason: string) {
+  async update(raw: ComboPack, reason: string) {
+    const pack = withBookPrices(raw)
     if (!reason.trim()) throw new Error('A reason for editing the pack is required')
     const previous = (await this.list()).find((item) => item.id === pack.id)
     if (!previous) throw new Error('Combo pack not found')

@@ -210,3 +210,55 @@ describe('Deleting combo packs', () => {
     expect((await packs().list())[0].active).toBe(false)
   })
 })
+
+describe('Book prices inside a pack', () => {
+  const priced = (testPrice: number, publisherPrice: number, pricePaise = testPrice + publisherPrice) => packs().create({
+    name: 'Priced duo', pricePaise, active: true,
+    items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, storeShareBps: 4000, pricePaise: testPrice },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, storeShareBps: 2000, pricePaise: publisherPrice },
+    ],
+  })
+
+  it('saves each book’s price in the pack and works out the shares from them', async () => {
+    const pack = await priced(15000, 25000)
+    expect(pack.pricePaise).toBe(40000)
+    expect(pack.items.map((item) => item.pricePaise)).toEqual([15000, 25000])
+    expect(pack.items.map((item) => item.packShareBps)).toEqual([3750, 6250])
+  })
+
+  it('refuses a pack price that is not the books’ prices added up, and negative book prices', async () => {
+    await expect(priced(15000, 25000, 41000)).rejects.toThrow(/add up/)
+    await expect(priced(-100, 25000, 24900)).rejects.toThrow(/price/i)
+  })
+
+  it('sells each book at exactly its price in the pack', async () => {
+    const pack = await priced(13333, 26667)
+    await sellPack(pack.id, 3)
+    const { bill, lines } = await billLines('90')
+    expect(bill.netSalePaise).toBe(120000)
+    const byBook = new Map(lines.map((line) => [line.bookSupplyId, line.netSellingAmountPaise]))
+    expect(byBook.get(shop.supplyId)).toBe(39999)
+    expect(byBook.get(shop.publisherSupplyId)).toBe(80001)
+  })
+
+  it('splits a changed price on the bill by the books’ prices in the pack', async () => {
+    const pack = await priced(10000, 30000)
+    await sales().saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '91', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1, pricePaise: 20000 }], paymentMode: 'cash' })
+    const { lines } = await billLines('91')
+    const byBook = new Map(lines.map((line) => [line.bookSupplyId, line.netSellingAmountPaise]))
+    expect(byBook.get(shop.supplyId)).toBe(5000)
+    expect(byBook.get(shop.publisherSupplyId)).toBe(15000)
+  })
+
+  it('keeps the exact book amounts when a pack bill is edited without changes', async () => {
+    const pack = await priced(13333, 26667)
+    await sellPack(pack.id, 1)
+    const { bill } = await billLines('90')
+    await sales().saveSale({ editingBillId: bill.id, correctionReason: 'Recheck', fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], paymentMode: 'cash' })
+    const { lines } = await billLines('90')
+    const byBook = new Map(lines.map((line) => [line.bookSupplyId, line.netSellingAmountPaise]))
+    expect(byBook.get(shop.supplyId)).toBe(13333)
+    expect(byBook.get(shop.publisherSupplyId)).toBe(26667)
+  })
+})

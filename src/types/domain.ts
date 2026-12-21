@@ -2,7 +2,8 @@
 export interface SalesReturnLine { salesLineId: string; bookSupplyId: string; quantity: number; refundPaise: number; partnerEarningsReversalPaise: number }
 
 /** One book in a combo pack: its price line, its % of the pack price, and OnlyCartoons' % of that part. */
-export interface ComboPackItem { bookSupplyId: string; packShareBps: number; storeShareBps: number }
+/** pricePaise is the book's price inside the pack; packs saved before book prices existed have only packShareBps. */
+export interface ComboPackItem { bookSupplyId: string; packShareBps: number; storeShareBps: number; pricePaise?: number }
 
 /** A saved bill set aside for later: 'review' needs checking, 'pending' waits for the customer to come back. No kind means review (older flags). */
 /** The unsaved contents of a parked bill: books, packs and payment as typed at the till. */
