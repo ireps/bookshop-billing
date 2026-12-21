@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -43,18 +43,19 @@ export default function CashCheckForm({ editing, result, onResult, onEditingChan
   // The day's bills with their cash and online amounts, so a bill paid the other way can be switched in one tap.
   const checkFairId = editing?.fairId ?? fairId
   const checkDate = useWatch({ control, name: 'businessDate' })
-  const [day, setDay] = useState<Awaited<ReturnType<ReconciliationService['dayBills']>>>()
+  const dayKey = checkFairId && /^\d{4}-\d{2}-\d{2}$/.test(checkDate ?? '') ? `${checkFairId}|${checkDate}` : ''
+  const [loadedDay, setLoadedDay] = useState<{ key: string; version: number; data: Awaited<ReturnType<ReconciliationService['dayBills']>> }>()
+  const [dayVersion, setDayVersion] = useState(0)
   const [switching, setSwitching] = useState('')
-  const loadDay = useCallback(async () => {
-    if (!checkFairId || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate ?? '')) { setDay(undefined); return }
-    setDay(await new ReconciliationService(repository).dayBills(checkFairId, checkDate))
-  }, [checkFairId, checkDate])
   useEffect(() => {
+    if (!dayKey) return
     let cancelled = false
-    if (!checkFairId || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate ?? '')) return
-    void new ReconciliationService(repository).dayBills(checkFairId, checkDate).then((loaded) => { if (!cancelled) setDay(loaded) })
+    const [loadFair, loadDate] = dayKey.split('|')
+    void new ReconciliationService(repository).dayBills(loadFair, loadDate).then((data) => { if (!cancelled) setLoadedDay({ key: dayKey, version: dayVersion, data }) })
     return () => { cancelled = true }
-  }, [checkFairId, checkDate])
+  }, [dayKey, dayVersion])
+  // Only the chosen fair and day's bills are shown, never an earlier day's still on screen.
+  const day = loadedDay && loadedDay.key === dayKey ? loadedDay.data : undefined
 
   async function switchMode(billId: string, label: string, mode: 'cash' | 'online') {
     setError(''); setMessage('')
@@ -62,7 +63,12 @@ export default function CashCheckForm({ editing, result, onResult, onEditingChan
     try {
       await new SalesService(repository).switchPaymentMode(billId, mode)
       setMessage(`Bill ${label} is now ${mode === 'cash' ? 'cash' : 'online'}.`)
-      await loadDay()
+      setDayVersion((current) => current + 1)
+      // A saved cash check for this day was worked out again: show the new figures.
+      if (result && result.fairId === checkFairId && result.businessDate === checkDate) {
+        const updated = (await repository.getAll('DailyClosing')).find((item): item is Rec<'DailyClosing'> => item.type === 'DailyClosing' && item.id === result.id)
+        if (updated) onResult(updated)
+      }
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Payment not switched') }
     finally { setSwitching('') }

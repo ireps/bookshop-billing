@@ -137,6 +137,9 @@ export default function Bills() {
     }
   }
 
+  // Only ticked bills still shown count: a filter change hides the others, and they are left alone.
+  const shownSelected = results.slice(0, SHOWN).filter((item) => selected.has(item.id))
+
   function toggleSelected(id: string) {
     setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   }
@@ -146,7 +149,7 @@ export default function Bills() {
     setError(''); setMessage('')
     setBusy(true)
     try {
-      const { changed, skipped } = await sales.changeBillDates([...selected], newDate, reason)
+      const { changed, skipped } = await sales.changeBillDates(shownSelected.map((item) => item.id), newDate, reason)
       const moved = `${changed} ${changed === 1 ? 'bill' : 'bills'} moved to ${newDate}.`
       setMessage(skipped.length ? `${moved} Not moved: ${skipped.map((item) => `${item.label} (${item.why})`).join('; ')}.` : moved)
       setChangingDate(false); setSelected(new Set()); setSelecting(false)
@@ -201,7 +204,7 @@ export default function Bills() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
     {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} initialKind={detail.bill.review?.kind} onConfirm={(note, kind) => void changeReview(note, kind)} onCancel={() => setReviewDialog(undefined)} />}
-    {changingDate && <ChangeDateDialog count={selected.size} busy={busy} onConfirm={(newDate, reason) => void changeDates(newDate, reason)} onCancel={() => setChangingDate(false)} />}
+    {changingDate && <ChangeDateDialog count={shownSelected.length} busy={busy} onConfirm={(newDate, reason) => void changeDates(newDate, reason)} onCancel={() => setChangingDate(false)} />}
     {recordingShort && detail && <ShortPaymentDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(paise, reason) => void recordShort(paise, reason)} onCancel={() => setRecordingShort(false)} />}
     {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} kind={detail.bill.review?.kind ?? 'review'} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -309,7 +312,7 @@ export default function Bills() {
       <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle>
         {selecting && <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setSelected(new Set(results.slice(0, SHOWN).map((bill) => bill.id)))}>Select all shown</Button>
-          <Button disabled={selected.size === 0} onClick={() => setChangingDate(true)}>Change date ({selected.size})</Button>
+          <Button disabled={shownSelected.length === 0} onClick={() => setChangingDate(true)}>Change date ({shownSelected.length})</Button>
         </div>}
       </CardHeader>
       {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table>

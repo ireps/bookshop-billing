@@ -192,6 +192,22 @@ describe('Bills screen', () => {
     expect((await bill('12')).businessDate).toBe('2026-12-21')
   })
 
+  it('only changes the date of ticked bills that are still shown', async () => {
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 22' }))
+    fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairBId } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Change date (1)' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('New date'), { target: { value: '2026-12-21' } })
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Wrong date' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change date' }))
+    expect(await screen.findByText('1 bill moved to 2026-12-21.')).toBeTruthy()
+    expect((await bill('11')).businessDate).toBe('2026-12-19')
+    expect((await bill('22', shop.fairBId)).businessDate).toBe('2026-12-21')
+  })
+
   it('Select all ticks every bill shown', async () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
@@ -219,5 +235,9 @@ describe('Finance → cash check: the day’s bills with a cash/online switch', 
     fireEvent.change(within(check).getByLabelText('Online received (PhonePe) (₹)'), { target: { value: '190' } })
     fireEvent.click(within(check).getByRole('button', { name: 'Calculate and close day' }))
     expect(await within(check).findByText(/Online: expected ₹198.00 · Difference -₹8.00|Online: expected ₹198.00 · Difference ₹-8.00/)).toBeTruthy()
+    // Switching after the check is saved updates the result shown.
+    fireEvent.click(within(list).getByRole('button', { name: 'Switch A · 12 to cash' }))
+    expect(await within(check).findByText('Cash: expected ₹198.00 · Difference ₹-198.00')).toBeTruthy()
+    expect(within(check).getByText('Online: expected ₹0.00 · Difference ₹190.00')).toBeTruthy()
   })
 })
