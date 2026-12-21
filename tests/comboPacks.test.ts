@@ -262,3 +262,39 @@ describe('Book prices inside a pack', () => {
     expect(byBook.get(shop.publisherSupplyId)).toBe(26667)
   })
 })
+
+describe('Book prices inside a pack (review fixes)', () => {
+  it('refuses a book priced above its own MRP in the pack', async () => {
+    await expect(packs().create({ name: 'Odd', pricePaise: 30000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, storeShareBps: 4000, pricePaise: 25000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, storeShareBps: 2000, pricePaise: 5000 },
+    ] })).rejects.toThrow(/Test Book.*MRP/)
+  })
+
+  it('an older pack can be renamed from the form (with book prices) without the MRP check or its shares changing', async () => {
+    const old = await duo()
+    // MRP of Test Book drops so the pack price is now above the total MRP.
+    const supply = (await repository.getAll('BookSupply') as Extract<EntityEnvelope, { type: 'BookSupply' }>[]).find((item) => item.id === shop.supplyId)!
+    await repository.put({ ...supply, priceHistory: [{ effectiveDate: '2026-01-01', mrpPaise: 5000, salePricePaise: 5000 }] } as never, supply.id)
+    await packs().update({ ...old, name: 'Duo renamed', items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, storeShareBps: 4000, pricePaise: 20000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, storeShareBps: 2000, pricePaise: 20000 },
+    ] }, 'Rename')
+    const [saved] = await packs().list()
+    expect(saved.name).toBe('Duo renamed')
+    expect(saved.items.map((item) => item.packShareBps)).toEqual([5000, 5000])
+  })
+
+  it('editing a pack bill to a smaller quantity sells each book at the pack’s own prices', async () => {
+    const pack = await packs().create({ name: 'Thirds', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, storeShareBps: 4000, pricePaise: 13333 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, storeShareBps: 2000, pricePaise: 26667 },
+    ] })
+    await sellPack(pack.id, 3)
+    const { bill } = await billLines('90')
+    await sales().saveSale({ editingBillId: bill.id, correctionReason: 'Fewer', fairId: shop.fairAId, billBookCode: 'A', billNumber: '90', businessDate: '2026-12-20', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], paymentMode: 'cash' })
+    const byBook = new Map((await billLines('90')).lines.map((line) => [line.bookSupplyId, line.netSellingAmountPaise]))
+    expect(byBook.get(shop.supplyId)).toBe(13333)
+    expect(byBook.get(shop.publisherSupplyId)).toBe(26667)
+  })
+})

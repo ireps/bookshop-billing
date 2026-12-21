@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { ComboPackService, bookPricesInPack, inactiveBooksInPack, inactivePackMessage, type ComboPack } from '../../services/comboPacks'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
@@ -35,6 +35,9 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   const [items, setItems] = useState<DraftItem[]>([])
   const [adding, setAdding] = useState('')
   const [packNote, setPackNote] = useState('')
+  // While a pack price is being typed, it is spread by the book prices from before typing began,
+  // so a keystroke's rounding can't wipe out a small book price.
+  const spreadBase = useRef<number[] | null>(null)
 
   const loadPacks = useCallback(async () => { setPacks(await new ComboPackService(repository).list()) }, [])
   useEffect(() => {
@@ -52,7 +55,7 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   const salePriceOf = (id: string) => { const supply = supplyOf(id); return supply ? supplyPriceAtDate(supply, today).salePricePaise : 0 }
 
   /** Sets the book rows, and the pack price to their prices added up. */
-  function setRows(list: DraftItem[]) { setItems(list); setPrice(list.length ? rupees(sumOf(list)) : '') }
+  function setRows(list: DraftItem[]) { spreadBase.current = null; setItems(list); setPrice(list.length ? rupees(sumOf(list)) : '') }
 
   /** Spreads a pack price over the books by the given weights (paise), to the paisa. */
   function spreadOver(list: DraftItem[], total: number, weights: number[]): DraftItem[] {
@@ -66,8 +69,11 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
     setPrice(text)
     const total = Math.round(Number(text) * 100)
     if (!text.trim() || !Number.isFinite(total) || total <= 0) return
-    const byPrice = items.map((item) => toPaise(item.price))
-    const weights = byPrice.some((weight) => weight > 0) ? byPrice : items.map((item) => mrpOf(item.bookSupplyId))
+    if (!spreadBase.current || spreadBase.current.length !== items.length) {
+      const byPrice = items.map((item) => toPaise(item.price))
+      spreadBase.current = byPrice.some((weight) => weight > 0) ? byPrice : items.map((item) => mrpOf(item.bookSupplyId))
+    }
+    const weights = spreadBase.current
     setItems((list) => spreadOver(list, total, weights))
   }
 
@@ -101,6 +107,7 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   }
 
   function edit(pack: ComboPack) {
+    spreadBase.current = null
     const prices = bookPricesInPack(pack)
     setEditingId(pack.id); setName(pack.name); setPrice(rupees(pack.pricePaise)); setActive(pack.active); setReason(''); setPackNote('')
     setItems(pack.items.map((item, index) => ({ bookSupplyId: item.bookSupplyId, price: rupees(prices[index]), share: percent(item.storeShareBps) })))
@@ -110,8 +117,11 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
   const patchItem = (id: string, patch: Partial<DraftItem>) => setItems((list) => list.map((item) => item.bookSupplyId === id ? { ...item, ...patch } : item))
   function changeBookPrice(id: string, text: string) {
     const next = items.map((item) => item.bookSupplyId === id ? { ...item, price: text } : item)
+    spreadBase.current = null
     setItems(next); setPrice(rupees(sumOf(next)))
   }
+  /** On leaving the pack price box it shows what will be saved: the books' prices added up. */
+  function settlePackPrice() { spreadBase.current = null; setPrice(items.length ? rupees(sumOf(items)) : '') }
   const pricePaise = sumOf(items)
   const totalMrp = items.reduce((sum, item) => sum + mrpOf(item.bookSupplyId), 0)
 
@@ -148,7 +158,7 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
       <CardContent className="grid gap-4">
         <FormGrid>
           <Field label="Pack name"><input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-          <Field label="Pack price in rupees"><input type="number" min="0" step="0.01" value={price} onChange={(event) => changePackPrice(event.target.value)} /></Field>
+          <Field label="Pack price in rupees"><input type="number" min="0" step="0.01" value={price} onChange={(event) => changePackPrice(event.target.value)} onBlur={settlePackPrice} /></Field>
           {editing && <Field label="Reason for change"><input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>}
           {editing && <label className="flex items-center gap-3 self-end pb-3 text-sm font-medium">
             <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={active} onChange={(event) => setActive(event.target.checked)} />
@@ -218,7 +228,7 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
           </dl>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="text-muted-foreground">To set the pack price and split it by the books’ MRP instead, type the pack price and tap Spread by MRP.</p>
-            <Button size="sm" variant="outline" onClick={() => setItems((list) => spreadOver(list, pricePaise, list.map((item) => mrpOf(item.bookSupplyId))))}>Spread by MRP</Button>
+            <Button size="sm" variant="outline" onClick={() => { const typed = toPaise(price) || pricePaise; const next = spreadOver(items, typed, items.map((item) => mrpOf(item.bookSupplyId))); spreadBase.current = null; setItems(next); setPrice(rupees(sumOf(next))) }}>Spread by MRP</Button>
           </div>
         </div>}
       </CardContent>

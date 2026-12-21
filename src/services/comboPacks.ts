@@ -29,7 +29,7 @@ function refuseInactive(titles: string[]) {
 }
 
 /** Checks a pack against its books' current MRPs. Throws a message for the screen. */
-export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal(), checkMrp = true) {
+export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'items'>, supplies: Supply[], date = todayLocal(), checkMrp = true, books?: Book[]) {
   if (!pack.name.trim()) throw new Error('Pack name is required')
   if (pack.items.length < 2) throw new Error('A combo pack needs at least two books')
   if (new Set(pack.items.map((item) => item.bookSupplyId)).size !== pack.items.length) throw new Error('A book is in the pack twice')
@@ -40,6 +40,11 @@ export function validatePack(pack: Pick<ComboPack, 'name' | 'pricePaise' | 'item
     totalMrp += supplyPriceAtDate(supply, date).mrpPaise
     if (!Number.isInteger(item.packShareBps) || item.packShareBps < 0 || item.packShareBps > 10_000) throw new Error('Each book’s part of the pack price must be between 0% and 100%')
     if (!Number.isInteger(item.storeShareBps) || item.storeShareBps < 0 || item.storeShareBps > 10_000) throw new Error('OnlyCartoons share must be between 0% and 100%')
+    const mrp = supplyPriceAtDate(supply, date).mrpPaise
+    if (checkMrp && item.pricePaise !== undefined && item.pricePaise > mrp) {
+      const title = books?.find((book) => book.id === supply.bookId)?.title ?? 'A book'
+      throw new Error(`${title} can’t be priced above its MRP (₹${(mrp / 100).toFixed(2)}) in the pack`)
+    }
   }
   if (pack.items.reduce((sum, item) => sum + item.packShareBps, 0) !== 10_000) throw new Error('The books’ parts of the pack price must add up to 100%')
   if (!Number.isSafeInteger(pack.pricePaise) || pack.pricePaise <= 0) throw new Error('Pack price must be more than zero')
@@ -89,22 +94,28 @@ export class ComboPackService {
   async create(raw: { name: string; pricePaise: number; items: ComboPackItem[]; active: boolean }) {
     const input = withBookPrices(raw)
     const supplies = await this.supplies()
-    validatePack(input, supplies)
-    refuseInactive(inactiveBooksInPack(input, supplies, await this.books()))
+    const books = await this.books()
+    validatePack(input, supplies, todayLocal(), true, books)
+    refuseInactive(inactiveBooksInPack(input, supplies, books))
     const pack: ComboPack = { type: 'ComboPack', id: crypto.randomUUID(), ...input, name: input.name.trim(), updatedAt: new Date().toISOString() }
     await this.repository.put(pack, pack.id)
     return pack
   }
 
   async update(raw: ComboPack, reason: string) {
-    const pack = withBookPrices(raw)
     if (!reason.trim()) throw new Error('A reason for editing the pack is required')
-    const previous = (await this.list()).find((item) => item.id === pack.id)
+    const previous = (await this.list()).find((item) => item.id === raw.id)
     if (!previous) throw new Error('Combo pack not found')
-    // Only a new price or new books are checked against today's MRP, so an old pack can still be renamed or made inactive.
-    const termsChanged = pack.pricePaise !== previous.pricePaise || JSON.stringify(pack.items) !== JSON.stringify(previous.items)
+    // Only a new price, new books or new shares are checked against today's MRP, so an old pack can still be renamed or made inactive.
+    // Book prices are compared as amounts, so a pack saved with shares only keeps its shares when its terms don't change.
+    const termsOf = (item: Pick<ComboPack, 'pricePaise' | 'items'>) => {
+      const prices = bookPricesInPack(item)
+      return JSON.stringify([item.pricePaise, item.items.map((entry, index) => [entry.bookSupplyId, entry.storeShareBps, prices[index]])])
+    }
+    const termsChanged = termsOf(raw) !== termsOf(previous)
+    const pack = termsChanged ? withBookPrices(raw) : { ...raw, pricePaise: previous.pricePaise, items: previous.items }
     const supplies = await this.supplies()
-    validatePack(pack, supplies, todayLocal(), termsChanged)
+    validatePack(pack, supplies, todayLocal(), termsChanged, await this.books())
     // Books already in the pack may have gone inactive since; only books being added must be active.
     const before = new Set(previous.items.map((item) => item.bookSupplyId))
     refuseInactive(inactiveBooksInPack(pack, supplies, await this.books(), (id) => !before.has(id)))

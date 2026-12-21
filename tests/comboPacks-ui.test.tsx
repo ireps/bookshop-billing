@@ -137,7 +137,7 @@ describe('Combo packs tab', () => {
     // MRPs ₹220 and ₹300.
     expect(input('Price of Test Book in the pack (₹)').value).toBe('84.62')
     expect(input('Price of Publisher Book in the pack (₹)').value).toBe('115.38')
-    expect(input('Pack price in rupees').value).toBe('200')
+    expect(input('Pack price in rupees').value).toBe('200.00')
   })
 
   it('keeps typed prices when a book is added or removed', async () => {
@@ -219,5 +219,35 @@ describe('Add book list when price lines are inactive', () => {
     for (const supply of await repository.getAll('BookSupply') as { id: string }[]) await repository.delete(supply.id)
     await openTab()
     expect(await screen.findByText(/No price lines yet/)).toBeTruthy()
+  })
+})
+
+describe('Combo pack form (review fixes)', () => {
+  it('typing a pack price keyboard-stroke by stroke keeps every book’s part', async () => {
+    await openTab()
+    await addBook(/^Test Book/)
+    await addBook(/^Publisher Book/)
+    change('Price of Test Book in the pack (₹)', '100')
+    change('Price of Publisher Book in the pack (₹)', '0.01')
+    for (const text of ['1', '15', '150']) change('Pack price in rupees', text)
+    expect(Number(input('Price of Publisher Book in the pack (₹)').value)).toBeGreaterThan(0)
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('149.99')
+  })
+
+  it('Spread by MRP spreads the pack price that was typed', async () => {
+    await openTab()
+    await addBook(/^Test Book/)
+    await addBook(/^Publisher Book/)
+    change('Pack price in rupees', '260')
+    fireEvent.click(screen.getByRole('button', { name: 'Spread by MRP' }))
+    expect(input('Price of Test Book in the pack (₹)').value).toBe('110.00')
+    expect(input('Price of Publisher Book in the pack (₹)').value).toBe('150.00')
+  })
+
+  it('a pack price that can’t be spread goes back to the books’ total when you leave the box', async () => {
+    await openTab()
+    change('Pack price in rupees', '300')
+    fireEvent.blur(input('Pack price in rupees'))
+    expect(input('Pack price in rupees').value).toBe('')
   })
 })

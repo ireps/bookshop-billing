@@ -356,8 +356,11 @@ export class SalesService {
         terms = { ...terms, pricePaise }
       }
       const weights = terms.items.map((item) => item.weight)
-      const byWeight = weights.every((weight) => weight !== undefined) && weights.reduce((sum: number, weight) => sum + (weight ?? 0), 0) > 0
-      const parts = largestRemainderAllocation(byWeight ? weights as number[] : terms.items.map((item) => item.packShareBps), terms.pricePaise * quantity)
+      const total = (list: (number | undefined)[]) => list.every((weight) => weight !== undefined) ? list.reduce((sum: number, weight) => sum + (weight ?? 0), 0) : 0
+      const shares = terms.items.map((item) => item.packShareBps)
+      // Weights that add up to nothing fall back to the shares, then to equal parts, so a split never fails.
+      const chosen = total(weights) > 0 ? weights as number[] : total(shares) > 0 ? shares : terms.items.map(() => 1)
+      const parts = largestRemainderAllocation(chosen, terms.pricePaise * quantity)
       return terms.items.map((item, index) => {
         const supply = supplies.find((entry) => entry.id === item.bookSupplyId)
         if (!supply) throw new Error(`A book in ${terms.name} was not found`)
