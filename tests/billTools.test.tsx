@@ -185,7 +185,7 @@ describe('Bills screen', () => {
     await sale()
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select bill A · 11' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
     fireEvent.click(screen.getByRole('button', { name: 'Change date (2)' }))
     const dialog = await screen.findByRole('dialog')
@@ -200,7 +200,7 @@ describe('Bills screen', () => {
   it('only changes the date of ticked bills that are still shown', async () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select bill A · 11' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 22' }))
     fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairBId } })
     fireEvent.click(await screen.findByRole('button', { name: 'Change date (1)' }))
@@ -218,7 +218,7 @@ describe('Bills screen', () => {
     await sales.voidSale((await bill('12')).id, 'mistake')
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select bill A · 11' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
     fireEvent.click(screen.getByRole('button', { name: 'Change date (2)' }))
     const dialog = await screen.findByRole('dialog')
@@ -234,6 +234,7 @@ describe('Bills screen', () => {
 
   it('Select all ticks every bill shown', async () => {
     render(<Bills />)
+    await screen.findByRole('button', { name: 'Open bill A · 22' })
     fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
     expect(screen.getByRole('button', { name: 'Change date (2)' })).toBeTruthy()
