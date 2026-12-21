@@ -8,7 +8,7 @@ export function ChangeDateDialog({ count, busy = false, onConfirm, onCancel }: {
   const [date, setDate] = useState('')
   const [reason, setReason] = useState('')
   return <Dialog title={`Change the date of ${count} ${count === 1 ? 'bill' : 'bills'}`} onClose={onCancel}
-    description="Each bill moves with its stock and partner earnings. Void bills, bills of closed fairs, days with a saved cash check, and bills with an earlier return are left as they are."
+    description="Each bill moves with its stock and partner earnings. Void bills, bills of closed fairs and bills with an earlier return are left as they are. Saved cash checks for these days are worked out again."
     footer={<>
       <Button variant="outline" onClick={onCancel}>Cancel</Button>
       <Button disabled={busy || !date || !reason.trim()} onClick={() => onConfirm(date, reason)}>Change date</Button>

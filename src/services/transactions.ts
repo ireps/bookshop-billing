@@ -823,26 +823,30 @@ export class SalesService {
 
   /**
    * Moves bills to another business date, with their stock movements and partner earnings. Bills that can't move
-   * (void, closed fair, a saved cash check on either day, a return dated before the new date) are left as they are
-   * and listed with the reason.
+   * (void, closed fair, a return dated before the new date) are left as they are and listed with the reason. Saved
+   * cash checks for the days the bills leave or join are worked out again.
    */
   async changeBillDates(billIds: string[], businessDate: string, reason: string) {
     validateBusinessDate(businessDate)
     if (!reason.trim()) throw new Error('A reason is required')
     return this.repository.transaction(async () => {
-      const [bills, fairs, closings, returns, movements, ledger] = await Promise.all([
+      const [bills, fairs, closings, returns, movements, ledger, payments, expenses, settlements] = await Promise.all([
         this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
         this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
         this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
         this.repository.getAll('SalesReturn') as Promise<SalesReturn[]>,
         this.repository.getAll('InventoryMovement') as Promise<Extract<EntityEnvelope, { type: 'InventoryMovement' }>[]>,
         this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+        this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+        this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
+        this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
       ])
       const now = new Date().toISOString()
       const changes: EntityEnvelope[] = []
+      const movedBills = new Map<string, SalesBillRecord>()
+      const touchedDays = new Set<string>()
       const skipped: { label: string; why: string }[] = []
       let changed = 0
-      const checked = (fairId: string, date: string) => closings.some((item) => item.fairId === fairId && item.businessDate === date)
       for (const id of new Set(billIds)) {
         const original = bills.find((item) => item.id === id)
         if (!original) continue
@@ -852,17 +856,21 @@ export class SalesService {
         const why = original.businessDate === businessDate ? `already on ${businessDate}`
           : original.status !== 'posted' ? 'it is void'
           : !fair || fair.status === 'closed' ? `${fair?.name ?? 'its fair'} is closed`
-          : checked(original.fairId, original.businessDate) ? `the cash check for ${original.businessDate} is saved`
-          : checked(original.fairId, businessDate) ? `the cash check for ${businessDate} is saved`
           : firstReturn && firstReturn < businessDate ? `it has a return dated ${firstReturn}`
           : ''
         if (why) { skipped.push({ label, why }); continue }
         const bill: SalesBillRecord = { ...original, businessDate, updatedAt: now }
         changes.push(bill)
+        movedBills.set(id, bill)
+        touchedDays.add(`${original.fairId}|${original.businessDate}`).add(`${original.fairId}|${businessDate}`)
         for (const movement of movements) if (movement.sourceType === 'SalesBill' && movement.sourceId === id) changes.push({ ...movement, businessDate, updatedAt: now })
         for (const entry of ledger) if (entry.sourceType === 'SalesBill' && entry.sourceId === id) changes.push({ ...entry, businessDate, updatedAt: now })
         changes.push({ type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: id, operation: 'date-changed', beforeSnapshot: { businessDate: original.businessDate }, afterSnapshot: { businessDate }, reason: reason.trim(), createdAt: now })
         changed += 1
+      }
+      const billsAfter = bills.map((item) => movedBills.get(item.id) ?? item)
+      for (const closing of closings) {
+        if (touchedDays.has(`${closing.fairId}|${closing.businessDate}`)) changes.push(recalculatedClosing(closing, { bills: billsAfter, payments, expenses, settlements, returns }, now))
       }
       this.repository.requireTransaction()
       if (changes.length) await this.repository.applyChanges(changes.map((payload) => toLocalRecord(payload, payload.id)), [])

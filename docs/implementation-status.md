@@ -27,7 +27,7 @@ Status: complete by explicit owner authorization.
 
 ## Verified
 
-- 369 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
+- 370 unit and UI tests pass (`npm test`): pricing, transactions, database migration, form schemas, phase 1–4 audit work, and UI tests (happy-dom and Testing Library).
 - 3 Playwright end-to-end flows pass (`npm run e2e`, iPad landscape in Chromium against the production build): sale → void → daily cash check → fair close, a single-book return, and deleting a return and its bill.
 - TypeScript and production Vite build pass.
 - Lint (`oxlint --deny-warnings`) passes with no warnings. CI runs lint, tests, the build and the end-to-end flows.
@@ -185,7 +185,8 @@ Status: complete by explicit owner authorization.
   Bills: tapping a row opens its details; **Edit bill** opens it in Sales for editing (`billToEdit` in the app store).
 - Bills → **Select bills**: tick bills (or Select all shown), then **Change date** with a reason
   (`SalesService.changeBillDates`). Each bill moves with its sale stock movements and partner earnings. Void bills,
-  closed fairs, days with a saved cash check (old or new date) and bills with an earlier return are left out and listed.
+  closed fairs and bills with an earlier return are left out and listed on screen until closed. Saved cash checks for
+  the days the bills leave or join are worked out again.
 - Daily cash check: optional **Online received (PhonePe)**; the check stores expected and counted online and the
   difference. It lists the day's bills with a Cash / Online switch (`SalesService.switchPaymentMode`, not for split
   bills); a saved cash check for that day is recalculated when a bill is switched.
