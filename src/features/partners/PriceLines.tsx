@@ -13,7 +13,7 @@ import { StatusBadge } from '../../components/ui/badge'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
 import type { Book, Partner, Supply, TabProps } from './usePartnersData'
-import { money, priceErrors, type SupplyDraft } from './priceDraft'
+import { money, priceErrors, pricesAfter, replaceLaterLabel, type SupplyDraft } from './priceDraft'
 
 type Messages = Pick<TabProps, 'refresh' | 'setMessage' | 'setError'>
 
@@ -44,6 +44,7 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
         active: draft.active,
         lowStockThreshold: draft.lowStockThreshold.trim() === '' ? undefined : Number(draft.lowStockThreshold),
         correctionReason: draft.correctionReason,
+        replaceLaterPrices: draft.replaceLater,
       })
       onCancel()
       setMessage('Price line updated.')
@@ -90,11 +91,18 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
         <Field label="Supplier (who is paid)"><select value={draft.settlementPartnerId} onChange={(event) => onDraft({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
         <Field label="MRP (₹)"><input type="number" min="0" step="0.01" value={draft.mrp} onChange={(event) => onDraft({ mrp: event.target.value })} /></Field>
         <Field label="Sale price (₹)"><input type="number" min="0" step="0.01" value={draft.salePrice} onChange={(event) => onDraft({ salePrice: event.target.value })} /></Field>
-        <Field label="Price applies from (can be backdated)"><input type="date" value={draft.effectiveDate} onChange={(event) => onDraft({ effectiveDate: event.target.value })} /></Field>
+        <Field label="Price applies from (can be backdated)" hint="Bills dated before this keep the old price."><input type="date" value={draft.effectiveDate} onChange={(event) => onDraft({ effectiveDate: event.target.value })} /></Field>
         <Field label="Active"><select value={draft.active ? 'yes' : 'no'} onChange={(event) => onDraft({ active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></Field>
         <Field label="Low-stock alert at (blank = shop default)"><input type="number" min="0" inputMode="numeric" value={draft.lowStockThreshold} onChange={(event) => onDraft({ lowStockThreshold: event.target.value })} /></Field>
         <Field label="Reason for correction"><input value={draft.correctionReason} onChange={(event) => onDraft({ correctionReason: event.target.value })} /></Field>
       </FormGrid>
+      {(() => {
+        const later = pricesAfter(supply, draft.effectiveDate)
+        return later.length > 0 && <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={draft.replaceLater} onChange={(event) => onDraft({ replaceLater: event.target.checked })} />
+          {replaceLaterLabel(later)}
+        </label>
+      })()}
       <p className="text-sm text-muted-foreground">Bills already saved keep the price they were sold at. New bills dated on or after this date use the new price.</p>
       <CardFooter><Button disabled={!draft.correctionReason.trim()} onClick={() => void save()}>Save price</Button></CardFooter>
     </div>}
@@ -106,6 +114,7 @@ export function AddPriceForm({ book, partners, supplies, onDone, refresh, setMes
   book: Book; partners: Partner[]; supplies: Supply[]; onDone: () => void
 }) {
   const [values, setValues] = useState({ settlementPartnerId: book.creatorPartnerId, mrp: '', salePrice: '', effectiveDate: todayLocal() })
+  const [replaceLater, setReplaceLater] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const set = (patch: Partial<typeof values>) => setValues((current) => ({ ...current, ...patch }))
   const supplier = partners.find((item) => item.id === values.settlementPartnerId)
@@ -117,7 +126,7 @@ export function AddPriceForm({ book, partners, supplies, onDone, refresh, setMes
     setErrors(checked.errors)
     if (!checked.values) return
     try {
-      await new BookService(repository).createSupply({ ...checked.values, bookId: book.id, active: true })
+      await new BookService(repository).createSupply({ ...checked.values, bookId: book.id, active: true, replaceLaterPrices: replaceLater })
       setMessage(hasLine ? `New price added to ${book.title} · ${supplier?.name ?? ''} from ${values.effectiveDate}.` : 'Price saved.')
       onDone()
       await refresh()
@@ -129,8 +138,15 @@ export function AddPriceForm({ book, partners, supplies, onDone, refresh, setMes
       <Field label="Supplier (who is paid)" error={errors.settlementPartnerId}><select value={values.settlementPartnerId} onChange={(event) => set({ settlementPartnerId: event.target.value })}>{sortByName(partners, (item) => item.name).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></Field>
       <Field label="MRP in rupees per copy" error={errors.mrp}><input type="number" min="0" step="0.01" value={values.mrp} onChange={(event) => set({ mrp: event.target.value })} /></Field>
       <Field label="Sale price in rupees" error={errors.salePrice}><input type="number" min="0" step="0.01" value={values.salePrice} placeholder={values.mrp ? `Default ₹${(Number(values.mrp) * 0.9).toFixed(2)}` : 'Defaults to 10% off MRP'} onChange={(event) => set({ salePrice: event.target.value })} /></Field>
-      <Field label="Price applies from" error={errors.effectiveDate}><input type="date" value={values.effectiveDate} onChange={(event) => set({ effectiveDate: event.target.value })} /></Field>
+      <Field label="Price applies from" hint="Bills dated before this keep the old price." error={errors.effectiveDate}><input type="date" value={values.effectiveDate} onChange={(event) => set({ effectiveDate: event.target.value })} /></Field>
     </FormGrid>
+    {(() => {
+      const later = pricesAfter(supplies.find((item) => item.bookId === book.id && item.settlementPartnerId === values.settlementPartnerId), values.effectiveDate)
+      return later.length > 0 && <label className="flex min-h-11 items-center gap-3 text-sm">
+        <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={replaceLater} onChange={(event) => setReplaceLater(event.target.checked)} />
+        {replaceLaterLabel(later)}
+      </label>
+    })()}
     <p className="text-sm text-muted-foreground">
       {supplier && <>OnlyCartoons share: {supplier.defaultStoreShareBps / 100}%, set on {supplier.name} in Partners.</>}
       {hasLine && <> This book already has a price from this supplier, so the new price is added to it from the date above. Bills before that date keep the old price.</>}
