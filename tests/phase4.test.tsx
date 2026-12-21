@@ -49,7 +49,7 @@ describe('Screens load only what they need', () => {
     ['Bills', '#/bills', 'Details'],
     ['Inventory', '#/inventory/receive', 'Receive books'],
     ['Partners', '#/partners', 'Tap a partner to see and change their details'],
-    ['Finance', '#/finance', 'Partner balances'],
+    ['Finance', '#/finance', 'Partner shares'],
     ['Settings', '#/settings', 'Shop'],
   ]
 
