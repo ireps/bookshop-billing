@@ -130,7 +130,10 @@ describe('Finance PIN', () => {
     await expect(settings.setPin('12a4')).rejects.toThrow('4 to 6 digits')
     await settings.setPin('1234')
     expect(await settings.hasPin()).toBe(true)
-    expect(JSON.stringify(await repository.getAll('Settings'))).not.toContain('1234')
+    // No stored value is the PIN itself (a random salt or hash may happen to contain the digits 1234).
+    const stored = JSON.stringify(await repository.getAll('Settings'))
+    expect(stored).not.toMatch(/"1234"/)
+    expect(Object.values((await repository.getAll('Settings'))[0] as Record<string, unknown>)).not.toContain('1234')
     expect(await settings.verifyPin('1234')).toBe(true)
     expect(await settings.verifyPin('4321')).toBe(false)
     await expect(settings.setPin('5678')).rejects.toThrow('current PIN')

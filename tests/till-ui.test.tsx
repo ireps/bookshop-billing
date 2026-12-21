@@ -315,3 +315,23 @@ describe('Edit history sits in the bill, not in the list', () => {
     expect(await within(bill()).findByText(/Second book forgotten/)).toBeTruthy()
   })
 })
+
+describe('Bill book is remembered', () => {
+  it('reopens Sales on the bill book last chosen for that fair, with its next number', async () => {
+    const { FairService } = await import('../src/services/masterData')
+    const fairs = new FairService(repository)
+    const fairA = (await repository.getAll('Fair') as Rec<'Fair'>[]).find((fair) => fair.id === shop.fairAId)!
+    await fairs.update({ ...fairA, billBooks: ['A', 'B'] })
+    await openTill()
+    fireEvent.change(screen.getByLabelText('Bill book'), { target: { value: 'B' } })
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('1'))
+    cleanup()
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill book') as HTMLSelectElement).value).toBe('B'))
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('1'))
+    // Another fair keeps its own bill book.
+    fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairBId } })
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('23'))
+    expect((screen.getByLabelText('Bill book') as HTMLSelectElement).value).toBe('A')
+  })
+})
