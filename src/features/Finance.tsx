@@ -13,8 +13,10 @@ import Tabs from '../components/Tabs'
 import { Button } from '../components/ui/button'
 import { sortByName } from '../domain/alphabetFilter'
 import { useFinanceData } from './finance/useFinanceData'
-import MoneyTab from './finance/MoneyTab'
-import PartnerBalancesTab from './finance/PartnerBalancesTab'
+import OverviewTab from './finance/OverviewTab'
+import CollectionsTab from './finance/CollectionsTab'
+import PartnerSharesTab from './finance/PartnerSharesTab'
+import BooksPacksTab from './finance/BooksPacksTab'
 import ExpensesTab from './finance/ExpensesTab'
 import SettlementsTab from './finance/SettlementsTab'
 import FairCloseTab from './finance/FairCloseTab'
@@ -22,8 +24,12 @@ import BackupTab from './finance/BackupTab'
 
 type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
 
-type Tab = 'summary' | 'partners' | 'expenses' | 'settlements' | 'reports' | 'close' | 'backup'
-const TABS: readonly (readonly [Tab, string])[] = [['summary', 'Money'], ['partners', 'Partner balances'], ['expenses', 'Expenses'], ['settlements', 'Settlements'], ['reports', 'Reports'], ['close', 'Fair close'], ['backup', 'Backup']]
+type Tab = 'summary' | 'collections' | 'partners' | 'books' | 'reports' | 'expenses' | 'settlements' | 'close' | 'backup'
+// Reports first; the day-to-day work after them.
+const TABS: readonly (readonly [Tab, string])[] = [
+  ['summary', 'Overview'], ['collections', 'Collections'], ['partners', 'Partner shares'], ['books', 'Books & packs'], ['reports', 'Statements'],
+  ['expenses', 'Expenses'], ['settlements', 'Settlements'], ['close', 'Fair close'], ['backup', 'Backup'],
+]
 
 export default function Finance({ onLock }: { onLock: () => void }) {
   // undefined while checking; the PIN only hides the screen, the data still loads underneath.
@@ -55,18 +61,19 @@ export default function Finance({ onLock }: { onLock: () => void }) {
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
   const tabProps = { fairId, refresh: data.refresh, setMessage, setError }
+  const scope = data.loadedFairId === null ? 'Loading…' : data.loadedFairId ? data.fairNames.get(data.loadedFairId) ?? 'This fair' : 'All fairs'
 
   if (hasPin === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>
   if (hasPin && !unlocked) {
     const settings = new SettingsService(repository)
     return <>
-      <PageHeader title="Finance" description="Money, partner balances and reports." />
+      <PageHeader title="Finance" description="Reports on sales, collections and shares, and the day-to-day money work." />
       <PinLock verify={(pin) => settings.verifyPin(pin)} onUnlock={() => setUnlocked(true)} onReset={(confirmation) => settings.resetPin(confirmation)} />
     </>
   }
 
   return <>
-    <div className="no-print"><PageHeader title="Finance" description="Money, partner balances and reports."
+    <div className="no-print"><PageHeader title="Finance" description="Reports on sales, collections and shares, and the day-to-day money work."
       actions={hasPin ? <Button variant="outline" onClick={onLock}>Lock Finance</Button> : undefined} /></div>
     <div className="grid gap-6">
       <div className="no-print flex flex-wrap items-end gap-4">
@@ -74,8 +81,10 @@ export default function Finance({ onLock }: { onLock: () => void }) {
         <Tabs tabs={TABS} value={tab} onChange={(next) => { setTab(next); setPartnerFocus(null) }} label="Finance sections" />
       </div>
       <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-      {tab === 'summary' && <MoneyTab summary={data.summary} split={data.profitSplit} allFairs={!fairId} />}
-      {tab === 'partners' && <PartnerBalancesTab partners={data.partners} balances={data.balances} />}
+      {tab === 'summary' && <OverviewTab report={data.report} split={data.profitSplit} allFairs={!fairId} scope={scope} onMessage={setMessage} />}
+      {tab === 'collections' && <CollectionsTab report={data.report} scope={scope} onMessage={setMessage} />}
+      {tab === 'partners' && <PartnerSharesTab report={data.report} scope={scope} onMessage={setMessage} />}
+      {tab === 'books' && <BooksPacksTab report={data.report} scope={scope} onMessage={setMessage} />}
       {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
       {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} initialPartnerId={partnerFocus?.task === 'payment' ? partnerFocus.partnerId : ''} />}
       {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} initialPartnerId={partnerFocus?.task === 'statement' ? partnerFocus.partnerId : ''} />}

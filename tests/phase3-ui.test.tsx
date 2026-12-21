@@ -79,13 +79,13 @@ describe('Finance PIN lock', () => {
     await new SettingsService(repository).setPin('2468')
     open('#/finance')
     const pin = await screen.findByLabelText('Finance PIN')
-    expect(screen.queryByRole('button', { name: 'Partner balances' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Partner shares' })).toBeNull()
     fireEvent.change(pin, { target: { value: '1111' } })
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
     expect(await screen.findByText('Wrong PIN. Try again.')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Finance PIN'), { target: { value: '2468' } })
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
-    expect(await screen.findByRole('button', { name: 'Partner balances' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Partner shares' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Lock Finance' }))
     await waitFor(() => expect(window.location.hash).toBe('#/'))
     fireEvent.click(screen.getByRole('button', { name: 'Finance' }))
@@ -94,7 +94,7 @@ describe('Finance PIN lock', () => {
 
   it('opens straight away when no PIN is set', async () => {
     open('#/finance')
-    expect(await screen.findByRole('button', { name: 'Partner balances' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Partner shares' })).toBeTruthy()
     expect(screen.queryByLabelText('Finance PIN')).toBeNull()
   })
 })
@@ -156,7 +156,7 @@ describe('Bills screen', () => {
 describe('Reports', () => {
   it('shows a partner statement with a running balance', async () => {
     open('#/finance')
-    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Statements' }))
     // Finance opens on one fair; the statement here covers every fair.
     fireEvent.change(screen.getByLabelText('Active fair'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Partner statement' }))
@@ -169,7 +169,7 @@ describe('Reports', () => {
 
   it('shows the books sold', async () => {
     open('#/finance')
-    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Statements' }))
     fireEvent.click(screen.getByRole('button', { name: 'Books sold' }))
     const table = await screen.findByRole('table', { name: 'Books sold' })
     await waitFor(() => expect(within(table).getByText('Test Book')).toBeTruthy())
@@ -182,7 +182,7 @@ describe('Reports', () => {
     const print = vi.fn()
     Object.defineProperty(window, 'print', { value: print, configurable: true })
     open('#/finance')
-    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Statements' }))
     await screen.findByRole('option', { name: 'Fair A' })
     fireEvent.change(screen.getByLabelText('Active fair'), { target: { value: shop.fairAId } })
     fireEvent.click(screen.getByRole('button', { name: 'Fair close summary' }))
@@ -221,7 +221,7 @@ describe('Review fixes on screens', () => {
 
   it('labels sales-by-day amounts as billed, with refunds separate', async () => {
     open('#/finance')
-    fireEvent.click(await screen.findByRole('button', { name: 'Reports' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Statements' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sales by day' }))
     const table = await screen.findByRole('table', { name: 'Sales by day' })
     expect(within(table).getByRole('columnheader', { name: 'Billed' })).toBeTruthy()
