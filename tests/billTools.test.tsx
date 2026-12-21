@@ -56,34 +56,39 @@ describe('Changing the date of several bills (service)', () => {
     expect(audits[0].reason).toBe('Wrong date on the iPad')
   })
 
-  it('leaves out void bills, closed fairs, days with a saved cash check, and bills with earlier returns, and says why', async () => {
+  it('leaves out void bills, closed fairs and bills with earlier returns, and says why', async () => {
     await sale()
     await sale({ billNumber: '13' })
     await sale({ billNumber: '14', businessDate: '2026-12-22' })
-    const twelve = await bill('12'), thirteen = await bill('13'), fourteen = await bill('14'), eleven = await bill('11'), twentyTwo = await bill('22', shop.fairBId)
+    const twelve = await bill('12'), thirteen = await bill('13'), fourteen = await bill('14'), twentyTwo = await bill('22', shop.fairBId)
     await sales.voidSale(twelve.id, 'mistake')
-    await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
     const salesLine = (await all('SalesLine')).find((item) => item.billId === thirteen.id)!
     await sales.returnBooks({ billId: thirteen.id, businessDate: '2026-12-20', refundMode: 'cash', reason: 'back', items: [{ salesLineId: salesLine.id, quantity: 1 }] })
-    const fairs = new FairService(repository)
     const fairB = (await all('Fair')).find((fair) => fair.id === shop.fairBId)!
-    await fairs.update({ ...fairB, status: 'closed' })
-    const result = await sales.changeBillDates([eleven.id, twelve.id, thirteen.id, fourteen.id, twentyTwo.id], '2026-12-21', 'fix')
+    await new FairService(repository).update({ ...fairB, status: 'closed' })
+    const result = await sales.changeBillDates([twelve.id, thirteen.id, fourteen.id, twentyTwo.id], '2026-12-21', 'fix')
     expect(result.changed).toBe(1)
     expect((await bill('14')).businessDate).toBe('2026-12-21')
     const why = Object.fromEntries(result.skipped.map((item) => [item.label, item.why]))
-    expect(why['A · 11']).toMatch(/cash check/)
     expect(why['A · 12']).toMatch(/void/i)
     expect(why['A · 13']).toMatch(/return/i)
     expect(why['A · 22']).toMatch(/closed/)
   })
 
-  it('also leaves out bills when the new date already has a saved cash check', async () => {
-    await sale()
-    await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-21', openingFloatPaise: 0, reason: '' }, 0)
-    const result = await sales.changeBillDates([(await bill('12')).id], '2026-12-21', 'fix')
-    expect(result.changed).toBe(0)
-    expect(result.skipped[0].why).toMatch(/2026-12-21/)
+  it('moves bills on days with a saved cash check, and works out both days’ cash checks again', async () => {
+    const eleven = await bill('11')
+    const oldDay = await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
+    const newDay = await recon.closeDay({ fairId: shop.fairAId, businessDate: '2026-12-21', openingFloatPaise: 0, reason: '' }, 19800)
+    expect(oldDay.differencePaise).toBe(0)
+    expect(newDay.differencePaise).toBe(19800)
+    const result = await sales.changeBillDates([eleven.id], '2026-12-21', 'iPad date was wrong')
+    expect(result).toEqual({ changed: 1, skipped: [] })
+    const closings = await all('DailyClosing')
+    const old = closings.find((item) => item.id === oldDay.id)!, next = closings.find((item) => item.id === newDay.id)!
+    expect(old.expectedClosingCashPaise).toBe(0)
+    expect(old.differencePaise).toBe(19800)
+    expect(next.expectedClosingCashPaise).toBe(19800)
+    expect(next.differencePaise).toBe(0)
   })
 
   it('needs a valid date and a reason', async () => {
@@ -206,6 +211,25 @@ describe('Bills screen', () => {
     expect(await screen.findByText('1 bill moved to 2026-12-21.')).toBeTruthy()
     expect((await bill('11')).businessDate).toBe('2026-12-19')
     expect((await bill('22', shop.fairBId)).businessDate).toBe('2026-12-21')
+  })
+
+  it('keeps the reasons for bills that were not moved on screen', async () => {
+    await sale()
+    await sales.voidSale((await bill('12')).id, 'mistake')
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change date (2)' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('New date'), { target: { value: '2026-12-21' } })
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Wrong date' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change date' }))
+    const note = await screen.findByRole('region', { name: 'Bills not moved' })
+    expect(within(note).getByText('1 bill moved to 2026-12-21. 1 not moved:')).toBeTruthy()
+    expect(within(note).getByText('A · 12: it is void')).toBeTruthy()
+    fireEvent.click(within(note).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Bills not moved' })).toBeNull()
   })
 
   it('Select all ticks every bill shown', async () => {

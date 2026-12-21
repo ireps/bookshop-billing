@@ -52,6 +52,8 @@ export default function Bills() {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [changingDate, setChangingDate] = useState(false)
+  // After a date change that left bills out: what happened and why, kept on screen until closed.
+  const [dateResult, setDateResult] = useState<{ summary: string; skipped: { label: string; why: string }[] }>()
   const openBillForEdit = useAppStore((state) => state.openBillForEdit)
   // Home's "bills to review" button opens this screen on flagged bills; the request is read once.
   const [flaggedOnly, setFlaggedOnly] = useState(() => useAppStore.getState().billsFlaggedOnly)
@@ -151,7 +153,8 @@ export default function Bills() {
     try {
       const { changed, skipped } = await sales.changeBillDates(shownSelected.map((item) => item.id), newDate, reason)
       const moved = `${changed} ${changed === 1 ? 'bill' : 'bills'} moved to ${newDate}.`
-      setMessage(skipped.length ? `${moved} Not moved: ${skipped.map((item) => `${item.label} (${item.why})`).join('; ')}.` : moved)
+      if (skipped.length) setDateResult({ summary: `${moved} ${skipped.length} not moved:`, skipped })
+      else { setDateResult(undefined); setMessage(moved) }
       setChangingDate(false); setSelected(new Set()); setSelecting(false)
       if (detail) await openDetail(detail.bill.id)
       await refresh()
@@ -310,6 +313,10 @@ export default function Bills() {
 
     <Card>
       <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle>
+        {dateResult && <section aria-label="Bills not moved" className="grid w-full gap-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <div className="flex items-start justify-between gap-2"><strong className="font-medium">{dateResult.summary}</strong><Button size="sm" variant="outline" onClick={() => setDateResult(undefined)}>Close</Button></div>
+          <ul className="grid gap-0.5">{dateResult.skipped.map((item) => <li key={item.label}>{item.label}: {item.why}</li>)}</ul>
+        </section>}
         {selecting && <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setSelected(new Set(results.slice(0, SHOWN).map((bill) => bill.id)))}>Select all shown</Button>
           <Button disabled={shownSelected.length === 0} onClick={() => setChangingDate(true)}>Change date ({shownSelected.length})</Button>
