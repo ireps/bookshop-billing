@@ -18,3 +18,14 @@ export function defaultFair(fairs: Pick<Fair, 'id' | 'status' | 'startDate'>[], 
   if (open.some((fair) => fair.id === remembered)) return remembered
   return [...open].sort((a, b) => b.startDate.localeCompare(a.startDate))[0]?.id ?? ''
 }
+
+const bookKey = (fairId: string) => `onlycartoons.billBook.${fairId}`
+
+/** The bill book last chosen in Sales for this fair, so the till reopens on it (and on its next number). */
+export function rememberedBillBook(fairId: string): string {
+  try { return fairId ? localStorage.getItem(bookKey(fairId)) ?? '' : '' } catch { return '' }
+}
+
+export function rememberBillBook(fairId: string, code: string) {
+  try { if (fairId && code) localStorage.setItem(bookKey(fairId), code) } catch { /* Not kept: the till opens on the fair's first bill book. */ }
+}

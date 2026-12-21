@@ -4,6 +4,7 @@ import { repository } from '../../db/localRepository'
 import { SalesService } from '../../services/transactions'
 import { largestRemainderAllocation, supplyPriceAtDate } from '../../domain/pricing'
 import { todayLocal } from '../../domain/dates'
+import { rememberBillBook, rememberedBillBook } from '../../domain/currentFair'
 import { packsOnBill } from '../../services/comboPacks'
 import { money as formatPaise, packUnitPrice } from './types'
 import type { BookSupply, ComboPack, DraftLine, DraftPack, ParkedBill, Payment, PaymentMode, SalesBill, SalesLine } from './types'
@@ -27,7 +28,8 @@ const validPrice = (text: string) => text.trim() !== '' && Number.isFinite(Numbe
 export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, suppliesById, comboPacks, openFairIds }: Options) {
   const openFairIdsRef = useRef(openFairIds)
   useEffect(() => { openFairIdsRef.current = openFairIds }, [openFairIds])
-  const [billBookChoice, setBillBookChoice] = useState('A')
+  // '' means none picked yet: the till uses the bill book last chosen for this fair, else the fair's first.
+  const [billBookChoice, setBillBookChoice] = useState('')
   const [billNumber, setBillNumber] = useState('')
   const [date, setDate] = useState(todayLocal)
   const [lines, setLines] = useState<DraftLine[]>([])
@@ -88,7 +90,10 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   }, [suppliesById, comboPacks, setFairChoice, fromDraft])
 
   // The chosen bill book, or the fair's first one when the choice does not belong to this fair.
-  const billBook = billBooks.includes(billBookChoice) ? billBookChoice : billBooks[0]
+  const remembered = rememberedBillBook(fairId)
+  const billBook = billBooks.includes(billBookChoice) ? billBookChoice : billBooks.includes(remembered) ? remembered : billBooks[0]
+  /** The cashier picks a bill book: remembered for this fair, so the till reopens on it. */
+  const chooseBillBook = useCallback((code: string) => { setBillBookChoice(code); rememberBillBook(fairId, code) }, [fairId])
 
   useEffect(() => {
     if (!fairId || !billBook || editingBillId || parkedBillId) return
@@ -421,7 +426,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   return {
     restored, dismissRestored: () => setRestored(false),
-    billBook, setBillBook: setBillBookChoice, billNumber, setBillNumber, date, changeDate, changeFair,
+    billBook, setBillBook: chooseBillBook, billNumber, setBillNumber, date, changeDate, changeFair,
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
