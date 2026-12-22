@@ -95,7 +95,7 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
   const closedAny = (fairIds: string[]) => [...new Set(fairIds)].map(closedFair).find(Boolean)
   /** A saved daily cash check already counts the cash of this day, so erasing would leave it wrong. */
   const cashChecked = (fairId: string, businessDate: string) => data.closings.some((entry) => entry.fairId === fairId && entry.businessDate === businessDate)
-    ? `The daily cash check for ${fairName(fairId)} on ${businessDate} already counts this. Delete that cash check first (Finance → Settlements), then this, then do the cash check again.`
+    ? `The daily cash check for ${fairName(fairId)} on ${businessDate} already counts this. Delete that cash check first (Finance → Cash check), then this, then do the cash check again.`
     : undefined
   const auditsOf = (ids: Set<string>) => data.audits.filter((audit) => ids.has(audit.entityId)).map((audit) => audit.id)
   const movementsFrom = (sourceIds: Set<string>) => data.movements.filter((movement) => sourceIds.has(movement.sourceId))

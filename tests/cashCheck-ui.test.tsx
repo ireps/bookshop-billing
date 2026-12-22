@@ -111,3 +111,51 @@ describe('Daily cash check, reworked', () => {
     expect((within(check).getByLabelText('Cash check date') as HTMLInputElement).value).toBe('2026-12-20')
   })
 })
+
+describe('Daily cash check: review fixes', () => {
+  it('a check saved before more sales can be updated, and says the records changed', async () => {
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
+    await sell('12')
+    const check = await openCashCheck()
+    expect(await within(check).findByText(/Records changed since this check was saved/)).toBeTruthy()
+    fireEvent.change(within(check).getByLabelText('Reason for the change'), { target: { value: 'Late bill' } })
+    expect((within(check).getByRole('button', { name: 'Update cash check' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('clears the reason after an update', async () => {
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19000)
+    const check = await openCashCheck()
+    await waitFor(() => expect((within(check).getByLabelText('Cash counted in the drawer (₹)') as HTMLInputElement).value).toBe('190.00'))
+    fireEvent.change(within(check).getByLabelText('Cash counted in the drawer (₹)'), { target: { value: '198' } })
+    fireEvent.change(within(check).getByLabelText('Reason for the change'), { target: { value: 'Recounted' } })
+    fireEvent.click(within(check).getByRole('button', { name: 'Update cash check' }))
+    expect(await screen.findByText(/Cash check updated/)).toBeTruthy()
+    await waitFor(() => expect((within(check).getByLabelText('Reason for the change') as HTMLInputElement).value).toBe(''))
+  })
+
+  it('deleting the open day’s check empties its boxes', async () => {
+    await new ReconciliationService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19000)
+    const check = await openCashCheck()
+    await waitFor(() => expect((within(check).getByLabelText('Cash counted in the drawer (₹)') as HTMLInputElement).value).toBe('190.00'))
+    const past = screen.getByRole('table', { name: 'Past cash checks' })
+    fireEvent.click(within(past).getByRole('button', { name: 'More actions for cash check of 2026-12-19' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete cash check of 2026-12-19' }))
+    const dialog = await screen.findByRole('dialog')
+    const reason = within(dialog).queryByLabelText(/Reason/)
+    if (reason) fireEvent.change(reason, { target: { value: 'Wrong' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete for good' }))
+    await waitFor(() => expect((within(check).getByLabelText('Cash counted in the drawer (₹)') as HTMLInputElement).value).toBe(''))
+    expect(within(check).getByText('Not checked yet')).toBeTruthy()
+  })
+
+  it('says when an amount is not valid', async () => {
+    const check = await openCashCheck()
+    fireEvent.change(await within(check).findByLabelText('Cash counted in the drawer (₹)'), { target: { value: '-5' } })
+    expect(await within(check).findByText('Enter an amount in rupees (0 or more)')).toBeTruthy()
+  })
+
+  it('messages about a blocking cash check point to the Cash check tab', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const file of ['src/services/transactions.ts', 'src/services/deletion.ts']) expect(readFileSync(file, 'utf8')).not.toContain('Finance → Settlements')
+  })
+})

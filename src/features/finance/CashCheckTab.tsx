@@ -82,6 +82,12 @@ export default function CashCheckTab({ data, fairId, setFairId, refresh, setMess
   const cashDifference = expectedCash !== undefined && countedPaise !== undefined ? countedPaise - expectedCash : undefined
   const onlineDifference = expectedOnline !== undefined && onlinePaise !== undefined ? onlinePaise - expectedOnline : undefined
   const changed = saved && (floatPaise !== saved.openingFloatPaise || countedPaise !== saved.physicalClosingCashPaise || onlinePaise !== saved.countedOnlinePaise)
+  // Bills, expenses or payments recorded after the check was saved change what was expected.
+  const stale = Boolean(saved) && expectedCash !== undefined && (expectedCash !== saved!.expectedClosingCashPaise || (saved!.expectedOnlinePaise !== undefined && expectedOnline !== saved!.expectedOnlinePaise))
+  const bad = 'Enter an amount in rupees (0 or more)'
+  const badFloat = float.trim() !== '' && floatPaise === undefined ? bad : undefined
+  const badCounted = counted.trim() !== '' && countedPaise === undefined ? bad : undefined
+  const badOnline = online.trim() !== '' && onlinePaise === undefined ? bad : undefined
   const valid = floatPaise !== undefined && countedPaise !== undefined && (online.trim() === '' || onlinePaise !== undefined)
 
   async function after(text: string) {
@@ -102,6 +108,7 @@ export default function CashCheckTab({ data, fairId, setFairId, refresh, setMess
       const outcome = [closing.differencePaise === 0 ? 'Cash matches' : `Cash ${differenceText(closing.differencePaise)}`]
       if (closing.onlineDifferencePaise !== undefined) outcome.push(closing.onlineDifferencePaise === 0 ? 'online matches' : `online ${differenceText(closing.onlineDifferencePaise)}`)
       // The boxes already hold what was saved, so they are not filled again.
+      setReason('')
       await after(`Cash check ${saved ? 'updated' : 'saved'} for ${date}. ${outcome.join(', ')}.`)
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Cash check not saved') }
     finally { setBusy('') }
@@ -158,7 +165,7 @@ export default function CashCheckTab({ data, fairId, setFairId, refresh, setMess
 
         {fairId && parts && <div className="grid gap-6 lg:grid-cols-2">
           <section className="grid content-start gap-3" aria-label="What should be there">
-            <Field label="Opening float (₹)" hint="Cash in the drawer when the day started."><input type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={float} onChange={(event) => setFloat(event.target.value)} /></Field>
+            <Field label="Opening float (₹)" error={badFloat} hint="Cash in the drawer when the day started."><input type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={float} onChange={(event) => setFloat(event.target.value)} /></Field>
             <Table aria-label="Expected cash">
               <TableBody>
                 {line('Opening float', floatPaise ?? 0)}
@@ -173,21 +180,22 @@ export default function CashCheckTab({ data, fairId, setFairId, refresh, setMess
           </section>
           <section className="grid content-start gap-4" aria-label="What was counted">
             <div className="grid gap-1">
-              <Field label="Cash counted in the drawer (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={counted} onChange={(event) => setCounted(event.target.value)} /></Field>
+              <Field label="Cash counted in the drawer (₹)" error={badCounted}><input type="number" min="0" step="0.01" inputMode="decimal" value={counted} onChange={(event) => setCounted(event.target.value)} /></Field>
               {result(cashDifference, 'Cash')}
             </div>
             <div className="grid gap-1">
-              <Field label="Online received (PhonePe) (₹)" hint={`Expected online ${money(expectedOnline ?? 0)}: ${money(parts.onlineSalesPaise)} from bills${parts.partnersInOnlinePaise ? ` + ${money(parts.partnersInOnlinePaise)} from partners` : ''}. Optional.`}>
+              <Field label="Online received (PhonePe) (₹)" error={badOnline} hint={`Expected online ${money(expectedOnline ?? 0)}: ${money(parts.onlineSalesPaise)} from bills${parts.partnersInOnlinePaise ? ` + ${money(parts.partnersInOnlinePaise)} from partners` : ''}. Optional.`}>
                 <input type="number" min="0" step="0.01" inputMode="decimal" placeholder="Optional" value={online} onChange={(event) => setOnline(event.target.value)} />
               </Field>
               {result(onlineDifference, 'Online')}
             </div>
+            {stale && <p className="rounded-md bg-warning/10 p-2 text-sm text-warning">Records changed since this check was saved (it expected {money(saved!.expectedClosingCashPaise)} cash). Update it to save the new figures.</p>}
             {saved && <Field label="Reason for the change" hint="This day was already checked; changes are kept in its history."><input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>}
           </section>
         </div>}
 
         {fairId && day && <CardFooter>
-          <Button type="submit" className="h-12 px-6" disabled={busy === 'save' || !valid || (Boolean(saved) && (!changed || !reason.trim()))}>{saved ? 'Update cash check' : 'Save cash check'}</Button>
+          <Button type="submit" className="h-12 px-6" disabled={busy === 'save' || !valid || (Boolean(saved) && ((!changed && !stale) || !reason.trim()))}>{saved ? 'Update cash check' : 'Save cash check'}</Button>
         </CardFooter>}
 
         {fairId && day && <section className="grid gap-2" aria-label="The day’s bills">
@@ -247,7 +255,7 @@ export default function CashCheckTab({ data, fairId, setFairId, refresh, setMess
             <TableCell>{closing.onlineDifferencePaise === undefined ? <span className="text-xs text-muted-foreground">Not counted</span> : <Badge variant={differenceTone(closing.onlineDifferencePaise)}>{differenceText(closing.onlineDifferencePaise)}</Badge>}</TableCell>
             <TableCell className="text-right">
               <RowMenu label={name}>
-                <DeleteButton as="menu" type="DailyClosing" id={closing.id} name={name} onError={setError} onDone={(done) => { void after(done) }} />
+                <DeleteButton as="menu" type="DailyClosing" id={closing.id} name={name} onError={setError} onDone={(done) => { if (closing.id === saved?.id) { setFloat(''); setCounted(''); setOnline(''); setReason('') } void after(done) }} />
               </RowMenu>
             </TableCell>
           </TableRow>

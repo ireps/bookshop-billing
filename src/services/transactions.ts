@@ -816,7 +816,7 @@ export class SalesService {
       if (original.status !== 'posted') throw new Error('This bill is void')
       assertFairOpen(fairs, original.fairId)
       if (closings.some((item) => item.fairId === original.fairId && item.businessDate === original.businessDate)) {
-        throw new Error(`The daily cash check for ${original.businessDate} already counts this bill’s cash. Delete that cash check (Finance → Settlements), record the short payment, then do the cash check again.`)
+        throw new Error(`The daily cash check for ${original.businessDate} already counts this bill’s cash. Delete that cash check (Finance → Cash check), record the short payment, then do the cash check again.`)
       }
       const own = payments.filter((payment) => payment.billId === billId)
       const refundedPaise = returns.filter((item) => item.billId === billId).reduce((sum, item) => sum + item.refundPaise, 0)
