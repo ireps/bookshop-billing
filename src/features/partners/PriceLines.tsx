@@ -1,3 +1,4 @@
+import { shareLabel } from '../../domain/shareBasis'
 import { useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { BookService } from '../../services/masterData'
@@ -148,7 +149,7 @@ export function AddPriceForm({ book, partners, supplies, onDone, refresh, setMes
       </label>
     })()}
     <p className="text-sm text-muted-foreground">
-      {supplier && <>OnlyCartoons share: {supplier.defaultStoreShareBps / 100}%, set on {supplier.name} in Partners.</>}
+      {supplier && <>OnlyCartoons share: {shareLabel(supplier)}, set on {supplier.name} in Partners.</>}
       {hasLine && <> This book already has a price from this supplier, so the new price is added to it from the date above. Bills before that date keep the old price.</>}
     </p>
     <CardFooter>

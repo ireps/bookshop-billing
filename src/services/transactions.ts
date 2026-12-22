@@ -3,6 +3,7 @@ import type { EntityEnvelope, ParkedDraft } from '../types/domain'
 import { inactiveBooksInPack, inactivePackMessage } from './comboPacks'
 import { isCashPayment, recalculatedClosing } from '../domain/cashCheck'
 import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
+import { saleShareLine, type ShareBasis } from '../domain/shareBasis'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
 
@@ -419,14 +420,17 @@ export class SalesService {
     // Each line's book, partners and share come from its price line, not from the screen. An edited bill keeps the
     // share it was sold at; a new line uses the settlement partner's default share.
     const soldShare = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
+    // The basis (MRP or sale price) follows the share: an edited line keeps the one it was sold at.
+    const soldBasis = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, (line.shareBasisSnapshot ?? 'mrp') as ShareBasis]))
     const lines = input.lines.map((line) => {
       const supply = supplies.find((item) => item.id === line.bookSupplyId)
       if (!supply) throw new Error('Price line not found')
       const partner = partners.find((item) => item.id === supply.settlementPartnerId)
       const storeShareBps = soldShare.get(supply.id) ?? partner?.defaultStoreShareBps
       if (storeShareBps === undefined) throw new Error('The supplier of this book was not found')
+      const shareBasis: ShareBasis = soldShare.has(supply.id) ? soldBasis.get(supply.id) ?? 'mrp' : partner?.shareBasis ?? 'mrp'
       const creatorPartnerId = books.find((item) => item.id === supply.bookId)?.creatorPartnerId ?? line.creatorPartnerId
-      return { ...line, storeShareBps, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
+      return { ...line, storeShareBps, shareBasis, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
     })
     const packLines = await this.packLines(input, oldLines, supplies, books)
     const requested: Record<string, number> = {}
@@ -490,7 +494,7 @@ export class SalesService {
     lines.forEach((line, index) => {
       const lineGross = line.quantity * line.mrpUnitPaise
       const lineNet = allocations[index]
-      const calculation = mrpSaleLine(lineGross, lineNet, line.storeShareBps)
+      const calculation = line.shareBasis === 'sale' ? saleShareLine(lineNet, line.storeShareBps) : mrpSaleLine(lineGross, lineNet, line.storeShareBps)
       const entitlement = calculation.storeShareEntitlementPaise
       const partnerEarnings = calculation.partnerEarningsPaise
       const lineId = crypto.randomUUID()
@@ -503,6 +507,7 @@ export class SalesService {
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement,
         partnerEarningsPaise: partnerEarnings, discountShortfallPaise: calculation.discountShortfallPaise, updatedAt: now,
       }
+      if (line.shareBasis === 'sale') salesLine.shareBasisSnapshot = 'sale'
       payloads.push({ payload: salesLine, id: lineId })
       payloads.push({ payload: {
         type: 'InventoryMovement', id: crypto.randomUUID(), fairId: input.fairId, bookSupplyId: line.bookSupplyId,

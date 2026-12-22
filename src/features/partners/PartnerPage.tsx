@@ -1,3 +1,4 @@
+import { shareLabel } from '../../domain/shareBasis'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -24,7 +25,7 @@ type Output = z.output<typeof partnerFormSchema>
 const money = (paise: number) => `₹${(Math.abs(paise) / 100).toFixed(2)}`
 const formValues = (partner: Partner): Input => ({
   name: partner.name, partnerType: partner.partnerType, share: String(partner.defaultStoreShareBps / 100),
-  contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false', member: partner.member ?? false,
+  contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false', member: partner.member ?? false, shareBasis: partner.shareBasis ?? 'mrp',
 })
 
 interface Props extends TabProps {
@@ -46,7 +47,8 @@ export default function PartnerPage(props: Props) {
   const share = useWatch({ control, name: 'share' })
   // Money changes need a reason for the edit history; contact, notes and the like do not.
   // Compared in basis points as the form saves them (33.3 × 100 is not exactly 3330 in floating point).
-  const shareChanged = percentToBps(share ?? '') !== partner.defaultStoreShareBps
+  const basis = useWatch({ control, name: 'shareBasis' })
+  const shareChanged = percentToBps(share ?? '') !== partner.defaultStoreShareBps || (basis ?? 'mrp') !== (partner.shareBasis ?? 'mrp')
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
 
@@ -80,6 +82,7 @@ export default function PartnerPage(props: Props) {
           <h2 className="text-xl font-semibold">{partner.name}</h2>
           <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
             <span className="capitalize">{partner.partnerType}</span>
+            <span>· {shareLabel(partner)} to OnlyCartoons</span>
             {partner.member && <Badge variant="secondary">Member</Badge>}
             {!partner.active && <StatusBadge status="inactive" />}
           </div>
@@ -108,6 +111,9 @@ export default function PartnerPage(props: Props) {
             <Field label="Name" error={errors.name?.message}><input {...register('name')} /></Field>
             <Field label="Type" error={errors.partnerType?.message}><select {...register('partnerType')}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Creator and publisher</option></select></Field>
             <Field label="OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" {...register('share')} /></Field>
+            <Field label="OnlyCartoons share is taken on" hint={basis === 'sale' ? 'A % of the price each book sold for.' : 'A % of each book’s MRP; the partner gets the rest of the sale price.'}>
+              <select {...register('shareBasis')}><option value="mrp">MRP (usual)</option><option value="sale">Sale price</option></select>
+            </Field>
             <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
             <Field label="Notes" error={errors.notes?.message}><input {...register('notes')} /></Field>
             <Field label="Status" error={errors.active?.message}><select {...register('active')}><option value="true">Active</option><option value="false">Inactive (hidden from Sales and Receive)</option></select></Field>

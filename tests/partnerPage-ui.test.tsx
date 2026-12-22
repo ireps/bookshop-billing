@@ -39,7 +39,7 @@ describe('Partner cards', () => {
     render(<PartnersAndBooks />)
     const card = await screen.findByRole('button', { name: 'Open Creator One' })
     await waitFor(() => expect(card.textContent).toContain('2 books'))
-    expect(card.textContent).toContain('50% share')
+    expect(card.textContent).toContain('50% of MRP')
     expect(card.textContent).toMatch(/\d+ in stock/)
     expect(screen.getByRole('button', { name: 'Open Publisher Co' }).textContent).toContain('1 book')
   })

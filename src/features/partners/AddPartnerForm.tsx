@@ -17,7 +17,7 @@ type Output = z.output<typeof partnerFormSchema>
 export default function AddPartnerForm({ defaults, refresh, setMessage, setError, onCancel, onCreated }: TabProps & { onCancel: () => void; onCreated: (partnerId: string) => void }) {
   const { register, handleSubmit, getValues, setValue, formState: { errors } } = useForm<Input, unknown, Output>({
     resolver: zodResolver(partnerFormSchema),
-    defaultValues: { name: '', partnerType: 'creator', share: defaults.share, contact: '', notes: '', active: 'true', member: false },
+    defaultValues: { name: '', partnerType: 'creator', share: defaults.share, contact: '', notes: '', active: 'true', member: false, shareBasis: 'mrp' },
   })
 
   // Settings may load after the form opens: take the shop's default share then, unless a share was already typed.
@@ -44,6 +44,7 @@ export default function AddPartnerForm({ defaults, refresh, setMessage, setError
         <Field label="Name" error={errors.name?.message}><input {...register('name')} autoFocus /></Field>
         <Field label="Type" error={errors.partnerType?.message}><select {...register('partnerType')}><option value="creator">Creator</option><option value="publisher">Publisher</option><option value="mixed">Creator and publisher</option></select></Field>
         <Field label="OnlyCartoons share (%)" error={errors.share?.message}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" {...register('share')} /></Field>
+        <Field label="OnlyCartoons share is taken on"><select {...register('shareBasis')}><option value="mrp">MRP (usual)</option><option value="sale">Sale price</option></select></Field>
         <Field label="Contact" error={errors.contact?.message}><input {...register('contact')} /></Field>
       </FormGrid>
     </CardContent>

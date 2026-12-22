@@ -1,3 +1,4 @@
+import { shareLabel } from '../../domain/shareBasis'
 import { useEffect, useMemo, useState } from 'react'
 import { repository } from '../../db/localRepository'
 import { FinancialService } from '../../services/finance'
@@ -59,7 +60,7 @@ export default function PartnersTab(props: TabProps & {
             <span aria-hidden className={cn('grid size-10 shrink-0 place-items-center rounded-full text-base font-semibold text-white', TILE_COLORS[colors.get(partner.id) ?? 'teal'].swatch)}>{partner.name.slice(0, 1).toUpperCase()}</span>
             <span className="grid min-w-0">
               <strong className="truncate font-semibold">{partner.name}</strong>
-              <small className="text-xs text-muted-foreground capitalize">{partner.partnerType} · {partner.defaultStoreShareBps / 100}% share</small>
+              <small className="text-xs text-muted-foreground"><span className="capitalize">{partner.partnerType}</span> · {shareLabel(partner)}</small>
             </span>
           </span>
           <span className="flex flex-wrap gap-1.5">
