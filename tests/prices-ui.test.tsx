@@ -25,7 +25,7 @@ afterEach(async () => {
 
 describe('Receive and stock count', () => {
   it('shows the current price on each book card', async () => {
-    window.location.hash = '#/inventory'
+    window.location.hash = '#/inventory/receive'
     render(<App />)
     const fair = await screen.findByLabelText('Fair') as HTMLSelectElement
     await waitFor(() => expect(fair.querySelectorAll('option').length).toBeGreaterThan(1))

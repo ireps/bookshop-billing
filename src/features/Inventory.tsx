@@ -25,6 +25,7 @@ import { activeCatalog } from '../domain/catalog'
 import { todayLocal } from '../domain/dates'
 import { supplyPriceAtDate } from '../domain/pricing'
 import { useAppStore } from '../stores/appStore'
+import StockTab from './inventory/StockTab'
 
 type BookSupply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 type Book = Extract<EntityEnvelope, { type: 'Book' }>
@@ -359,9 +360,11 @@ export default function Inventory() {
   return <>
     <PageHeader title="Inventory" />
     <div className="mb-6"><Tabs label="Inventory section" value={tab} onChange={setTab}
-      tabs={[['receive', 'Receive books'], ['count', 'Stock count'], ['postings', 'Postings']]} /></div>
+      tabs={[['stock', 'Stock'], ['receive', 'Receive books'], ['count', 'Stock count'], ['postings', 'Postings']]} /></div>
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
-    {tab === 'receive' ? (
+    {tab === 'stock' ? (
+      <StockTab fairId={fairId} fairField={fairField} books={books} supplies={supplies} partners={partners} movements={movements} priceLabel={priceLabel} />
+    ) : tab === 'receive' ? (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         <Card>
           <CardHeader><CardTitle>Receive books</CardTitle></CardHeader>

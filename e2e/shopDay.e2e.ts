@@ -29,6 +29,7 @@ async function setUpShop(page: Page) {
   await expect(toast(page)).toContainText('Book and price saved.')
 
   await nav(page, 'Inventory').click()
+  await page.getByRole('button', { name: 'Receive books', exact: true }).click()
   await choose(page, 'Fair', 'Book Fair')
   await page.getByLabel('Search book or artist').fill('moon')
   await page.getByLabel('Quantity received of Moon Comics from Asha Artist').fill('5')

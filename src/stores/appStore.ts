@@ -50,7 +50,7 @@ export interface PartnerFocus { partnerId: string; name: string; task: 'receive'
 export const useAppStore = create<AppState>((set) => ({
   ...hashToRoute(currentHash()),
   setDestination: (destination) => {
-    const route: Route = { destination, inventoryTab: 'receive' }
+    const route: Route = { destination, inventoryTab: 'stock' }
     set(route)
     navigateTo(route)
   },
