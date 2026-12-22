@@ -25,14 +25,14 @@ describe('search', () => {
 
 describe('hash routes', () => {
   it('reads screens and the inventory tab from the hash', () => {
-    expect(hashToRoute('')).toEqual({ destination: 'home', inventoryTab: 'receive' })
-    expect(hashToRoute('#/')).toEqual({ destination: 'home', inventoryTab: 'receive' })
-    expect(hashToRoute('#/sales')).toEqual({ destination: 'sales', inventoryTab: 'receive' })
+    expect(hashToRoute('')).toEqual({ destination: 'home', inventoryTab: 'stock' })
+    expect(hashToRoute('#/')).toEqual({ destination: 'home', inventoryTab: 'stock' })
+    expect(hashToRoute('#/sales')).toEqual({ destination: 'sales', inventoryTab: 'stock' })
     expect(hashToRoute('#/inventory/count')).toEqual({ destination: 'inventory', inventoryTab: 'count' })
     expect(hashToRoute('#/inventory/postings')).toEqual({ destination: 'inventory', inventoryTab: 'postings' })
-    expect(hashToRoute('#/inventory')).toEqual({ destination: 'inventory', inventoryTab: 'receive' })
-    expect(hashToRoute('#/finance')).toEqual({ destination: 'finance', inventoryTab: 'receive' })
-    expect(hashToRoute('#/nowhere')).toEqual({ destination: 'home', inventoryTab: 'receive' })
+    expect(hashToRoute('#/inventory')).toEqual({ destination: 'inventory', inventoryTab: 'stock' })
+    expect(hashToRoute('#/finance')).toEqual({ destination: 'finance', inventoryTab: 'stock' })
+    expect(hashToRoute('#/nowhere')).toEqual({ destination: 'home', inventoryTab: 'stock' })
   })
 
   it('writes the hash for a route', () => {
