@@ -77,6 +77,7 @@ export const partnerFormSchema = z.object({
   notes: text,
   active: activeFlag,
   member: z.boolean().optional().transform((value) => value ?? false),
+  shareBasis: z.enum(['mrp', 'sale']).optional().transform((value) => value ?? 'mrp'),
 }).transform(({ share, ...partner }) => ({ ...partner, defaultStoreShareBps: share }))
 
 export const bookFormSchema = z.object({

@@ -120,7 +120,7 @@ describe('Partners prices', () => {
     const publisherOption = [...partnerSelect.options].find((option) => option.text === 'Publisher Co')!
     fireEvent.change(partnerSelect, { target: { value: publisherOption.value } })
     expect(within(entry).queryByLabelText('OnlyCartoons share (%)')).toBeNull()
-    expect(within(entry).getByText('OnlyCartoons share: 30%, set on Publisher Co in Partners.')).toBeTruthy()
+    expect(within(entry).getByText('OnlyCartoons share: 30% of MRP, set on Publisher Co in Partners.')).toBeTruthy()
 
     fireEvent.change(within(entry).getByLabelText('MRP in rupees per copy'), { target: { value: '100' } })
     fireEvent.change(within(entry).getByLabelText('Sale price in rupees'), { target: { value: '200' } })

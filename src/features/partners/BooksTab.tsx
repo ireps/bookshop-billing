@@ -1,3 +1,4 @@
+import { shareLabel } from '../../domain/shareBasis'
 import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -161,7 +162,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
           </FormGrid>
           {(() => {
             const supplier = partners.find((partner) => partner.id === (price.settlementPartnerId || getValues('creatorPartnerId')))
-            return supplier ? <p className="text-sm text-muted-foreground">OnlyCartoons share: {supplier.defaultStoreShareBps / 100}%, set on {supplier.name} in Partners.</p> : null
+            return supplier ? <p className="text-sm text-muted-foreground">OnlyCartoons share: {shareLabel(supplier)}, set on {supplier.name} in Partners.</p> : null
           })()}
         </div>}
       </CardContent>
