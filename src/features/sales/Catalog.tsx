@@ -37,6 +37,7 @@ interface Props {
 }
 
 const COMBOS = '__combos__'
+const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3'
 const tileClass = 'relative flex select-none [-webkit-touch-callout:none] min-h-24 cursor-pointer flex-col gap-0.5 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:bg-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
 
 /** Every book as a tile, narrowed by search or one tap on an artist. Combo packs are tiles too. */
@@ -72,6 +73,20 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
         || a.book.title.localeCompare(b.book.title, undefined, { sensitivity: 'base' }) || a.supplier.localeCompare(b.supplier))
   }, [catalogGroups, partnersById, search, artist, order, sold])
 
+  // Tiles are grouped by author. With Best sellers, the authors who sell most come first; with A–Z, by name.
+  const authorGroups = useMemo(() => {
+    const groups = new Map<string, { creator: Partner; tiles: typeof tiles; fair: number; all: number }>()
+    for (const tile of tiles) {
+      const group = groups.get(tile.creator.id) ?? { creator: tile.creator, tiles: [], fair: 0, all: 0 }
+      group.tiles.push(tile)
+      group.fair += sold.fair[tile.supply.id] ?? 0
+      group.all += sold.all[tile.supply.id] ?? 0
+      groups.set(tile.creator.id, group)
+    }
+    const byName = (a: { creator: Partner }, b: { creator: Partner }) => a.creator.name.localeCompare(b.creator.name, undefined, { sensitivity: 'base' })
+    return [...groups.values()].sort((a, b) => (order === 'best' ? b.fair - a.fair || b.all - a.all : 0) || byName(a, b))
+  }, [tiles, sold, order])
+
   const titlesOf = (pack: ComboPack) => pack.items.map((item) => booksById.get(suppliesById.get(item.bookSupplyId)?.bookId ?? '')?.title ?? 'Book')
   const shownPacks = artist && artist !== COMBOS ? [] : packs.filter((pack) => matchesSearch(search, pack.name, ...titlesOf(pack)))
   const showBooks = artist !== COMBOS
@@ -94,7 +109,9 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
       {packs.length > 0 && chip(COMBOS, 'Combo packs')}
       {creators.map((creator) => chip(creator.id, creator.name))}
     </div>
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
+    {shownPacks.length > 0 && <section className="grid gap-2" aria-label="Combo packs">
+      <h3 className="flex items-baseline gap-2 text-sm font-semibold">Combo packs<span className="text-xs font-normal text-muted-foreground">{shownPacks.length}</span></h3>
+      <div className={gridClass}>
       {shownPacks.map((pack) => {
         const titles = titlesOf(pack)
         const mrp = pack.items.reduce((sum, item) => { const supply = suppliesById.get(item.bookSupplyId); return sum + (supply ? supplyPriceAtDate(supply, date).mrpPaise : 0) }, 0)
@@ -110,7 +127,15 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
           {soldOut && inactive.length === 0 && <span className="text-xs text-muted-foreground">Out of stock</span>}
         </button>
       })}
-      {showBooks && tiles.map(({ book, creator, supply, supplier, shared }) => {
+      </div>
+    </section>}
+    {showBooks && authorGroups.map(({ creator, tiles: authorTiles }) => <section key={creator.id} className="grid gap-2" aria-label={creator.name}>
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <span aria-hidden className={cn('size-3 shrink-0 rounded-full', TILE_COLORS[colorByArtist.get(creator.id) ?? 'teal'].swatch)} />
+        {creator.name}<span className="text-xs font-normal text-muted-foreground">{authorTiles.length} {authorTiles.length === 1 ? 'book' : 'books'}</span>
+      </h3>
+      <div className={gridClass}>
+      {authorTiles.map(({ book, creator, supply, supplier, shared }) => {
         const inBill = usedInCart(supply.id)
         const left = Math.max(0, (stock[supply.id] ?? 0) - inBill)
         const price = supplyPriceAtDate(supply, date)
@@ -121,15 +146,16 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
           onClick={() => { if (held.current) { held.current = false; return } onAdd(supply) }}>
           {inBill > 0 && <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{inBill}<span className="sr-only"> in bill</span></span>}
           <strong className="line-clamp-2 pr-6 font-medium leading-snug">{book.title}</strong>
-          {/* The artist is only repeated when the tiles are not already filtered to one artist. */}
-          {(!artist || (shared && supplier !== creator.name)) && <small className="line-clamp-1 text-xs text-muted-foreground">{shared && supplier !== creator.name ? `${creator.name} · from ${supplier}` : creator.name}</small>}
+          {/* The author is in the group heading; only a different supplier is shown on the tile. */}
+          {shared && supplier !== creator.name && <small className="line-clamp-1 text-xs text-muted-foreground">from {supplier}</small>}
           <span className="mt-auto flex items-baseline justify-between gap-2 pt-1">
             <span className="font-semibold tabular-nums">{money(price.salePricePaise)}</span>
             <small className={cn('text-xs tabular-nums', left <= 2 ? 'font-medium text-warning' : 'text-muted-foreground')}>{left === 0 ? 'None left' : `${left} left`}</small>
           </span>
         </button>
       })}
-    </div>
+      </div>
+    </section>)}
     {catalogGroups.length === 0 && packs.length === 0 && <p className="text-sm text-muted-foreground">Add active books and their prices in Partners before recording sales.</p>}
     {(catalogGroups.length > 0 || packs.length > 0) && shownPacks.length === 0 && (!showBooks || tiles.length === 0) && <p className="text-sm text-muted-foreground">No books match this search.</p>}
     {holding && (() => {

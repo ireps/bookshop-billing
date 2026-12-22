@@ -7,6 +7,7 @@ import { useAppStore } from '../src/stores/appStore'
 import Sales from '../src/features/Sales'
 import type { EntityEnvelope } from '../src/types/domain'
 import { repository, seedShop, type SeededShop } from './uiSeed'
+import { BookService } from '../src/services/masterData'
 
 type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
 let shop: SeededShop
@@ -218,7 +219,8 @@ describe('Best sellers first', () => {
     // Test Book has sold one copy here; Publisher Book none, though it comes first by name.
     expect(order()).toEqual(['Test Book', 'Publisher Book'])
     fireEvent.click(screen.getByRole('button', { name: 'A–Z' }))
-    expect(order()).toEqual(['Publisher Book', 'Test Book'])
+    // A–Z puts the authors in name order: Creator One before Publisher Co.
+    expect(order()).toEqual(['Test Book', 'Publisher Book'])
     fireEvent.click(screen.getByRole('button', { name: 'Best sellers' }))
     // Two copies of Publisher Book make it the best seller once the bill is saved.
     fireEvent.click(await tile('Publisher Book'))
@@ -333,5 +335,32 @@ describe('Bill book is remembered', () => {
     fireEvent.change(screen.getByLabelText('Fair'), { target: { value: shop.fairBId } })
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('23'))
     expect((screen.getByLabelText('Bill book') as HTMLSelectElement).value).toBe('A')
+  })
+})
+
+describe('Tiles grouped by author', () => {
+  const groupOf = (title: string) => screen.getByRole('button', { name: `Add ${title} to the bill` }).closest('section[aria-label]')?.getAttribute('aria-label')
+
+  it('puts each author’s books together under their name', async () => {
+    const books = new BookService(repository)
+    const second = await books.createBook({ title: 'Second Book', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
+    await books.createSupply({ bookId: second.id, settlementPartnerId: shop.creatorId, mrpPaise: 10000, salePricePaise: 10000, effectiveDate: '2026-01-01', active: true })
+    await openTill()
+    await tile('Second Book')
+    expect(screen.getByRole('heading', { name: /Creator One/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /Publisher Co/ })).toBeTruthy()
+    expect(groupOf('Test Book')).toBe('Creator One')
+    expect(groupOf('Second Book')).toBe('Creator One')
+    expect(groupOf('Publisher Book')).toBe('Publisher Co')
+    // The author is in the heading, so the tiles don't repeat it.
+    expect(screen.getByRole('button', { name: 'Add Second Book to the bill' }).textContent).not.toContain('Creator One')
+  })
+
+  it('a search shows only the authors with matching books', async () => {
+    await openTill()
+    await tile('Test Book')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Publisher Book' } })
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Creator One/ })).toBeNull())
+    expect(screen.getByRole('heading', { name: /Publisher Co/ })).toBeTruthy()
   })
 })
