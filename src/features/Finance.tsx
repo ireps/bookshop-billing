@@ -18,17 +18,18 @@ import CollectionsTab from './finance/CollectionsTab'
 import PartnerSharesTab from './finance/PartnerSharesTab'
 import BooksPacksTab from './finance/BooksPacksTab'
 import ExpensesTab from './finance/ExpensesTab'
+import CashCheckTab from './finance/CashCheckTab'
 import SettlementsTab from './finance/SettlementsTab'
 import FairCloseTab from './finance/FairCloseTab'
 import BackupTab from './finance/BackupTab'
 
 type Fair = Extract<EntityEnvelope, { type: 'Fair' }>
 
-type Tab = 'summary' | 'collections' | 'partners' | 'books' | 'reports' | 'expenses' | 'settlements' | 'close' | 'backup'
+type Tab = 'summary' | 'collections' | 'partners' | 'books' | 'reports' | 'cash' | 'expenses' | 'settlements' | 'close' | 'backup'
 // Reports first; the day-to-day work after them.
 const TABS: readonly (readonly [Tab, string])[] = [
   ['summary', 'Overview'], ['collections', 'Collections'], ['partners', 'Partner shares'], ['books', 'Books & packs'], ['reports', 'Statements'],
-  ['expenses', 'Expenses'], ['settlements', 'Settlements'], ['close', 'Fair close'], ['backup', 'Backup'],
+  ['cash', 'Cash check'], ['expenses', 'Expenses'], ['settlements', 'Settlements'], ['close', 'Fair close'], ['backup', 'Backup'],
 ]
 
 export default function Finance({ onLock }: { onLock: () => void }) {
@@ -86,7 +87,8 @@ export default function Finance({ onLock }: { onLock: () => void }) {
       {tab === 'partners' && <PartnerSharesTab report={data.report} scope={scope} onMessage={setMessage} />}
       {tab === 'books' && <BooksPacksTab report={data.report} scope={scope} onMessage={setMessage} />}
       {tab === 'expenses' && <ExpensesTab data={data} {...tabProps} />}
-      {tab === 'settlements' && <SettlementsTab data={data} setFairId={setFairId} {...tabProps} initialPartnerId={partnerFocus?.task === 'payment' ? partnerFocus.partnerId : ''} />}
+      {tab === 'cash' && <CashCheckTab data={data} setFairId={setFairId} {...tabProps} />}
+      {tab === 'settlements' && <SettlementsTab data={data} {...tabProps} initialPartnerId={partnerFocus?.task === 'payment' ? partnerFocus.partnerId : ''} />}
       {tab === 'reports' && <Reports fairId={fairId} onMessage={setMessage} onError={setError} initialPartnerId={partnerFocus?.task === 'statement' ? partnerFocus.partnerId : ''} />}
       {tab === 'close' && <FairCloseTab data={data} setFairId={setFairId} {...tabProps} />}
       {tab === 'backup' && <BackupTab setMessage={setMessage} setError={setError} />}

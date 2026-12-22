@@ -23,10 +23,15 @@ export function expectedForDay(records: DayRecords, fairId: string, businessDate
   const settlements = records.settlements.filter(sameDay)
   const total = (direction: string, mode: 'cash' | 'online') => settlements.filter((item) => item.direction === direction && (mode === 'cash' ? item.paymentMode === 'cash' : item.paymentMode !== 'cash')).reduce((sum, item) => sum + item.amountPaise, 0)
   const cashRefunds = records.returns.filter((item) => sameDay(item) && item.refundMode === 'cash').reduce((sum, item) => sum + item.refundPaise, 0)
+  const partnersInCashPaise = total('received-from-partner', 'cash')
+  const partnersOutCashPaise = total('paid-to-partner', 'cash')
+  const partnersInOnlinePaise = total('received-from-partner', 'online')
   return {
     cashSalesPaise, onlineSalesPaise,
-    expectedClosingCashPaise: openingFloatPaise + cashSalesPaise + total('received-from-partner', 'cash') - cashExpenses - total('paid-to-partner', 'cash') - cashRefunds,
-    expectedOnlinePaise: onlineSalesPaise + total('received-from-partner', 'online'),
+    // The parts, so the cash check can show how the expected amounts are made up.
+    partnersInCashPaise, partnersOutCashPaise, cashExpensesPaise: cashExpenses, cashRefundsPaise: cashRefunds, partnersInOnlinePaise,
+    expectedClosingCashPaise: openingFloatPaise + cashSalesPaise + partnersInCashPaise - cashExpenses - partnersOutCashPaise - cashRefunds,
+    expectedOnlinePaise: onlineSalesPaise + partnersInOnlinePaise,
   }
 }
 
