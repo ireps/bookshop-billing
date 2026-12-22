@@ -46,6 +46,7 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
         lowStockThreshold: draft.lowStockThreshold.trim() === '' ? undefined : Number(draft.lowStockThreshold),
         correctionReason: draft.correctionReason,
         replaceLaterPrices: draft.replaceLater,
+        partnerFixedPaise: draft.fixed.trim() === '' ? null : Math.round(Number(draft.fixed) * 100),
       })
       onCancel()
       setMessage('Price line updated.')
@@ -68,6 +69,7 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
       <div className="grid gap-0.5">
         <p className="text-sm"><span className="text-muted-foreground">Supplier</span> <span className="font-medium">{partner?.name ?? 'Unknown partner'}</span></p>
         <p className="text-sm tabular-nums">MRP {money(prices.mrpPaise)} · Sale {money(prices.salePricePaise)}</p>
+        {supply.partnerFixedPaise !== undefined && <p className="text-sm tabular-nums text-muted-foreground">{partner?.name ?? 'The supplier'} gets {money(supply.partnerFixedPaise)} per copy, whatever it sells for</p>}
       </div>
       <div className="flex items-center gap-2">
         <StatusBadge status={supply.active ? 'active' : 'inactive'} />
@@ -94,6 +96,9 @@ export function PriceLine({ supply, book, books, partners, supplies, audits, edi
         <Field label="Sale price (₹)"><input type="number" min="0" step="0.01" value={draft.salePrice} onChange={(event) => onDraft({ salePrice: event.target.value })} /></Field>
         <Field label="Price applies from (can be backdated)" hint="Bills dated before this keep the old price."><input type="date" value={draft.effectiveDate} onChange={(event) => onDraft({ effectiveDate: event.target.value })} /></Field>
         <Field label="Active"><select value={draft.active ? 'yes' : 'no'} onChange={(event) => onDraft({ active: event.target.value === 'yes' })}><option value="yes">Active</option><option value="no">Inactive</option></select></Field>
+        <Field label="Fixed amount to the supplier per copy (₹)" hint={`Blank uses ${partner ? shareLabel(partner) : 'their %'} to OnlyCartoons. Filled in, the supplier gets exactly this per copy and OnlyCartoons keeps the rest.`}>
+          <input type="number" min="0" step="0.01" inputMode="decimal" placeholder="Blank = their %" value={draft.fixed} onChange={(event) => onDraft({ fixed: event.target.value })} />
+        </Field>
         <Field label="Low-stock alert at (blank = shop default)"><input type="number" min="0" inputMode="numeric" value={draft.lowStockThreshold} onChange={(event) => onDraft({ lowStockThreshold: event.target.value })} /></Field>
         <Field label="Reason for correction"><input value={draft.correctionReason} onChange={(event) => onDraft({ correctionReason: event.target.value })} /></Field>
       </FormGrid>

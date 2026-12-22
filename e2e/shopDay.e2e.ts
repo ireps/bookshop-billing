@@ -62,11 +62,12 @@ test('a day at the fair: sale, void, daily cash check and fair close', async ({ 
   // Daily cash check: one bill of ₹180 in cash stands.
   await nav(page, 'Finance').click()
   await choose(page, 'Active fair', 'Book Fair')
-  await page.getByRole('button', { name: 'Settlements', exact: true }).click()
+  await page.getByRole('button', { name: 'Cash check', exact: true }).click()
   await page.getByLabel('Opening float (₹)').fill('0')
-  await page.getByLabel('Physical closing cash (₹)').fill('180')
-  await page.getByRole('button', { name: 'Calculate and close day' }).click()
-  await expect(page.getByText('Expected ₹180.00 · Difference ₹0.00')).toBeVisible()
+  await page.getByLabel('Cash counted in the drawer (₹)').fill('180')
+  await expect(page.getByText('Cash matches')).toBeVisible()
+  await page.getByRole('button', { name: 'Save cash check' }).click()
+  await expect(toast(page)).toContainText('Cash matches.')
 
   // Close the fair: 4 copies left, all returned to the partner.
   await page.getByRole('button', { name: 'Fair close', exact: true }).click()

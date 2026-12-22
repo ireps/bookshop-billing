@@ -8,6 +8,8 @@ export const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`
 export interface SupplyDraft {
   bookId: string; settlementPartnerId: string; mrp: string; salePrice: string
   effectiveDate: string; active: boolean; lowStockThreshold: string; correctionReason: string
+  /** Rupees per copy for the supplier; blank means their %. */
+  fixed: string
   /** A backdated price also replaces the prices after its date (on unless the cashier turns it off). */
   replaceLater: boolean
 }
@@ -24,6 +26,7 @@ export function draftFor(supply: Supply): SupplyDraft {
     active: supply.active,
     lowStockThreshold: supply.lowStockThreshold === undefined ? '' : String(supply.lowStockThreshold),
     correctionReason: '',
+    fixed: supply.partnerFixedPaise === undefined ? '' : (supply.partnerFixedPaise / 100).toFixed(2),
     replaceLater: true,
   }
 }

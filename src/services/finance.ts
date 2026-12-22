@@ -279,12 +279,18 @@ export class ReconciliationService {
 
   /** The day's posted bills with what each paid in cash and online, and the totals. */
   async dayBills(fairId: string, businessDate: string) {
-    const [bills, payments] = await Promise.all([
+    const [bills, payments, expenses, settlements, returns, closings] = await Promise.all([
       this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
       this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+      this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
+      this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
+      this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
+      this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
     ])
+    // In bill-book and number order (A · 2 before A · 10), as they are in the bill books.
     const list = bills.filter((bill) => bill.status === 'posted' && bill.fairId === fairId && bill.businessDate === businessDate)
-      .sort((left, right) => left.enteredAt.localeCompare(right.enteredAt))
+      .sort((left, right) => left.billBookCode.localeCompare(right.billBookCode, undefined, { numeric: true, sensitivity: 'base' })
+        || left.billNumber.localeCompare(right.billNumber, undefined, { numeric: true, sensitivity: 'base' }))
       .map((bill) => {
         const own = payments.filter((payment) => payment.billId === bill.id)
         const cashPaise = own.filter(isCashPayment).reduce((sum, payment) => sum + payment.amountPaise, 0)
@@ -305,9 +311,13 @@ export class ReconciliationService {
           onlinePaise: own.filter((payment) => !isCashPayment(payment)).reduce((sum, payment) => sum + payment.amountPaise, 0),
         }
       })
+    // Everything but the opening float, which the cashier types in.
+    const breakdown = expectedForDay({ bills, payments, expenses, settlements, returns }, fairId, businessDate, 0)
     return {
       bills: list,
       otherDays,
+      breakdown,
+      closing: closings.find((closing) => closing.fairId === fairId && closing.businessDate === businessDate),
       cashPaise: list.reduce((sum, item) => sum + item.cashPaise, 0),
       onlinePaise: list.reduce((sum, item) => sum + item.onlinePaise, 0),
     }
