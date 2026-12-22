@@ -9,7 +9,7 @@ async function loadType<K extends EntityEnvelope['type']>(type: K) {
   return (await repository.getAll(type)) as Rec<K>[]
 }
 
-const EMPTY_SPLIT = { sharedProfitPaise: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; expensesPaidPaise: number; totalPaise: number }[] }
+const EMPTY_SPLIT = { sharedProfitPaise: 0, memberCount: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; expensesPaidPaise: number; totalPaise: number }[] }
 const EMPTY_REPORT: FinanceReport = {
   sales: { billCount: 0, voidCount: 0, copies: 0, grossMrpPaise: 0, discountPaise: 0, billedPaise: 0, refundsPaise: 0, netSalePaise: 0, shortPaidPaise: 0, collectedPaise: 0, partnerEarningsPaise: 0, storeSharePaise: 0, expensesPaise: 0, resultPaise: 0 },
   days: [], partners: [], books: [], packs: [],

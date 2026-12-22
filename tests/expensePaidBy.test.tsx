@@ -89,3 +89,44 @@ describe('Who paid an expense', () => {
     expect(row.textContent).toContain('₹500.00')
   })
 })
+
+describe('Who paid an expense: review fixes', () => {
+  it('a member-paid expense can be deleted on a cash-checked day, since it is not in the check', async () => {
+    const expense = await stallRent({ paidBy: 'Member Two', paidByPartnerId: memberTwoId })
+    await new ClosingService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 19800)
+    const { DeletionService } = await import('../src/services/deletion')
+    const preview = await new DeletionService(repository).plan('Expense', expense.id)
+    expect(preview.blocked).toBeUndefined()
+  })
+
+  it('a partner who paid an expense cannot be deleted', async () => {
+    await stallRent({ paidBy: 'Member Two', paidByPartnerId: memberTwoId })
+    const { DeletionService } = await import('../src/services/deletion')
+    const preview = await new DeletionService(repository).plan('Partner', memberTwoId)
+    expect(preview.blocked).toMatch(/expenses/)
+  })
+
+  it('a payer who is no longer a member is still paid back, with no share of the profit', async () => {
+    await stallRent({ paidBy: 'Member Two', paidByPartnerId: memberTwoId })
+    const partners = new PartnerService(repository)
+    const two = (await partners.list()).find((partner) => partner.id === memberTwoId)!
+    await partners.update({ ...two, member: false }, 'Left')
+    const split = await new FinancialService(repository).profitSplit(shop.fairAId)
+    const row = split.members.find((member) => member.partnerId === memberTwoId)!
+    expect(row.expensesPaidPaise).toBe(50000)
+    expect(row.profitSharePaise).toBe(0)
+    // The result is still split between the members only.
+    expect(split.members.find((member) => member.partnerId === shop.creatorId)!.profitSharePaise).toBe(split.sharedProfitPaise)
+  })
+
+  it('changing who paid an expense works out a saved cash check again', async () => {
+    const expense = await stallRent({ amountPaise: 5000 })
+    const closing = await new ClosingService(repository).closeDay({ fairId: shop.fairAId, businessDate: '2026-12-19', openingFloatPaise: 0, reason: '' }, 14800)
+    expect(closing.expectedClosingCashPaise).toBe(14800)
+    const { type: _type, id: _id, updatedAt: _updated, ...input } = expense
+    await new ExpenseService(repository).update(expense.id, { ...input, paidBy: 'Member Two', paidByPartnerId: memberTwoId }, 'Member Two paid it')
+    const after = (await repository.getAll('DailyClosing') as Extract<EntityEnvelope, { type: 'DailyClosing' }>[]).find((item) => item.id === closing.id)!
+    expect(after.expectedClosingCashPaise).toBe(19800)
+    expect(after.differencePaise).toBe(14800 - 19800)
+  })
+})

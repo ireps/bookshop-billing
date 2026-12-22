@@ -173,7 +173,8 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         `Expense ${expense.category || expense.reason} (${fairName(expense.fairId)}, ${expense.businessDate}, ${money(expense.amountPaise)})`,
         ledger.length ? [`the charge to ${partnerName(expense.partnerId)}`] : [],
         [id, ...ledger.map((entry) => entry.id), ...auditsOf(new Set([id]))],
-        { blocked: expense.paymentMode === 'cash' ? cashChecked(expense.fairId, expense.businessDate) : undefined },
+        // An expense a member paid from their own money is not in the cash check.
+        { blocked: expense.paymentMode === 'cash' && !expense.paidByPartnerId ? cashChecked(expense.fairId, expense.businessDate) : undefined },
       )
     }
     case 'PartnerSettlement': {
@@ -264,7 +265,7 @@ function describe(type: DeletableType, id: string, data: Snapshot): Erasure {
         data.supplies.some((entry) => entry.settlementPartnerId === id) && 'price lines',
         data.receipts.some((entry) => entry.partnerId === id) && 'stock receipts',
         data.ledger.some((entry) => entry.partnerId === id) && 'a partner balance',
-        data.expenses.some((entry) => entry.partnerId === id) && 'expenses',
+        data.expenses.some((entry) => entry.partnerId === id || entry.paidByPartnerId === id) && 'expenses',
         data.settlements.some((entry) => entry.partnerId === id) && 'settlements',
       ].filter(Boolean)
       return result(`Partner ${partner.name}`, [], [id, ...auditsOf(new Set([id]))], {
