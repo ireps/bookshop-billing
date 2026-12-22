@@ -114,3 +114,12 @@ describe('Fixed amount in the combo pack form', () => {
     expect(screen.queryByLabelText('OnlyCartoons share for Test Book (%)')).toBeNull()
   })
 })
+
+describe('Fixed amount: review fix', () => {
+  it('keeps the fixed amount when a duplicate line holding it is merged in', async () => {
+    const duplicate: Rec<'BookSupply'> = { ...(await supplyOf()), id: 'dup', partnerFixedPaise: 15000, priceHistory: [{ effectiveDate: '2026-06-01', mrpPaise: 22000, salePricePaise: 19800 }], effectiveDate: '2026-06-01' }
+    await repository.put(duplicate, 'dup')
+    await new BookService(repository).mergeSupplies(shop.supplyId, 'dup')
+    expect((await supplyOf()).partnerFixedPaise).toBe(15000)
+  })
+})

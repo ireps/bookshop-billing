@@ -223,6 +223,7 @@ export class BookService {
       for (const price of historyOf(merge)) if (!keptDates.has(price.effectiveDate)) merged = withPrice(merged, price)
       merged = { ...merged, active: keep.active || merge.active, updatedAt: new Date().toISOString() }
       if (merged.lowStockThreshold === undefined && merge.lowStockThreshold !== undefined) merged.lowStockThreshold = merge.lowStockThreshold
+      if (merged.partnerFixedPaise === undefined && merge.partnerFixedPaise !== undefined) merged.partnerFixedPaise = merge.partnerFixedPaise
       const changed: EntityEnvelope[] = [
         merged,
         ...movements.filter((item) => item.bookSupplyId === mergeId).map((item) => ({ ...item, bookSupplyId: keepId })),
