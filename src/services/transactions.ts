@@ -3,7 +3,7 @@ import type { EntityEnvelope, ParkedDraft } from '../types/domain'
 import { inactiveBooksInPack, inactivePackMessage } from './comboPacks'
 import { isCashPayment, recalculatedClosing } from '../domain/cashCheck'
 import { largestRemainderAllocation, mrpSaleLine, supplyPriceAtDate } from '../domain/pricing'
-import { saleShareLine, type ShareBasis } from '../domain/shareBasis'
+import { fixedShareLine, saleShareLine, type ShareBasis } from '../domain/shareBasis'
 
 export interface ReceiptLineInput { bookSupplyId: string; quantity: number }
 
@@ -336,10 +336,10 @@ export class SalesService {
       const pack = definitions.find((item) => item.id === comboPackId)
       // weight: what the pack price is split by. Book prices in the pack (or, on an edited bill, the amounts the books were
       // sold at) when there are any, so each book keeps its exact amount; otherwise the books' shares.
-      let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number; weight?: number }[] }
+      let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number; weight?: number; fixed?: number; keepFixed?: boolean }[] }
       if (sold.length > 0) {
         terms = { name: sold[0].comboPackName ?? pack?.name ?? 'Combo pack', pricePaise: sold[0].comboPackPricePaise ?? 0,
-          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot, weight: line.netSellingAmountPaise })) }
+          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot, weight: line.netSellingAmountPaise, fixed: line.fixedPartnerUnitPaise, keepFixed: true })) }
       } else {
         if (!pack) throw new Error('Combo pack not found')
         if (!pack.active) throw new Error(`${pack.name} is inactive. Make it active in Partners → Combo packs to sell it.`)
@@ -368,6 +368,8 @@ export class SalesService {
         return {
           bookSupplyId: supply.id, quantity, mrpUnitPaise: supplyPriceAtDate(supply, input.businessDate).mrpPaise, netPaise: parts[index],
           storeShareBps: item.storeShareBps, packShareBps: item.packShareBps, comboPackId, comboPackName: terms.name, comboPackPricePaise: terms.pricePaise,
+          // An edited bill keeps how it was sold; a new sale uses the book's fixed amount, if it has one.
+          fixedUnitPaise: item.keepFixed ? item.fixed : supply.partnerFixedPaise,
           bookId: supply.bookId, creatorPartnerId: books.find((book) => book.id === supply.bookId)?.creatorPartnerId ?? supply.settlementPartnerId,
           settlementPartnerId: supply.settlementPartnerId,
         }
@@ -421,6 +423,7 @@ export class SalesService {
     // share it was sold at; a new line uses the settlement partner's default share.
     const soldShare = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, line.storeShareBpsSnapshot]))
     // The basis (MRP or sale price) follows the share: an edited line keeps the one it was sold at.
+    const soldFixed = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, line.fixedPartnerUnitPaise]))
     const soldBasis = new Map(oldLines.filter((line) => !line.comboPackId).map((line) => [line.bookSupplyId, (line.shareBasisSnapshot ?? 'mrp') as ShareBasis]))
     const lines = input.lines.map((line) => {
       const supply = supplies.find((item) => item.id === line.bookSupplyId)
@@ -430,7 +433,9 @@ export class SalesService {
       if (storeShareBps === undefined) throw new Error('The supplier of this book was not found')
       const shareBasis: ShareBasis = soldShare.has(supply.id) ? soldBasis.get(supply.id) ?? 'mrp' : partner?.shareBasis ?? 'mrp'
       const creatorPartnerId = books.find((item) => item.id === supply.bookId)?.creatorPartnerId ?? line.creatorPartnerId
-      return { ...line, storeShareBps, shareBasis, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
+      // A fixed amount per copy on the book's price line wins over the %; an edited line keeps how it was sold.
+      const fixedUnitPaise = soldShare.has(supply.id) ? soldFixed.get(supply.id) : supply.partnerFixedPaise
+      return { ...line, storeShareBps, shareBasis, fixedUnitPaise, bookId: supply.bookId, creatorPartnerId, settlementPartnerId: supply.settlementPartnerId }
     })
     const packLines = await this.packLines(input, oldLines, supplies, books)
     const requested: Record<string, number> = {}
@@ -494,7 +499,8 @@ export class SalesService {
     lines.forEach((line, index) => {
       const lineGross = line.quantity * line.mrpUnitPaise
       const lineNet = allocations[index]
-      const calculation = line.shareBasis === 'sale' ? saleShareLine(lineNet, line.storeShareBps) : mrpSaleLine(lineGross, lineNet, line.storeShareBps)
+      const calculation = line.fixedUnitPaise !== undefined ? fixedShareLine(lineNet, line.fixedUnitPaise * line.quantity)
+        : line.shareBasis === 'sale' ? saleShareLine(lineNet, line.storeShareBps) : mrpSaleLine(lineGross, lineNet, line.storeShareBps)
       const entitlement = calculation.storeShareEntitlementPaise
       const partnerEarnings = calculation.partnerEarningsPaise
       const lineId = crypto.randomUUID()
@@ -507,7 +513,8 @@ export class SalesService {
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement,
         partnerEarningsPaise: partnerEarnings, discountShortfallPaise: calculation.discountShortfallPaise, updatedAt: now,
       }
-      if (line.shareBasis === 'sale') salesLine.shareBasisSnapshot = 'sale'
+      if (line.fixedUnitPaise !== undefined) salesLine.fixedPartnerUnitPaise = line.fixedUnitPaise
+      else if (line.shareBasis === 'sale') salesLine.shareBasisSnapshot = 'sale'
       payloads.push({ payload: salesLine, id: lineId })
       payloads.push({ payload: {
         type: 'InventoryMovement', id: crypto.randomUUID(), fairId: input.fairId, bookSupplyId: line.bookSupplyId,
@@ -526,7 +533,8 @@ export class SalesService {
     for (const line of packLines) {
       const lineGross = line.quantity * line.mrpUnitPaise
       // OnlyCartoons takes its % of this book's part of the pack price; the supplier gets the rest.
-      const entitlement = Math.round(line.netPaise * line.storeShareBps / 10_000)
+      const fixedPartner = line.fixedUnitPaise !== undefined ? line.fixedUnitPaise * line.quantity : undefined
+      const entitlement = fixedPartner !== undefined ? line.netPaise - fixedPartner : Math.round(line.netPaise * line.storeShareBps / 10_000)
       const partnerEarnings = line.netPaise - entitlement
       const lineId = crypto.randomUUID()
       payloads.push({ payload: {
@@ -536,6 +544,7 @@ export class SalesService {
         comboPackId: line.comboPackId, comboPackName: line.comboPackName, comboPackPricePaise: line.comboPackPricePaise, comboPackShareBps: line.packShareBps,
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement, partnerEarningsPaise: partnerEarnings,
         discountShortfallPaise: 0, updatedAt: now,
+        ...(line.fixedUnitPaise !== undefined ? { fixedPartnerUnitPaise: line.fixedUnitPaise } : {}),
       } satisfies Extract<EntityEnvelope, { type: 'SalesLine' }>, id: lineId })
       payloads.push({ payload: {
         type: 'InventoryMovement', id: crypto.randomUUID(), fairId: input.fairId, bookSupplyId: line.bookSupplyId,

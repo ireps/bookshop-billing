@@ -21,3 +21,13 @@ export function saleShareLine(allocatedSellingPaise: number, storeShareBps: numb
     discountShortfallPaise: 0,
   }
 }
+
+/** The supplier gets a fixed amount for the line, whatever it sold for; OnlyCartoons keeps the rest (less, if sold below it). */
+export function fixedShareLine(allocatedSellingPaise: number, partnerPaise: number) {
+  return {
+    storeShareEntitlementPaise: allocatedSellingPaise - partnerPaise,
+    partnerEarningsPaise: partnerPaise,
+    storeRetainedPaise: allocatedSellingPaise - partnerPaise,
+    discountShortfallPaise: 0,
+  }
+}

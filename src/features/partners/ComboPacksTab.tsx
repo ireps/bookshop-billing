@@ -176,7 +176,9 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
             const supply = supplyOf(item.bookSupplyId)
             const title = titleOf(supply)
             const part = toPaise(item.price)
-            const store = Math.round(part * (Number(item.share) || 0) / 100)
+            // A book with a fixed amount per copy pays the supplier that, whatever the pack price; the % is not used.
+            const fixed = supply?.partnerFixedPaise
+            const store = fixed !== undefined ? part - fixed : Math.round(part * (Number(item.share) || 0) / 100)
             return <div className="relative grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_minmax(0,14rem)_2.75rem] sm:items-center" key={item.bookSupplyId}>
               <div className="min-w-0 pr-10 sm:pr-0">
                 <p className="font-medium">{title}</p>
@@ -190,14 +192,14 @@ export default function ComboPacksTab({ data, shown, setMessage, setError }: Tab
                     onChange={(event) => changeBookPrice(item.bookSupplyId, event.target.value)} />
                 </span>
               </label>
-              <label className="grid gap-1 text-sm">
+              {fixed !== undefined ? <p className="text-sm text-muted-foreground">{supplierOf(supply)} gets {money(fixed)} a copy</p> : <label className="grid gap-1 text-sm">
                 <span className="text-muted-foreground sm:sr-only">OnlyCartoons share</span>
                 <span className="relative">
                   <Input type="number" min="0" max="100" step="0.01" className="pr-8 text-right tabular-nums" aria-label={`OnlyCartoons share for ${title} (%)`} value={item.share}
                     onChange={(event) => patchItem(item.bookSupplyId, { share: event.target.value })} />
                   <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-muted-foreground" aria-hidden>%</span>
                 </span>
-              </label>
+              </label>}
               <p className="text-sm tabular-nums"><span className="font-medium">{money(part)}</span><span className="text-muted-foreground">: OnlyCartoons {money(store)}, {supplierOf(supply)} {money(part - store)}</span></p>
               <Button variant="ghost" size="icon" className="absolute top-1.5 right-1.5 text-muted-foreground hover:text-destructive sm:static sm:justify-self-end" aria-label={`Remove ${title}`}
                 onClick={() => setRows(items.filter((entry) => entry.bookSupplyId !== item.bookSupplyId))}><X /></Button>
