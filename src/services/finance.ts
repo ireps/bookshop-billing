@@ -1,6 +1,7 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
 import { stockFromMovements } from './transactions'
+import { todayLocal } from '../domain/dates'
 import { expectedForDay, isCashPayment, recalculatedClosing } from '../domain/cashCheck'
 
 function validateExpenseInput(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
@@ -291,8 +292,22 @@ export class ReconciliationService {
         const mode: 'cash' | 'online' | 'split' | 'none' = cashPaise && onlinePaise ? 'split' : cashPaise ? 'cash' : onlinePaise ? 'online' : 'none'
         return { id: bill.id, label: `${bill.billBookCode} · ${bill.billNumber}`, netSalePaise: bill.netSalePaise, cashPaise, onlinePaise, mode }
       })
+    // Bills saved or edited on this day but dated another day (parked, edited or backdated bills): their money is
+    // not in this day's check, so they are listed for a look and can be moved onto this day.
+    const otherDays = bills.filter((bill) => bill.status === 'posted' && bill.fairId === fairId && bill.businessDate !== businessDate
+      && todayLocal(new Date(bill.updatedAt)) === businessDate)
+      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
+      .map((bill) => {
+        const own = payments.filter((payment) => payment.billId === bill.id)
+        return {
+          id: bill.id, label: `${bill.billBookCode} · ${bill.billNumber}`, businessDate: bill.businessDate, netSalePaise: bill.netSalePaise,
+          cashPaise: own.filter(isCashPayment).reduce((sum, payment) => sum + payment.amountPaise, 0),
+          onlinePaise: own.filter((payment) => !isCashPayment(payment)).reduce((sum, payment) => sum + payment.amountPaise, 0),
+        }
+      })
     return {
       bills: list,
+      otherDays,
       cashPaise: list.reduce((sum, item) => sum + item.cashPaise, 0),
       onlinePaise: list.reduce((sum, item) => sum + item.onlinePaise, 0),
     }

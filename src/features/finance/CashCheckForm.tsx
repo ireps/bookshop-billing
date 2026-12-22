@@ -74,6 +74,23 @@ export default function CashCheckForm({ editing, result, onResult, onEditingChan
     finally { setSwitching('') }
   }
 
+  async function moveHere(billId: string, label: string) {
+    setError(''); setMessage('')
+    setSwitching(billId)
+    try {
+      const { changed, skipped } = await new SalesService(repository).changeBillDates([billId], checkDate, `Belongs to the ${checkDate} cash check`)
+      if (!changed) throw new Error(skipped[0] ? `Bill ${label} not moved: ${skipped[0].why}` : `Bill ${label} not moved`)
+      setMessage(`Bill ${label} moved to ${checkDate}.`)
+      setDayVersion((current) => current + 1)
+      if (result && result.fairId === checkFairId && result.businessDate === checkDate) {
+        const updated = (await repository.getAll('DailyClosing')).find((item): item is Rec<'DailyClosing'> => item.type === 'DailyClosing' && item.id === result.id)
+        if (updated) onResult(updated)
+      }
+      await refresh()
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill not moved') }
+    finally { setSwitching('') }
+  }
+
   async function save(values: CashOutput) {
     setError(''); setMessage('')
     if (!editing && !fairId) return setError('Select a fair')
@@ -118,6 +135,19 @@ export default function CashCheckForm({ editing, result, onResult, onEditingChan
               </div>}</TableCell>
           </TableRow>)}</TableBody>
         </Table>}
+        {day.otherDays.length > 0 && <div className="grid gap-1 rounded-lg border border-warning/40 bg-warning/10 p-3">
+          <p className="text-sm font-medium">{day.otherDays.length === 1 ? '1 bill was' : `${day.otherDays.length} bills were`} saved or edited on this day but {day.otherDays.length === 1 ? 'is' : 'are'} dated another day, so {day.otherDays.length === 1 ? 'it is' : 'they are'} not in this check.</p>
+          <p className="text-xs text-muted-foreground">If the money came in on this day, move the bill here.</p>
+          <Table aria-label="Saved on this day for other dates">
+            <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Dated</TableHead><TableHead className="text-right">Amount</TableHead><TableHead><span className="sr-only">Move</span></TableHead></TableRow></TableHeader>
+            <TableBody>{day.otherDays.map((item) => <TableRow key={item.id}>
+              <TableCell className="font-medium">{item.label}</TableCell>
+              <TableCell className="whitespace-nowrap">{item.businessDate}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(item.cashPaise + item.onlinePaise)}<span className="block text-xs text-muted-foreground">{item.cashPaise && item.onlinePaise ? 'Split' : item.onlinePaise ? 'Online' : 'Cash'}</span></TableCell>
+              <TableCell className="text-right"><Button size="sm" variant="outline" className="h-11" disabled={switching === item.id} aria-label={`Move ${item.label} to ${checkDate}`} onClick={() => void moveHere(item.id, item.label)}>Move here</Button></TableCell>
+            </TableRow>)}</TableBody>
+          </Table>
+        </div>}
       </div>}
       {result && <Alert variant={result.differencePaise === 0 && (result.onlineDifferencePaise ?? 0) === 0 ? 'success' : 'warning'} className="grid gap-1 tabular-nums">
         <span>Cash: expected {money(result.expectedClosingCashPaise)} · Difference {money(result.differencePaise)}</span>
