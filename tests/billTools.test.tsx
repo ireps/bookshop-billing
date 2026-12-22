@@ -266,3 +266,28 @@ describe('Finance → cash check: the day’s bills with a cash/online switch', 
     expect(within(check).getByText('Online: expected ₹0.00 · Difference ₹190.00')).toBeTruthy()
   })
 })
+
+describe('Changing several bills between cash and online', () => {
+  it('switches the chosen bills to one payment method and lists the ones it could not', async () => {
+    await sale()
+    await sale({ billNumber: '13', paymentMode: 'split', cashPaise: 9800, onlinePaise: 10000 })
+    const ids = [(await bill('11')).id, (await bill('12')).id, (await bill('13')).id]
+    const result = await sales.switchPaymentModes(ids, 'online')
+    expect(result.changed).toBe(2)
+    expect(result.skipped).toEqual([{ label: 'A · 13', why: 'This bill was paid by split payment; edit the bill to change it' }])
+    for (const number of ['11', '12']) expect((await paymentsOf((await bill(number)).id)).every((payment) => payment.paymentMode === 'online')).toBe(true)
+  })
+
+  it('selects bills on the Bills screen and makes them all online', async () => {
+    await sale()
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change payment (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Change the payment of 2 bills' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'All online' }))
+    expect(await screen.findByText('2 bills changed to online.')).toBeTruthy()
+    for (const number of ['11', '12']) expect((await paymentsOf((await bill(number)).id)).every((payment) => payment.paymentMode === 'online')).toBe(true)
+  })
+})

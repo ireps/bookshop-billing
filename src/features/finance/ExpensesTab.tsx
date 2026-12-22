@@ -22,7 +22,7 @@ type ExpenseInput = z.input<typeof expenseFormSchema>
 type ExpenseOutput = z.output<typeof expenseFormSchema>
 
 const blankExpense = (): ExpenseInput => ({
-  businessDate: todayLocal(), category: 'stall', amount: '', paymentMode: 'cash', chargeType: 'overhead', partnerId: '', reason: '', notes: '',
+  businessDate: todayLocal(), category: 'stall', amount: '', paymentMode: 'cash', paidByPartnerId: '', chargeType: 'overhead', partnerId: '', reason: '', notes: '',
 })
 
 interface Props extends TabProps {
@@ -38,16 +38,18 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
     resolver: zodResolver(expenseFormSchema), defaultValues: blankExpense(),
   })
   const chargeType = useWatch({ control, name: 'chargeType' })
+  const paidByPartnerId = useWatch({ control, name: 'paidByPartnerId' })
 
   async function save(values: ExpenseOutput) {
     setError(''); setMessage('')
     if (!editing && !fairId) return setError('Select a fair')
+    const payer = values.paidByPartnerId ? partners.find((partner) => partner.id === values.paidByPartnerId) : undefined
     try {
       const input = {
         fairId: editing?.fairId ?? fairId,
         category: values.category, businessDate: values.businessDate,
         amountPaise: values.amountPaise, paymentMode: values.paymentMode,
-        paidBy: editing?.paidBy ?? 'OnlyCartoons', partnerId: values.partnerId,
+        paidBy: payer ? payer.name : 'OnlyCartoons', paidByPartnerId: payer?.id, partnerId: values.partnerId,
         chargeType: values.chargeType, reason: values.reason, notes: values.notes,
       }
       if (editing) await new ExpenseService(repository).update(editing.id, input, correctionReason)
@@ -64,7 +66,7 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
     setCorrectionReason('')
     reset({
       businessDate: expense.businessDate, category: expense.category, amount: (expense.amountPaise / 100).toFixed(2),
-      paymentMode: expense.paymentMode, chargeType: expense.chargeType, partnerId: expense.partnerId ?? '',
+      paymentMode: expense.paymentMode, paidByPartnerId: expense.paidByPartnerId ?? '', chargeType: expense.chargeType, partnerId: expense.partnerId ?? '',
       reason: expense.reason, notes: expense.notes,
     })
   }
@@ -78,6 +80,8 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
   const shown = expenses.filter((expense) => !fairId || expense.fairId === fairId)
   const visible = sortByName(shown, (expense) => expense.category).filter((expense) => matchesAlphabetFilter(expense.category, letter))
   const sortedPartners = sortByName(partners, (partner) => partner.name)
+  // Members, plus whoever already paid an expense being edited even if no longer a member.
+  const payers = sortedPartners.filter((partner) => partner.member || partner.id === editing?.paidByPartnerId)
   return <>
     <FilterBar><AlphabetFilter label="Category first letter" value={letter} onChange={setLetter} /></FilterBar>
     <form noValidate onSubmit={(event) => { void handleSubmit(save)(event) }}>
@@ -87,7 +91,10 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
           <Field label="Date" error={errors.businessDate?.message}><input type="date" {...register('businessDate')} /></Field>
           <Field label="Category" error={errors.category?.message}><select {...register('category')}><option value="electricity">Electricity</option><option value="food">Food</option><option value="miscellaneous">Miscellaneous</option><option value="packaging">Packaging</option><option value="printing">Printing</option><option value="stall">Stall rent</option><option value="transport">Transport</option></select></Field>
           <Field label="Amount in rupees" error={errors.amount?.message}><input type="number" min="0.01" step="0.01" {...register('amount')} /></Field>
-          <Field label="Payment method" error={errors.paymentMode?.message}><select {...register('paymentMode')}><option value="cash">Cash</option><option value="online">Online</option></select></Field>
+          <Field label="Paid by" hint={paidByPartnerId ? 'Not taken from the shop’s cash or online. Paid back to them in the profit split.' : payers.length === 0 ? 'Mark the members in Partners to record a member paying.' : undefined}>
+            <select {...register('paidByPartnerId')}><option value="">OnlyCartoons (shop money)</option>{payers.map((partner) => <option value={partner.id} key={partner.id}>{partner.name} (own money)</option>)}</select>
+          </Field>
+          {!paidByPartnerId && <Field label="Payment method" error={errors.paymentMode?.message}><select {...register('paymentMode')}><option value="cash">Cash</option><option value="online">Online</option></select></Field>}
           <Field label="Charge type" error={errors.chargeType?.message}><select {...register('chargeType')}><option value="overhead">Stall overhead</option><option value="partner">Partner-specific</option></select></Field>
           {chargeType === 'partner' && <Field label="Partner" error={errors.partnerId?.message}><select {...register('partnerId')}><option value="">Select partner</option>{sortedPartners.map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>}
           {chargeType === 'partner' && <Field label="Reason required" error={errors.reason?.message}><input {...register('reason')} /></Field>}
@@ -109,6 +116,7 @@ export default function ExpensesTab({ data, fairId, refresh, setMessage, setErro
           const name = `${expense.category} expense of ${expense.businessDate}`
           return <TableRow key={expense.id}>
             <TableCell><span className="font-medium capitalize">{expense.category}</span>
+              {expense.paidByPartnerId && <span className="block text-xs text-muted-foreground">Paid by {expense.paidBy}</span>}
               {edits.map((audit) => <span key={audit.id} className="block text-xs text-muted-foreground">Edited {audit.createdAt.slice(0, 10)} · {audit.reason}</span>)}</TableCell>
             <TableCell className="whitespace-nowrap">{expense.businessDate}</TableCell>
             <TableCell>{fairNames.get(expense.fairId) ?? 'Unknown fair'}</TableCell>

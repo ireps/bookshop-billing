@@ -19,7 +19,7 @@ export function expectedForDay(records: DayRecords, fairId: string, businessDate
   const cashSalesPaise = dayPayments.filter(isCashPayment).reduce((sum, payment) => sum + payment.amountPaise, 0)
   const onlineSalesPaise = dayPayments.filter((payment) => !isCashPayment(payment)).reduce((sum, payment) => sum + payment.amountPaise, 0)
   const sameDay = <T extends { fairId: string; businessDate: string }>(item: T) => item.fairId === fairId && item.businessDate === businessDate
-  const cashExpenses = records.expenses.filter((expense) => sameDay(expense) && expense.paymentMode === 'cash').reduce((sum, expense) => sum + expense.amountPaise, 0)
+  const cashExpenses = records.expenses.filter((expense) => sameDay(expense) && expense.paymentMode === 'cash' && !expense.paidByPartnerId).reduce((sum, expense) => sum + expense.amountPaise, 0)
   const settlements = records.settlements.filter(sameDay)
   const total = (direction: string, mode: 'cash' | 'online') => settlements.filter((item) => item.direction === direction && (mode === 'cash' ? item.paymentMode === 'cash' : item.paymentMode !== 'cash')).reduce((sum, item) => sum + item.amountPaise, 0)
   const cashRefunds = records.returns.filter((item) => sameDay(item) && item.refundMode === 'cash').reduce((sum, item) => sum + item.refundPaise, 0)

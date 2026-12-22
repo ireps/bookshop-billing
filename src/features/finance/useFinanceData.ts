@@ -9,11 +9,11 @@ async function loadType<K extends EntityEnvelope['type']>(type: K) {
   return (await repository.getAll(type)) as Rec<K>[]
 }
 
-const EMPTY_SPLIT = { sharedProfitPaise: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; totalPaise: number }[] }
+const EMPTY_SPLIT = { sharedProfitPaise: 0, members: [] as { partnerId: string; name: string; ownSalesPaise: number; profitSharePaise: number; expensesPaidPaise: number; totalPaise: number }[] }
 const EMPTY_REPORT: FinanceReport = {
   sales: { billCount: 0, voidCount: 0, copies: 0, grossMrpPaise: 0, discountPaise: 0, billedPaise: 0, refundsPaise: 0, netSalePaise: 0, shortPaidPaise: 0, collectedPaise: 0, partnerEarningsPaise: 0, storeSharePaise: 0, expensesPaise: 0, resultPaise: 0 },
   days: [], partners: [], books: [], packs: [],
-  collections: { cashPaise: 0, onlinePaise: 0, refundsCashPaise: 0, refundsOnlinePaise: 0, expensesCashPaise: 0, expensesOnlinePaise: 0, partnersInCashPaise: 0, partnersInOnlinePaise: 0, partnersOutCashPaise: 0, partnersOutOnlinePaise: 0, netCashPaise: 0, netOnlinePaise: 0, cashDifferencePaise: 0, onlineDifferencePaise: 0, checkedDays: 0 },
+  collections: { cashPaise: 0, onlinePaise: 0, refundsCashPaise: 0, refundsOnlinePaise: 0, expensesCashPaise: 0, expensesOnlinePaise: 0, memberPaidExpensesPaise: 0, partnersInCashPaise: 0, partnersInOnlinePaise: 0, partnersOutCashPaise: 0, partnersOutOnlinePaise: 0, netCashPaise: 0, netOnlinePaise: 0, cashDifferencePaise: 0, onlineDifferencePaise: 0, checkedDays: 0 },
 }
 const EMPTY_SUMMARY = { billCount: 0, refundsPaise: 0, grossMrpPaise: 0, netSalePaise: 0, partnerEarningsPaise: 0, storeRetainedPaise: 0, discountShortfallPaise: 0, overheadPaise: 0, shortPaidPaise: 0, operatingResultPaise: 0 }
 

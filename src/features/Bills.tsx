@@ -9,6 +9,7 @@ import Toast from '../components/Toast'
 import VoidBillDialog from '../components/VoidBillDialog'
 import { ShortPaymentDialog } from '../components/ShortPaymentDialog'
 import { ChangeDateDialog } from '../components/ChangeDateDialog'
+import { Dialog } from '../components/Dialog'
 import { FlagBillDialog, REVIEW_TEXT, ReviewBadge, ReviewedDialog, type ReviewKind } from '../components/ReviewDialogs'
 import { useAppStore } from '../stores/appStore'
 import { Flag } from 'lucide-react'
@@ -53,7 +54,8 @@ export default function Bills() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [changingDate, setChangingDate] = useState(false)
   // After a date change that left bills out: what happened and why, kept on screen until closed.
-  const [dateResult, setDateResult] = useState<{ summary: string; skipped: { label: string; why: string }[] }>()
+  const [dateResult, setDateResult] = useState<{ title: string; summary: string; skipped: { label: string; why: string }[] }>()
+  const [changingPayment, setChangingPayment] = useState(false)
   const openBillForEdit = useAppStore((state) => state.openBillForEdit)
   // Home's "bills to review" button opens this screen on flagged bills; the request is read once.
   const [flaggedOnly, setFlaggedOnly] = useState(() => useAppStore.getState().billsFlaggedOnly)
@@ -153,13 +155,32 @@ export default function Bills() {
     try {
       const { changed, skipped } = await sales.changeBillDates(shownSelected.map((item) => item.id), newDate, reason)
       const moved = `${changed} ${changed === 1 ? 'bill' : 'bills'} moved to ${newDate}.`
-      if (skipped.length) setDateResult({ summary: `${moved} ${skipped.length} not moved:`, skipped })
+      if (skipped.length) setDateResult({ title: 'Bills not moved', summary: `${moved} ${skipped.length} not moved:`, skipped })
       else { setDateResult(undefined); setMessage(moved) }
       setChangingDate(false); setSelected(new Set()); setSelecting(false)
       if (detail) await openDetail(detail.bill.id)
       await refresh()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Dates not changed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function changePayments(mode: 'cash' | 'online') {
+    if (busy) return
+    setError(''); setMessage('')
+    setBusy(true)
+    try {
+      const { changed, skipped } = await sales.switchPaymentModes(shownSelected.map((item) => item.id), mode)
+      const done = `${changed} ${changed === 1 ? 'bill' : 'bills'} changed to ${mode}.`
+      if (skipped.length) setDateResult({ title: 'Bills not changed', summary: `${done} ${skipped.length} not changed:`, skipped })
+      else { setDateResult(undefined); setMessage(done) }
+      setChangingPayment(false); setSelected(new Set()); setSelecting(false)
+      if (detail) await openDetail(detail.bill.id)
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Payments not changed')
     } finally {
       setBusy(false)
     }
@@ -207,6 +228,14 @@ export default function Bills() {
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     {voiding && detail && <VoidBillDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(reason) => void voidBill(reason)} onCancel={() => setVoiding(false)} />}
     {reviewDialog === 'flag' && detail && <FlagBillDialog billLabel={billLabel(detail.bill)} busy={busy} initialNote={detail.bill.review?.note} initialKind={detail.bill.review?.kind} onConfirm={(note, kind) => void changeReview(note, kind)} onCancel={() => setReviewDialog(undefined)} />}
+    {changingPayment && <Dialog title={`Change the payment of ${shownSelected.length} ${shownSelected.length === 1 ? 'bill' : 'bills'}`} onClose={() => setChangingPayment(false)}
+      description="Each bill is set to cash or online. Split bills, void bills and bills of closed fairs are left as they are. Saved cash checks for these days are worked out again."
+      footer={<Button variant="outline" onClick={() => setChangingPayment(false)}>Cancel</Button>}>
+      <div className="grid grid-cols-2 gap-3">
+        <Button className="h-14 text-base" disabled={busy} onClick={() => void changePayments('cash')}>All cash</Button>
+        <Button className="h-14 text-base" disabled={busy} onClick={() => void changePayments('online')}>All online</Button>
+      </div>
+    </Dialog>}
     {changingDate && <ChangeDateDialog count={shownSelected.length} busy={busy} onConfirm={(newDate, reason) => void changeDates(newDate, reason)} onCancel={() => setChangingDate(false)} />}
     {recordingShort && detail && <ShortPaymentDialog billLabel={billLabel(detail.bill)} busy={busy} onConfirm={(paise, reason) => void recordShort(paise, reason)} onCancel={() => setRecordingShort(false)} />}
     {reviewDialog === 'reviewed' && detail && <ReviewedDialog billLabel={billLabel(detail.bill)} kind={detail.bill.review?.kind ?? 'review'} busy={busy} onConfirm={(note) => void changeReview(note)} onCancel={() => setReviewDialog(undefined)} />}
@@ -313,13 +342,14 @@ export default function Bills() {
 
     <Card>
       <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle>
-        {dateResult && <section aria-label="Bills not moved" className="grid w-full gap-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        {dateResult && <section aria-label={dateResult.title} className="grid w-full gap-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
           <div className="flex items-start justify-between gap-2"><strong className="font-medium">{dateResult.summary}</strong><Button size="sm" variant="outline" onClick={() => setDateResult(undefined)}>Close</Button></div>
           <ul className="grid gap-0.5">{dateResult.skipped.map((item) => <li key={item.label}>{item.label}: {item.why}</li>)}</ul>
         </section>}
         {selecting && <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setSelected(new Set(results.slice(0, SHOWN).map((bill) => bill.id)))}>Select all shown</Button>
           <Button disabled={shownSelected.length === 0} onClick={() => setChangingDate(true)}>Change date ({shownSelected.length})</Button>
+          <Button disabled={shownSelected.length === 0} onClick={() => setChangingPayment(true)}>Change payment ({shownSelected.length})</Button>
         </div>}
       </CardHeader>
       {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table>

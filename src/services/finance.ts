@@ -43,10 +43,11 @@ export class FinancialService {
    * the first members by name, so the parts always add up to the result.
    */
   async profitSplit(fairId?: string) {
-    const [partners, entries, summary] = await Promise.all([
+    const [partners, entries, summary, expenses] = await Promise.all([
       this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
       this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
       this.salesSummary(fairId),
+      this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
     ])
     const members = partners.filter((partner) => partner.member)
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))
@@ -60,7 +61,10 @@ export class FinancialService {
             && (entry.transactionType === 'sale-earnings' || entry.transactionType === 'sale-reversal'))
           .reduce((sum, entry) => sum + entry.signedAmountPaise, 0)
         const profitSharePaise = parts[index]
-        return { partnerId: partner.id, name: partner.name, ownSalesPaise, profitSharePaise, totalPaise: ownSalesPaise + profitSharePaise }
+        // Expenses the member paid from their own money are paid back to them from the pool.
+        const expensesPaidPaise = expenses.filter((expense) => expense.paidByPartnerId === partner.id && (!fairId || expense.fairId === fairId))
+          .reduce((sum, expense) => sum + expense.amountPaise, 0)
+        return { partnerId: partner.id, name: partner.name, ownSalesPaise, profitSharePaise, expensesPaidPaise, totalPaise: ownSalesPaise + profitSharePaise + expensesPaidPaise }
       }),
     }
   }

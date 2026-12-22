@@ -104,7 +104,8 @@ export default function Catalog({ catalogGroups, partnersById, stock, date, used
           onClick={() => setOrder(key)}>{text}</button>)}
       </div>
     </div>
-    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Artists">
+    {/* Every author button is in view: they wrap onto more lines instead of scrolling sideways. */}
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Artists">
       {chip('', 'All')}
       {packs.length > 0 && chip(COMBOS, 'Combo packs')}
       {creators.map((creator) => chip(creator.id, creator.name))}

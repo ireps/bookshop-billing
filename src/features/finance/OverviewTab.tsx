@@ -11,6 +11,8 @@ export default function OverviewTab({ report, split, allFairs, scope, onMessage 
 }) {
   const s = report.sales
   const count = split.members.length
+  // Shown only when a member paid an expense from their own money.
+  const paidBack = split.members.some((member) => member.expensesPaidPaise !== 0)
   const sum = (pick: (member: FinanceRecords['profitSplit']['members'][number]) => number) => split.members.reduce((total, member) => total + pick(member), 0)
   return <div className="grid gap-6 printable">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -55,24 +57,26 @@ export default function OverviewTab({ report, split, allFairs, scope, onMessage 
         <CardDescription>
           {count === 0
             ? 'Mark the OnlyCartoons members in Partners (open a partner, then tick “OnlyCartoons member”). Their profit split shows here.'
-            : `Each member keeps the earnings from their own books. The operating result${allFairs ? ' of all fairs' : ' of this fair'} (${money(split.sharedProfitPaise)}) is split equally between ${count} ${count === 1 ? 'member' : 'members'}.`}
+            : `Each member keeps the earnings from their own books. The operating result${allFairs ? ' of all fairs' : ' of this fair'} (${money(split.sharedProfitPaise)}) is split equally between ${count} ${count === 1 ? 'member' : 'members'}.${paidBack ? ' Expenses a member paid from their own money are paid back to them.' : ''}`}
         </CardDescription>
       </CardHeader>
       {count > 0 && <Table aria-label="Profit split">
         <TableHeader><TableRow>
           <TableHead>Member</TableHead><TableHead className="text-right">Own book sales</TableHead>
-          <TableHead className="text-right">Share of profit</TableHead><TableHead className="text-right">Total</TableHead>
+          <TableHead className="text-right">Share of profit</TableHead>{paidBack && <TableHead className="text-right">Expenses paid back</TableHead>}<TableHead className="text-right">Total</TableHead>
         </TableRow></TableHeader>
         <TableBody>{split.members.map((member) => <TableRow key={member.partnerId}>
           <TableCell className="font-medium">{member.name}</TableCell>
           <TableCell className="text-right tabular-nums">{money(member.ownSalesPaise)}</TableCell>
           <TableCell className={`text-right tabular-nums ${member.profitSharePaise < 0 ? 'text-rose-700' : ''}`}>{money(member.profitSharePaise)}</TableCell>
+          {paidBack && <TableCell className="text-right tabular-nums">{money(member.expensesPaidPaise)}</TableCell>}
           <TableCell className="text-right font-semibold tabular-nums">{money(member.totalPaise)}</TableCell>
         </TableRow>)}</TableBody>
         <TableFooter><TableRow>
           <TableCell>Total</TableCell>
           <TableCell className="text-right tabular-nums">{money(sum((member) => member.ownSalesPaise))}</TableCell>
           <TableCell className="text-right tabular-nums">{money(sum((member) => member.profitSharePaise))}</TableCell>
+          {paidBack && <TableCell className="text-right tabular-nums">{money(sum((member) => member.expensesPaidPaise))}</TableCell>}
           <TableCell className="text-right tabular-nums">{money(sum((member) => member.totalPaise))}</TableCell>
         </TableRow></TableFooter>
       </Table>}
