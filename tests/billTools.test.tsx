@@ -11,6 +11,7 @@ import Bills from '../src/features/Bills'
 import Sales from '../src/features/Sales'
 import Finance from '../src/features/Finance'
 import type { EntityEnvelope } from '../src/types/domain'
+import { todayLocal } from '../src/domain/dates'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 
 type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
@@ -264,5 +265,57 @@ describe('Finance → cash check: the day’s bills with a cash/online switch', 
     fireEvent.click(within(list).getByRole('button', { name: 'Switch A · 12 to cash' }))
     expect(await within(check).findByText('Cash: expected ₹198.00 · Difference ₹-198.00')).toBeTruthy()
     expect(within(check).getByText('Online: expected ₹0.00 · Difference ₹190.00')).toBeTruthy()
+  })
+})
+
+describe('Changing several bills between cash and online', () => {
+  it('switches the chosen bills to one payment method and lists the ones it could not', async () => {
+    await sale()
+    await sale({ billNumber: '13', paymentMode: 'split', cashPaise: 9800, onlinePaise: 10000 })
+    const ids = [(await bill('11')).id, (await bill('12')).id, (await bill('13')).id]
+    const result = await sales.switchPaymentModes(ids, 'online')
+    expect(result.changed).toBe(2)
+    expect(result.skipped).toEqual([{ label: 'A · 13', why: 'This bill was paid by split payment; edit the bill to change it' }])
+    for (const number of ['11', '12']) expect((await paymentsOf((await bill(number)).id)).every((payment) => payment.paymentMode === 'online')).toBe(true)
+  })
+
+  it('selects bills on the Bills screen and makes them all online', async () => {
+    await sale()
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select bills' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select bill A · 11' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select bill A · 12' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change payment (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Change the payment of 2 bills' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'All online' }))
+    expect(await screen.findByText('2 bills changed to online.')).toBeTruthy()
+    for (const number of ['11', '12']) expect((await paymentsOf((await bill(number)).id)).every((payment) => payment.paymentMode === 'online')).toBe(true)
+  })
+})
+
+describe('Cash check: bills saved on the day but dated another day', () => {
+  it('lists bills saved or edited today with an earlier date, and moves one onto the day being checked', async () => {
+    const today = todayLocal()
+    // Bill A·11 was saved on its own day, so it is not listed.
+    const eleven = await bill('11')
+    await repository.put({ ...eleven, updatedAt: '2026-12-19T10:00:00.000Z' }, eleven.id)
+    // Saved today, but dated an earlier day (a parked, edited or backdated bill).
+    await sale({ businessDate: '2026-12-01' })
+    const twelve = await bill('12')
+    const day = await recon.dayBills(shop.fairAId, today)
+    expect(day.otherDays.map((item) => [item.label, item.businessDate])).toEqual([['A · 12', '2026-12-01']])
+    useAppStore.setState({ destination: 'finance' })
+    render(<Finance onLock={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settlements' }))
+    const check = await screen.findByRole('form', { name: 'Daily cash check' })
+    fireEvent.change(within(check).getByLabelText('Cash check date'), { target: { value: today } })
+    const others = await within(check).findByRole('table', { name: 'Saved on this day for other dates' })
+    expect(within(others).getByText('2026-12-01')).toBeTruthy()
+    fireEvent.click(within(others).getByRole('button', { name: `Move A · 12 to ${today}` }))
+    const list = await within(check).findByRole('table', { name: 'Bills on this day' })
+    expect(await within(list).findByText('A · 12')).toBeTruthy()
+    expect((await bill('12')).businessDate).toBe(today)
+    expect(within(check).queryByRole('table', { name: 'Saved on this day for other dates' })).toBeNull()
+    expect(twelve.id).toBe((await bill('12')).id)
   })
 })

@@ -894,8 +894,28 @@ export class SalesService {
    * Moves a cash bill's payment to online, or an online bill's to cash (not split bills). A saved cash check for that
    * day is worked out again so it stays right.
    */
-  async switchPaymentMode(billId: string, mode: 'cash' | 'online') {
-    await this.repository.transaction(async () => {
+  /** Several bills to one payment method; each is changed on its own, and the ones that can't be say why. */
+  async switchPaymentModes(billIds: string[], mode: 'cash' | 'online') {
+    const bills = await this.repository.getAll('SalesBill') as SalesBillRecord[]
+    const skipped: Array<{ label: string; why: string }> = []
+    let changed = 0
+    for (const id of new Set(billIds)) {
+      const bill = bills.find((item) => item.id === id)
+      if (!bill) continue
+      const label = `${bill.billBookCode} · ${bill.billNumber}`
+      try {
+        if (await this.switchPaymentMode(id, mode)) changed++
+        else skipped.push({ label, why: `already ${mode}` })
+      } catch (caught) {
+        skipped.push({ label, why: caught instanceof Error ? caught.message : 'not changed' })
+      }
+    }
+    return { changed, skipped }
+  }
+
+  /** True when the bill's payment was switched; false when it was already that method. */
+  async switchPaymentMode(billId: string, mode: 'cash' | 'online'): Promise<boolean> {
+    return this.repository.transaction(async () => {
       const [bills, fairs, payments, closings, expenses, settlements, returns] = await Promise.all([
         this.repository.getAll('SalesBill') as Promise<SalesBillRecord[]>,
         this.repository.getAll('Fair') as Promise<Extract<EntityEnvelope, { type: 'Fair' }>[]>,
@@ -914,7 +934,7 @@ export class SalesService {
       const now = new Date().toISOString()
       const switched = own.filter((payment) => (mode === 'online') === isCashPayment(payment))
         .map((payment) => ({ ...payment, paymentMode: mode, updatedAt: now }))
-      if (switched.length === 0) return
+      if (switched.length === 0) return false
       const updatedPayments = payments.map((payment) => switched.find((item) => item.id === payment.id) ?? payment)
       const changes: EntityEnvelope[] = [...switched,
         { type: 'AuditLog', id: crypto.randomUUID(), entityType: 'SalesBill', entityId: billId, operation: 'payment-switched', beforeSnapshot: own, afterSnapshot: switched, reason: mode === 'online' ? 'Paid online, not cash' : 'Paid in cash, not online', createdAt: now }]
@@ -922,6 +942,7 @@ export class SalesService {
       if (closing) changes.push(recalculatedClosing(closing, { bills, payments: updatedPayments, expenses, settlements, returns }, now))
       this.repository.requireTransaction()
       await this.repository.applyChanges(changes.map((payload) => toLocalRecord(payload, payload.id)), [])
+      return true
     })
   }
 

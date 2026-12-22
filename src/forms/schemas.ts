@@ -116,6 +116,8 @@ export const expenseFormSchema = z.object({
   category: required('Enter a category'),
   amount: positiveRupees,
   paymentMode: z.enum(['cash', 'online']),
+  /** The member who paid from their own money; empty means the shop paid. */
+  paidByPartnerId: z.string().optional().transform((value) => value ?? ''),
   chargeType: z.enum(['overhead', 'partner']),
   partnerId: z.string(),
   reason: text,

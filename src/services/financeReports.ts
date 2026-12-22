@@ -32,6 +32,8 @@ export interface CollectionDay {
 export interface CollectionTotals {
   cashPaise: number; onlinePaise: number; refundsCashPaise: number; refundsOnlinePaise: number
   expensesCashPaise: number; expensesOnlinePaise: number
+  /** Expenses members paid from their own money: not shop cash or online; they get it back from the pool. */
+  memberPaidExpensesPaise: number
   partnersInCashPaise: number; partnersInOnlinePaise: number; partnersOutCashPaise: number; partnersOutOnlinePaise: number
   netCashPaise: number; netOnlinePaise: number; cashDifferencePaise: number; onlineDifferencePaise: number; checkedDays: number
 }
@@ -126,7 +128,7 @@ export class FinanceReportService {
       target.refundsPaise += item.refundPaise
       target.returnedCopies += sum(item.lines, (line) => line.quantity)
     }
-    for (const expense of fairExpenses) day(expense.businessDate).expensesPaise += expense.amountPaise
+    for (const expense of fairExpenses) if (!expense.paidByPartnerId) day(expense.businessDate).expensesPaise += expense.amountPaise
     for (const item of fairSettlements) {
       const target = day(item.businessDate)
       if (item.direction === 'received-from-partner') target.partnersInPaise += item.amountPaise
@@ -148,14 +150,17 @@ export class FinanceReportService {
       target.cashCheck = check
     }
     const cash = <T extends { paymentMode: string }>(item: T) => item.paymentMode === 'cash'
+    // Only expenses paid with the shop's money come out of its cash and online.
+    const shopExpenses = fairExpenses.filter((expense) => !expense.paidByPartnerId)
     const partnerMoney = (direction: string, inCash: boolean) => sum(fairSettlements.filter((item) => item.direction === direction && cash(item) === inCash), (item) => item.amountPaise)
     const collections: CollectionTotals = {
       cashPaise: sum(fairPayments.filter(isCashPayment), (payment) => payment.amountPaise),
       onlinePaise: sum(fairPayments.filter((payment) => !isCashPayment(payment)), (payment) => payment.amountPaise),
       refundsCashPaise: sum(refundsPaidHere.filter((item) => item.refundMode === 'cash'), (item) => item.refundPaise),
       refundsOnlinePaise: sum(refundsPaidHere.filter((item) => item.refundMode !== 'cash'), (item) => item.refundPaise),
-      expensesCashPaise: sum(fairExpenses.filter(cash), (expense) => expense.amountPaise),
-      expensesOnlinePaise: sum(fairExpenses.filter((expense) => !cash(expense)), (expense) => expense.amountPaise),
+      expensesCashPaise: sum(shopExpenses.filter(cash), (expense) => expense.amountPaise),
+      expensesOnlinePaise: sum(shopExpenses.filter((expense) => !cash(expense)), (expense) => expense.amountPaise),
+      memberPaidExpensesPaise: sum(fairExpenses.filter((expense) => expense.paidByPartnerId), (expense) => expense.amountPaise),
       partnersInCashPaise: partnerMoney('received-from-partner', true), partnersInOnlinePaise: partnerMoney('received-from-partner', false),
       partnersOutCashPaise: partnerMoney('paid-to-partner', true), partnersOutOnlinePaise: partnerMoney('paid-to-partner', false),
       netCashPaise: 0, netOnlinePaise: 0,

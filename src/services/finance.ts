@@ -1,7 +1,8 @@
 import { LocalRepository, toLocalRecord } from '../db/localRepository'
 import type { EntityEnvelope } from '../types/domain'
 import { stockFromMovements } from './transactions'
-import { expectedForDay, isCashPayment } from '../domain/cashCheck'
+import { todayLocal } from '../domain/dates'
+import { expectedForDay, isCashPayment, recalculatedClosing } from '../domain/cashCheck'
 
 function validateExpenseInput(input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>) {
   const parsedDate = Date.parse(`${input.businessDate}T00:00:00Z`)
@@ -43,24 +44,32 @@ export class FinancialService {
    * the first members by name, so the parts always add up to the result.
    */
   async profitSplit(fairId?: string) {
-    const [partners, entries, summary] = await Promise.all([
+    const [partners, entries, summary, expenses] = await Promise.all([
       this.repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
       this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
       this.salesSummary(fairId),
+      this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
     ])
-    const members = partners.filter((partner) => partner.member)
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))
+    const byName = (a: { name: string; id: string }, b: { name: string; id: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
+    const members = partners.filter((partner) => partner.member).sort(byName)
     const sharedProfitPaise = summary.operatingResultPaise
     const parts = splitEqually(sharedProfitPaise, members.length)
+    // Someone who paid an expense but is no longer a member is still paid back, with no share of the profit.
+    const payers = partners.filter((partner) => !partner.member && expenses.some((expense) => expense.paidByPartnerId === partner.id && (!fairId || expense.fairId === fairId))).sort(byName)
     return {
       sharedProfitPaise,
-      members: members.map((partner, index) => {
+      /** Members share the profit; rows after them are past members being paid back for expenses. */
+      memberCount: members.length,
+      members: [...members, ...payers].map((partner, index) => {
         const ownSalesPaise = entries
           .filter((entry) => entry.partnerId === partner.id && (!fairId || entry.fairId === fairId)
             && (entry.transactionType === 'sale-earnings' || entry.transactionType === 'sale-reversal'))
           .reduce((sum, entry) => sum + entry.signedAmountPaise, 0)
-        const profitSharePaise = parts[index]
-        return { partnerId: partner.id, name: partner.name, ownSalesPaise, profitSharePaise, totalPaise: ownSalesPaise + profitSharePaise }
+        const profitSharePaise = parts[index] ?? 0
+        // Expenses the member paid from their own money are paid back to them from the pool.
+        const expensesPaidPaise = expenses.filter((expense) => expense.paidByPartnerId === partner.id && (!fairId || expense.fairId === fairId))
+          .reduce((sum, expense) => sum + expense.amountPaise, 0)
+        return { partnerId: partner.id, name: partner.name, ownSalesPaise, profitSharePaise, expensesPaidPaise, totalPaise: ownSalesPaise + profitSharePaise + expensesPaidPaise }
       }),
     }
   }
@@ -128,9 +137,14 @@ export class ExpenseService {
   async update(expenseId: string, input: Omit<Extract<EntityEnvelope, { type: 'Expense' }>, 'type' | 'id' | 'updatedAt'>, correctionReason: string) {
     if (!correctionReason.trim()) throw new Error('A reason for editing the expense is required')
     validateExpenseInput(input)
-    const [expenses, ledgerEntries] = await Promise.all([
+    const [expenses, ledgerEntries, closings, bills, payments, settlements, returns] = await Promise.all([
       this.repository.getAll('Expense') as Promise<Extract<EntityEnvelope, { type: 'Expense' }>[]>,
       this.repository.getAll('PartnerLedgerEntry') as Promise<Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>[]>,
+      this.repository.getAll('DailyClosing') as Promise<Extract<EntityEnvelope, { type: 'DailyClosing' }>[]>,
+      this.repository.getAll('SalesBill') as Promise<Extract<EntityEnvelope, { type: 'SalesBill' }>[]>,
+      this.repository.getAll('Payment') as Promise<Extract<EntityEnvelope, { type: 'Payment' }>[]>,
+      this.repository.getAll('PartnerSettlement') as Promise<Extract<EntityEnvelope, { type: 'PartnerSettlement' }>[]>,
+      this.repository.getAll('SalesReturn') as Promise<Extract<EntityEnvelope, { type: 'SalesReturn' }>[]>,
     ])
     const expense = expenses.find((item) => item.id === expenseId)
     if (!expense) throw new Error('Expense not found')
@@ -156,8 +170,12 @@ export class ExpenseService {
     }
     const retainedLedgerIds = new Set(ledger.map((entry) => entry.id))
     const deleteIds = relatedEntries.filter((entry) => !retainedLedgerIds.has(entry.id)).map((entry) => entry.id)
+    // Saved cash checks for the old and new day are worked out again with the changed expense.
+    const updatedExpenses = expenses.map((item) => item.id === expense.id ? updatedExpense : item)
+    const touched = closings.filter((closing) => [expense, updatedExpense].some((item) => item.fairId === closing.fairId && item.businessDate === closing.businessDate))
+    const reworked = touched.map((closing) => recalculatedClosing(closing, { bills, payments, expenses: updatedExpenses, settlements, returns }, now))
     await this.repository.applyChanges(
-      [updatedExpense, ...ledger, audit].map((payload) => toLocalRecord(payload, payload.id)),
+      [updatedExpense, ...ledger, audit, ...reworked].map((payload) => toLocalRecord(payload, payload.id)),
       deleteIds,
     )
     return updatedExpense
@@ -274,8 +292,22 @@ export class ReconciliationService {
         const mode: 'cash' | 'online' | 'split' | 'none' = cashPaise && onlinePaise ? 'split' : cashPaise ? 'cash' : onlinePaise ? 'online' : 'none'
         return { id: bill.id, label: `${bill.billBookCode} · ${bill.billNumber}`, netSalePaise: bill.netSalePaise, cashPaise, onlinePaise, mode }
       })
+    // Bills saved or edited on this day but dated another day (parked, edited or backdated bills): their money is
+    // not in this day's check, so they are listed for a look and can be moved onto this day.
+    const otherDays = bills.filter((bill) => bill.status === 'posted' && bill.fairId === fairId && bill.businessDate !== businessDate
+      && todayLocal(new Date(bill.updatedAt)) === businessDate)
+      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
+      .map((bill) => {
+        const own = payments.filter((payment) => payment.billId === bill.id)
+        return {
+          id: bill.id, label: `${bill.billBookCode} · ${bill.billNumber}`, businessDate: bill.businessDate, netSalePaise: bill.netSalePaise,
+          cashPaise: own.filter(isCashPayment).reduce((sum, payment) => sum + payment.amountPaise, 0),
+          onlinePaise: own.filter((payment) => !isCashPayment(payment)).reduce((sum, payment) => sum + payment.amountPaise, 0),
+        }
+      })
     return {
       bills: list,
+      otherDays,
       cashPaise: list.reduce((sum, item) => sum + item.cashPaise, 0),
       onlinePaise: list.reduce((sum, item) => sum + item.onlinePaise, 0),
     }
