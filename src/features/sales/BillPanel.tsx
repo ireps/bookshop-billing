@@ -161,6 +161,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
             </span>
             {line.saleUnitPaise !== line.mrpUnitPaise && <Button variant="outline" className="h-11" aria-label={`Use MRP for ${bookTitle}`}
               onClick={() => { draft.setLinePrice(line.supply.id, rupees(line.mrpUnitPaise)); draft.finishLinePrice(line.supply.id) }}>MRP</Button>}
+            {combo === '' && (draft.discount.trim() !== '' || line.noDiscount) && <Button variant={line.noDiscount ? 'default' : 'outline'} className="h-11"
+              aria-pressed={Boolean(line.noDiscount)} aria-label={`No discount on ${bookTitle}`} onClick={() => draft.toggleNoDiscount(line.supply.id)}>No discount</Button>}
           </div>
           {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<Button variant="outline" className="h-10" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</Button></p>}
           {problemText && <p className="text-xs text-destructive">{problemText}</p>}
@@ -210,7 +212,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
           </div>
         </div>
         {!draft.discountProblem && draft.discountPaise > 0 && <div className="flex justify-between text-sm tabular-nums text-muted-foreground">
-            <span>Books {money(draft.subtotal)}</span><span className="text-success">− {money(draft.discountPaise)}</span>
+            <span>Books {money(draft.subtotal)}{draft.keptOut > 0 && ` (${money(draft.keptOut)} not discounted)`}</span><span className="text-success">− {money(draft.discountPaise)}</span>
           </div>}
       </div>
       <div className="flex items-baseline justify-between gap-2">

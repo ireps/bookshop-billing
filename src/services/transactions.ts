@@ -261,6 +261,8 @@ export interface SaleLineInput {
   /** Ignored: the share is the settlement partner's default, or the bill's own share when it is edited. */
   storeShareBps?: number
   bundleShareBps?: number
+  /** Left out of the discount on the whole bill: this book keeps its price. */
+  noBillDiscount?: boolean
   bookId: string
   creatorPartnerId: string
   settlementPartnerId: string
@@ -484,7 +486,12 @@ export class SalesService {
     const discountParts = new Array<number>(lines.length + packLines.length).fill(0)
     if (billDiscountPaise > 0) {
       const before = [...allocations, ...packLines.map((line) => line.netPaise)]
-      const spread = largestRemainderAllocation(before, netSalePaise)
+      // Books marked "no discount" keep their amount; the rest share the whole discount.
+      const takesPart = before.map((_, index) => index >= lines.length || !lines[index].noBillDiscount)
+      const eligible = before.reduce((sum, value, index) => sum + (takesPart[index] ? value : 0), 0)
+      if (billDiscountPaise > eligible) throw new Error('The discount can’t be more than the books it applies to')
+      const shares = largestRemainderAllocation(before.map((value, index) => takesPart[index] ? value : 0), billDiscountPaise)
+      const spread = before.map((value, index) => value - shares[index])
       spread.forEach((value, index) => { discountParts[index] = before[index] - value })
       allocations.splice(0, allocations.length, ...spread.slice(0, lines.length))
       packLines.forEach((line, index) => { line.netPaise = spread[lines.length + index] })
@@ -530,6 +537,7 @@ export class SalesService {
         partnerEarningsPaise: partnerEarnings, discountShortfallPaise: calculation.discountShortfallPaise, updatedAt: now,
       }
       if (discountParts[index]) salesLine.billDiscountPartPaise = discountParts[index]
+      if (line.noBillDiscount && billDiscountPaise > 0) salesLine.noBillDiscount = true
       if (line.fixedUnitPaise !== undefined) salesLine.fixedPartnerUnitPaise = line.fixedUnitPaise
       else if (line.shareBasis === 'sale') salesLine.shareBasisSnapshot = 'sale'
       payloads.push({ payload: salesLine, id: lineId })

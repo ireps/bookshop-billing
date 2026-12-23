@@ -21,6 +21,8 @@ export interface DraftLine {
   customPrice?: boolean
   /** What was typed in the price box, while it is not a valid amount. */
   priceText?: string
+  /** Left out of the discount on the whole bill. */
+  noDiscount?: boolean
 }
 
 /** A saved combo pack in the cart, and how many of it. */
