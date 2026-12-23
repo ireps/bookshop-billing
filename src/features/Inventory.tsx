@@ -1,4 +1,5 @@
 import { cn } from '../lib/utils'
+import { useCameBack, useSessionState } from '../lib/useSessionState'
 import { defaultFair, rememberFair } from '../domain/currentFair'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { repository } from '../db/localRepository'
@@ -74,7 +75,9 @@ const EMPTY: InventoryData = {
 export default function Inventory() {
   const tab = useAppStore((state) => state.inventoryTab)
   const setTab = useAppStore((state) => state.openInventory)
-  const [fairChoice, setFairId] = useState<string>()
+  // Back from a book's page keeps the fair that was chosen.
+  const [savedFair, setFairId] = useSessionState<string | null>('inventory.fair', null, useCameBack())
+  const fairChoice = savedFair ?? undefined
   const [data, setData] = useState<InventoryData>(EMPTY)
   const { fairs, partners, books, supplies, receipts, movements, audits, stock, creators, publishers, activeBookIds, activeSupplyIds } = data
   // Opens on the remembered or newest open fair until another is picked.

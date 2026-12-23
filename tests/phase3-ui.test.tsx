@@ -132,7 +132,7 @@ describe('Bills screen', () => {
     open('#/bills')
     fireEvent.change(await screen.findByLabelText('Bill number'), { target: { value: '70' } })
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 70' }))
-    const detail = await screen.findByRole('region', { name: 'Bill A · 70' })
+    const detail = await screen.findByRole('dialog', { name: 'Bill A · 70' })
     expect(within(detail).getByText('Test Book')).toBeTruthy()
     expect(within(detail).getByText(/Cash ₹594\.00/)).toBeTruthy()
     fireEvent.click(within(detail).getByRole('button', { name: 'Return books' }))
@@ -141,7 +141,7 @@ describe('Bills screen', () => {
     fireEvent.click(within(detail).getByRole('button', { name: 'Save return' }))
     expect(await screen.findByText('Return saved: refund ₹198.00 in cash.')).toBeTruthy()
     expect((await new SalesService(repository).billDetail(bill.id)).returns).toHaveLength(1)
-    expect(await within(screen.getByRole('region', { name: 'Bill A · 70' })).findByText(/Torn cover/)).toBeTruthy()
+    expect(await within(screen.getByRole('dialog', { name: 'Bill A · 70' })).findByText(/Torn cover/)).toBeTruthy()
   })
 
   it('filters by fair', async () => {

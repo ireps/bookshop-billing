@@ -8,20 +8,21 @@ const choose = (page: Page, label: string, option: string) =>
 
 /** Fair, creator, book and supply set up through Partners, then 5 copies received. */
 async function setUpShop(page: Page) {
-  await page.goto('./#/partners')
-  await page.getByRole('main').getByRole('button', { name: 'Fairs', exact: true }).click()
-  await page.getByLabel('Name').fill('Book Fair')
+  await page.goto('./#/settings')
+  await page.getByRole('region', { name: 'Fairs' }).getByLabel('Name').fill('Book Fair')
   await page.getByRole('button', { name: 'Save fair' }).click()
   await expect(toast(page)).toContainText('Fair saved.')
 
-  await page.getByRole('main').getByRole('button', { name: 'Partners', exact: true }).click()
+  await nav(page, 'Partners').click()
   await page.getByRole('button', { name: 'Add partner' }).click()
   await page.getByLabel('Name').fill('Asha Artist')
   await page.getByRole('button', { name: 'Save partner' }).click()
   await expect(page.getByRole('heading', { name: 'Asha Artist', level: 2 })).toBeVisible()
   await expect(toast(page)).toContainText('Asha Artist added.')
 
+  await page.getByRole('button', { name: 'Back to All partners' }).click()
   await page.getByRole('button', { name: 'Books & prices', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a book' }).click()
   await page.getByLabel('Title').fill('Moon Comics')
   await choose(page, 'Creator', 'Asha Artist')
   await page.getByLabel('MRP in rupees per copy').fill('200')
@@ -90,12 +91,13 @@ test('returning one book from a bill gives the stock back', async ({ page }) => 
   await sellOne(page, 1)
   await nav(page, 'Bills').click()
   await page.getByRole('button', { name: 'Details for bill A · 1' }).click()
-  const detail = page.getByRole('region', { name: 'Bill A · 1' })
+  const detail = page.getByRole('dialog', { name: 'Bill A · 1' })
   await detail.getByRole('button', { name: 'Return books' }).click()
   await detail.getByLabel('Return quantity of Moon Comics').fill('1')
   await detail.getByLabel('Reason for return').fill('Torn cover')
   await detail.getByRole('button', { name: 'Save return' }).click()
   await expect(toast(page)).toContainText('Return saved: refund ₹180.00 in cash.')
+  await detail.getByRole('button', { name: 'Close' }).click()
 
   await nav(page, 'Home').click()
   await expect(page.getByRole('article', { name: 'Book Fair today' })).toContainText('0 books sold today')
@@ -106,7 +108,7 @@ test('deleting a return and then its bill erases them completely', async ({ page
   await sellOne(page, 1)
   await nav(page, 'Bills').click()
   await page.getByRole('button', { name: 'Details for bill A · 1' }).click()
-  const detail = page.getByRole('region', { name: 'Bill A · 1' })
+  const detail = page.getByRole('dialog', { name: 'Bill A · 1' })
   await detail.getByRole('button', { name: 'Return books' }).click()
   await detail.getByLabel('Return quantity of Moon Comics').fill('1')
   await detail.getByLabel('Reason for return').fill('Torn cover')
@@ -117,6 +119,7 @@ test('deleting a return and then its bill erases them completely', async ({ page
   const returnDialog = page.getByRole('dialog', { name: /^Delete Return from bill A · 1/ })
   await returnDialog.getByRole('button', { name: 'Delete for good' }).click()
   await expect(toast(page)).toContainText('was deleted.')
+  await detail.getByRole('button', { name: 'Close' }).click()
   await nav(page, 'Home').click()
   await expect(page.getByRole('article', { name: 'Book Fair today' })).toContainText('1 book sold today')
 

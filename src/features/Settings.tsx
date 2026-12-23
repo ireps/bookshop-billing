@@ -10,6 +10,8 @@ import { todayLocal } from '../domain/dates'
 import Toast from '../components/Toast'
 import Field, { FormGrid } from '../components/Field'
 import PageHeader from '../components/PageHeader'
+import FairsTab from './partners/FairsTab'
+import { usePartnersData } from './partners/usePartnersData'
 import { ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Alert } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
@@ -38,6 +40,7 @@ export default function Settings() {
   const [error, setError] = useState('')
   const dismissMessage = useCallback(() => setMessage(''), [])
   const dismissError = useCallback(() => setError(''), [])
+  const fairsData = usePartnersData()
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<SettingsForm, unknown, z.output<typeof settingsFormSchema>>({
     resolver: zodResolver(settingsFormSchema),
   })
@@ -98,6 +101,12 @@ export default function Settings() {
         <CardFooter><Button type="submit" disabled={!settings || isSubmitting}>Save settings</Button></CardFooter>
       </form>
     </Card>
+    {/* Fairs are set up here: a fair is about the whole shop, not one partner. */}
+    <section aria-label="Fairs" className="grid gap-4">
+      {/* New fairs start from the discount saved above, including one just saved. */}
+      <FairsTab {...fairsData} defaults={settings ? { discount: String(settings.defaultDiscountBps / 100), share: String(settings.defaultStoreShareBps / 100) } : fairsData.defaults}
+        shown={() => true} setMessage={setMessage} setError={setError} />
+    </section>
     <Card>
       <CardHeader><CardTitle>Finance PIN</CardTitle></CardHeader>
       <p className="text-sm text-muted-foreground">{hasPin ? 'Finance is locked with a PIN.' : 'No PIN yet: anyone using this iPad can open Finance.'} The PIN hides the screen from helpers; it does not encrypt the data.</p>

@@ -9,6 +9,7 @@ import { sortByName } from '../../domain/alphabetFilter'
 import { fairFormSchema } from '../../forms/schemas'
 import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
+import { Plus } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
 import { StatusBadge } from '../../components/ui/badge'
@@ -40,6 +41,9 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
   }, [defaults.discount, getValues, setValue])
 
   const [editingFairId, setEditingFairId] = useState('')
+  // The form for a new fair opens from a button; with no fairs yet it is open from the start.
+  const [adding, setAdding] = useState(false)
+  const showForm = adding || (data.loaded === true && fairs.length === 0)
   const [fairDraft, setFairDraft] = useState<FairDraft>()
   const [fairCorrectionReason, setFairCorrectionReason] = useState('')
 
@@ -48,6 +52,7 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
     try {
       await new FairService(repository).create({ ...values, status: 'active' })
       reset(emptyFair(defaults))
+      setAdding(false)
       setMessage('Fair saved.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Fair could not be saved') }
@@ -89,7 +94,7 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
 
   const set = (patch: Partial<FairDraft>) => setFairDraft((draft) => draft && { ...draft, ...patch })
   return <>
-    <Card>
+    {showForm && <Card>
       <CardHeader><CardTitle>Create fair</CardTitle></CardHeader>
       <CardContent>
         <FormGrid>
@@ -101,10 +106,16 @@ export default function FairsTab({ data, defaults, refresh, shown, setMessage, s
           <Field label="End date" error={errors.endDate?.message}><input type="date" {...register('endDate')} /></Field>
         </FormGrid>
       </CardContent>
-      <CardFooter><Button onClick={() => void handleSubmit(addFair)()}>Save fair</Button></CardFooter>
-    </Card>
+      <CardFooter>
+        {fairs.length > 0 && <Button variant="outline" onClick={() => { setAdding(false); reset(emptyFair(defaults)) }}>Cancel</Button>}
+        <Button onClick={() => void handleSubmit(addFair)()}>Save fair</Button>
+      </CardFooter>
+    </Card>}
     <Card>
-      <CardHeader><CardTitle>Fairs</CardTitle></CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>Fairs</CardTitle>
+        {!showForm && <Button onClick={() => setAdding(true)}><Plus aria-hidden />Add a fair</Button>}
+      </CardHeader>
       {fairs.length === 0 ? <p className="text-sm text-muted-foreground">No fairs added.</p> : <Table>
         <TableHeader><TableRow><TableHead>Fair</TableHead><TableHead>Dates</TableHead><TableHead>Bill books</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>{sortByName(fairs, (fair) => fair.name).filter((fair) => shown(fair.name)).map((fair) => {

@@ -62,7 +62,7 @@ function Home() {
             {lowStock.length > LOW_STOCK_SHOWN && <p className="text-sm text-muted-foreground">and {lowStock.length - LOW_STOCK_SHOWN} more. See Finance → Reports → Stock for the reorder list.</p>}
           </div>}
         </Card>)}
-        {fairs?.length === 0 && <Card><p className="text-sm text-muted-foreground">No open fair. Create one in Partners → Fairs.</p></Card>}
+        {fairs?.length === 0 && <Card><p className="text-sm text-muted-foreground">No open fair. Create one in Settings → Fairs.</p></Card>}
       </section>
       {parked > 0 && <button type="button" onClick={() => setDestination('sales')}
         className="flex cursor-pointer items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-left transition-colors hover:bg-warning/15">

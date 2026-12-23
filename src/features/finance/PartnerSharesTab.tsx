@@ -1,4 +1,6 @@
-import { useState } from 'react'
+
+import { useCameBack, useSessionState } from '../../lib/useSessionState'
+import { PartnerLink } from '../../components/EntityLinks'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import BarChart from '../../components/BarChart'
 import { FilterBar } from '../../components/SearchBox'
@@ -17,7 +19,7 @@ function Owed({ paise }: { paise: number }) {
 }
 
 export default function PartnerSharesTab({ report, scope, onMessage }: { report: FinanceRecords['report']; scope: string; onMessage: (text: string) => void }) {
-  const [letter, setLetter] = useState('')
+  const [letter, setLetter] = useSessionState('finance.partnerLetter', '', useCameBack())
   const rows = report.partners.filter((row) => matchesAlphabetFilter(row.name, letter))
   const total = (pick: (row: PartnerShareRow) => number) => rows.reduce((sum, row) => sum + pick(row), 0)
   const selling = report.partners.filter((row) => row.netSalePaise > 0)
@@ -50,7 +52,7 @@ export default function PartnerSharesTab({ report, scope, onMessage }: { report:
               {anyCharges && <TableHead className="text-right">Charges</TableHead>}{anyPayments && <TableHead className="text-right">Paid / received</TableHead>}<TableHead className="text-right">Balance</TableHead>
             </TableRow></TableHeader>
             <TableBody>{rows.map((row) => <TableRow key={row.partnerId}>
-              <TableCell className="font-medium">{row.name}{row.member && <Badge variant="secondary" className="ml-2">Member</Badge>}</TableCell>
+              <TableCell className="font-medium"><PartnerLink partnerId={row.partnerId} name={row.name} className="min-h-11" />{row.member && <Badge variant="secondary" className="ml-2">Member</Badge>}</TableCell>
               <TableCell className="text-right tabular-nums">{row.copies}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.netSalePaise)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.storeSharePaise)}</TableCell>

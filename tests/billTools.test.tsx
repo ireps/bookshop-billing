@@ -158,7 +158,7 @@ describe('Sales → Recent bills: tap a bill to see it', () => {
     await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
     fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 11' }))
     const dialog = await screen.findByRole('dialog', { name: 'Bill A · 11' })
-    expect(await within(dialog).findByText('Test Book × 1')).toBeTruthy()
+    expect((await within(dialog).findByRole('button', { name: 'Open Test Book' })).parentElement?.textContent).toBe('Test Book × 1')
     expect(within(dialog).getByText(/Cash ₹198.00/)).toBeTruthy()
     expect(screen.queryByLabelText('Reason for correction')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Edit bill' }))

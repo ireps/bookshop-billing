@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/button'
 import { Badge, StatusBadge } from '../../components/ui/badge'
 import { cn } from '../../lib/utils'
 import AddPartnerForm from './AddPartnerForm'
+import { BackButton } from '../../components/EntityLinks'
 import PartnerPage from './PartnerPage'
 import type { Partner, TabProps } from './usePartnersData'
 
@@ -40,8 +41,13 @@ export default function PartnersTab(props: TabProps & {
 
   const open = partners.find((partner) => partner.id === openId)
   // On a partner's page every one of their books shows, whatever the cards were filtered by.
-  if (open) return <PartnerPage {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
+  if (open) return <PartnerPage key={open.id} {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
     onBack={() => setOpenId('')} onDeleted={() => setOpenId('')} />
+  // An old address (a deleted partner, or the back gesture after deleting one).
+  if (openId) return data.loaded ? <div className="grid gap-3">
+    <BackButton fallbackLabel="All partners" onFallback={() => setOpenId('')} names={{ partner: (id) => partners.find((item) => item.id === id)?.name, book: (id) => data.books.find((item) => item.id === id)?.title }} />
+    <p className="text-sm text-muted-foreground">This partner was not found. They may have been deleted.</p>
+  </div> : null
 
   const visible = sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name, ...summary(partner).titles))
   return <div className="grid gap-4">

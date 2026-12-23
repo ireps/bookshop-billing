@@ -1,4 +1,5 @@
 import { defaultFair, rememberFair } from '../domain/currentFair'
+import { useCameBack, useSessionState } from '../lib/useSessionState'
 import type { EntityEnvelope } from '../types/domain'
 import { useCallback, useEffect, useState } from 'react'
 import { useAppStore } from '../stores/appStore'
@@ -45,9 +46,11 @@ export default function Finance({ onLock }: { onLock: () => void }) {
   const [partnerFocus, setPartnerFocus] = useState(() => useAppStore.getState().partnerFocus)
   const clearPartnerFocus = useAppStore((state) => state.clearPartnerFocus)
   useEffect(() => { clearPartnerFocus() }, [clearPartnerFocus])
-  const [tab, setTab] = useState<Tab>(partnerFocus?.task === 'payment' ? 'settlements' : partnerFocus?.task === 'statement' ? 'reports' : 'summary')
+  // Back from a partner's or book's page opens the same tab and fair again.
+  const restore = useCameBack() && !partnerFocus
+  const [tab, setTab] = useSessionState<Tab>('finance.tab', partnerFocus?.task === 'payment' ? 'settlements' : partnerFocus?.task === 'statement' ? 'reports' : 'summary', restore)
   // Opens on the remembered or newest open fair; "All fairs" is the empty choice.
-  const [fairChoice, setFairChoice] = useState<string>()
+  const [fairChoice, setFairChoice] = useSessionState<string | null>('finance.fair', null, restore)
   const [fairList, setFairList] = useState<Fair[]>()
   useEffect(() => {
     let cancelled = false
@@ -55,7 +58,7 @@ export default function Finance({ onLock }: { onLock: () => void }) {
     return () => { cancelled = true }
   }, [])
   const fairId = fairChoice ?? (fairList ? defaultFair(fairList) : '')
-  const setFairId = useCallback((next: string) => { rememberFair(next); setFairChoice(next) }, [])
+  const setFairId = useCallback((next: string) => { rememberFair(next); setFairChoice(next) }, [setFairChoice])
   const data = useFinanceData(fairId)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

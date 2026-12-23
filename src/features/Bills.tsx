@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCameBack, useSessionState } from '../lib/useSessionState'
+import { BookLink, PartnerLink } from '../components/EntityLinks'
 import { repository } from '../db/localRepository'
 import { SalesService, type BillDetail } from '../services/transactions'
 import { filterBills } from '../domain/billSearch'
@@ -19,7 +21,7 @@ import Field, { FormGrid } from '../components/Field'
 import { Button } from '../components/ui/button'
 import { Alert } from '../components/ui/alert'
 import { StatusBadge } from '../components/ui/badge'
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
+import { Card, CardFooter, CardHeader, CardTitle } from '../components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 
 type Bill = Extract<EntityEnvelope, { type: 'SalesBill' }>
@@ -32,12 +34,19 @@ const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edit
 
 const sales = new SalesService(repository)
 
+/** A refund goes back the way the bill was paid: cash if any of it was cash. */
+const refundModeFor = (detail: BillDetail): 'cash' | 'online' =>
+  detail.payments.some((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash') ? 'cash' : 'online'
+
 export default function Bills() {
   const [fairs, setFairs] = useState<Fair[]>([])
   const [bills, setBills] = useState<Bill[]>([])
-  const [fairId, setFairId] = useState('')
-  const [date, setDate] = useState('')
-  const [number, setNumber] = useState('')
+  // Filters and the open bill come back after Back from a book's or partner's page.
+  const cameBack = useCameBack()
+  const [fairId, setFairId] = useSessionState('bills.fair', '', cameBack)
+  const [date, setDate] = useSessionState('bills.date', '', cameBack)
+  const [number, setNumber] = useSessionState('bills.number', '', cameBack)
+  const [openBillId, setOpenBillId] = useSessionState('bills.open', '', cameBack)
   const [detail, setDetail] = useState<BillDetail>()
   const [returning, setReturning] = useState(false)
   const [returnQuantities, setReturnQuantities] = useState<Record<string, string>>({})
@@ -48,7 +57,7 @@ export default function Bills() {
   const [voiding, setVoiding] = useState(false)
   const [reviewDialog, setReviewDialog] = useState<'flag' | 'reviewed'>()
   const [recordingShort, setRecordingShort] = useState(false)
-  const [shortOnly, setShortOnly] = useState(false)
+  const [shortOnly, setShortOnly] = useSessionState('bills.short', false, cameBack)
   // Select mode: tick bills to change their date together.
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -58,7 +67,7 @@ export default function Bills() {
   const [changingPayment, setChangingPayment] = useState(false)
   const openBillForEdit = useAppStore((state) => state.openBillForEdit)
   // Home's "bills to review" button opens this screen on flagged bills; the request is read once.
-  const [flaggedOnly, setFlaggedOnly] = useState(() => useAppStore.getState().billsFlaggedOnly)
+  const [flaggedOnly, setFlaggedOnly] = useSessionState('bills.flagged', () => useAppStore.getState().billsFlaggedOnly, cameBack)
   useEffect(() => { useAppStore.getState().clearBillsFlaggedOnly() }, [])
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -84,8 +93,8 @@ export default function Bills() {
     void load().then((loaded) => { if (!cancelled) apply(loaded) })
     return () => { cancelled = true }
   }, [load, apply])
-  const [creatorId, setCreatorId] = useState('')
-  const [bookId, setBookId] = useState('')
+  const [creatorId, setCreatorId] = useSessionState('bills.creator', '', cameBack)
+  const [bookId, setBookId] = useSessionState('bills.book', '', cameBack)
   const linesByBill = useMemo(() => {
     const map = new Map<string, Extract<EntityEnvelope, { type: 'SalesLine' }>[]>()
     for (const line of catalog.lines) map.set(line.billId, [...(map.get(line.billId) ?? []), line])
@@ -115,16 +124,31 @@ export default function Bills() {
   const shortCount = bills.filter((bill) => (bill.shortPaidPaise ?? 0) > 0 && bill.status === 'posted').length
   const flaggedCount = bills.filter((bill) => bill.review).length
 
+  // Back from a book's or partner's page reopens the bill the link was in.
+  const [reopenBillId] = useState(() => openBillId)
+  useEffect(() => {
+    if (!reopenBillId) return
+    let cancelled = false
+    void sales.billDetail(reopenBillId).then((next) => { if (!cancelled) { setDetail(next); setRefundMode(refundModeFor(next)) } }).catch(() => { if (!cancelled) setOpenBillId('') })
+    return () => { cancelled = true }
+  }, [reopenBillId, setOpenBillId])
+
+  function closeDetail() {
+    setDetail(undefined)
+    setOpenBillId('')
+  }
+
   async function openDetail(billId: string) {
     setError('')
     try {
       const next = await sales.billDetail(billId)
       setDetail(next)
+      setOpenBillId(billId)
       setReturning(false)
       setReturnQuantities({})
       setReturnReason('')
       setReturnDate(todayLocal())
-      setRefundMode(next.payments.some((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash') ? 'cash' : 'online')
+      setRefundMode(refundModeFor(next))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Bill could not be opened')
     }
@@ -283,14 +307,9 @@ export default function Bills() {
       </CardFooter>
     </Card>
 
-    {detail && <Card aria-labelledby="bill-detail-title">
-      <CardHeader>
-        <div className="grid gap-1">
-          <CardTitle id="bill-detail-title">Bill {billLabel(detail.bill)}</CardTitle>
-          <CardDescription>{detail.fairName} · {detail.bill.businessDate} · <StatusBadge status={detail.bill.status === 'void' ? 'void' : 'posted'} /></CardDescription>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setDetail(undefined)}>Close</Button>
-      </CardHeader>
+    {/* A bill's details open in a panel over the list, so the list stays where it was. */}
+    {detail && <Dialog side title={`Bill ${billLabel(detail.bill)}`} onClose={closeDetail}
+      description={<>{detail.fairName} · {detail.bill.businessDate} · <StatusBadge status={detail.bill.status === 'void' ? 'void' : 'posted'} /></>}>
       {detail.bill.review && <Alert variant="warning" className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-0.5"><strong className="font-medium">{REVIEW_TEXT[detail.bill.review.kind ?? 'review'].heading} · {detail.bill.review.flaggedAt.slice(0, 10)}</strong>{detail.bill.review.note && <span>{detail.bill.review.note}</span>}</div>
         <div className="flex gap-2"><Button variant="outline" onClick={() => setReviewDialog('flag')}>Change</Button><Button onClick={() => setReviewDialog('reviewed')}>{REVIEW_TEXT[detail.bill.review.kind ?? 'review'].done}</Button></div>
@@ -299,7 +318,9 @@ export default function Bills() {
         <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
         <TableBody>{(() => {
           const row = (item: BillDetail['lines'][number], indent = false) => <TableRow key={item.line.id}>
-            <TableCell className={indent ? 'pl-8' : undefined}>{item.title}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
+            <TableCell className={indent ? 'pl-8' : undefined}><BookLink bookId={item.line.bookId} title={item.title} className="min-h-11" />
+              {item.creatorId && item.creatorName && item.creatorId !== item.line.settlementPartnerId && <div className="text-xs text-muted-foreground">by <PartnerLink partnerId={item.creatorId} name={item.creatorName} /></div>}</TableCell>
+            <TableCell><PartnerLink partnerId={item.line.settlementPartnerId} name={item.supplierName} /></TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
           </TableRow>
           const packIds = [...new Set(detail.lines.flatMap((item) => item.line.comboPackId ? [item.line.comboPackId] : []))]
           return [
@@ -362,14 +383,14 @@ export default function Bills() {
       </div>}
       <CardFooter>
         <DeleteButton as="button" type="SalesBill" id={detail.bill.id} name={`bill ${billLabel(detail.bill)}`} onError={setError}
-          onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
+          onDone={(done) => { setMessage(done); closeDetail(); void refresh() }} />
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => openBillForEdit(detail.bill.id)}>Edit bill</Button>}
         {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag or mark pending</Button>}
         {canChange && !returning && detail.payments.length > 0 && !detail.bill.overPaidPaise && <Button variant="outline" onClick={() => setRecordingShort(true)}>Record short payment</Button>}
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
         {canChange && !returning && returnable.length > 0 && <Button onClick={() => setReturning(true)}>Return books</Button>}
       </CardFooter>
-    </Card>}
+    </Dialog>}
 
     <Card>
       <CardHeader><CardTitle>{results.length} {results.length === 1 ? 'bill' : 'bills'}</CardTitle>

@@ -10,6 +10,8 @@ import type { EntityEnvelope } from '../src/types/domain'
 import App from '../src/App'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 
+const openPrices = (entry: HTMLElement) => { const toggle = within(entry).queryByRole('button', { name: /^Prices for / }); if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle) }
+
 type Supply = Extract<EntityEnvelope, { type: 'BookSupply' }>
 const books = new BookService(repository)
 let shop: SeededShop
@@ -72,7 +74,7 @@ describe('Backdated price changes (screen)', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
     const entry = (await screen.findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
-    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    openPrices(entry); fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
     fireEvent.change(within(entry).getByLabelText('Price applies from (can be backdated)'), { target: { value: '2026-12-15' } })
     fireEvent.change(within(entry).getByLabelText('MRP (₹)'), { target: { value: '250' } })
     fireEvent.change(within(entry).getByLabelText('Sale price (₹)'), { target: { value: '225' } })

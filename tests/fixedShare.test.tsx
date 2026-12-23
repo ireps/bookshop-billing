@@ -10,6 +10,8 @@ import { ComboPackService } from '../src/services/comboPacks'
 import type { EntityEnvelope } from '../src/types/domain'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 
+const openPrices = (entry: HTMLElement) => { const toggle = within(entry).queryByRole('button', { name: /^Prices for / }); if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle) }
+
 type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
 let shop: SeededShop
 
@@ -91,7 +93,7 @@ describe('A fixed amount per copy for one book', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
     const entry = (await screen.findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
-    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    openPrices(entry); fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
     fireEvent.change(await within(entry).findByLabelText('Fixed amount to the supplier per copy (₹)'), { target: { value: '150' } })
     fireEvent.change(within(entry).getByLabelText('Reason for correction'), { target: { value: 'Author wants ₹150 a copy' } })
     fireEvent.click(within(entry).getByRole('button', { name: 'Save price' }))

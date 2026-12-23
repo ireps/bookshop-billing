@@ -15,7 +15,7 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
-  useAppStore.setState({ destination: 'partners' })
+  useAppStore.getState().setDestination('partners')
   shop = await seedShop()
 })
 
@@ -26,12 +26,15 @@ afterEach(async () => {
 
 const partner = async (name: string) => (await repository.getAll('Partner') as Rec<'Partner'>[]).find((item) => item.name === name)!
 const details = () => screen.getByRole('region', { name: 'Details' })
-const booksSection = () => screen.getByRole('region', { name: 'Books' })
+const booksSection = () => screen.getByRole('region', { name: 'Books and prices' })
 
 async function openPartner(name: string) {
   render(<PartnersAndBooks />)
   fireEvent.click(await screen.findByRole('button', { name: `Open ${name}` }))
-  return screen.findByRole('heading', { name, level: 2 })
+  const heading = await screen.findByRole('heading', { name, level: 2 })
+  fireEvent.click(within(screen.getByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
+  fireEvent.click(within(await screen.findByRole('region', { name: 'Details' })).getByRole('button', { name: 'Edit details' }))
+  return heading
 }
 
 describe('Partner cards', () => {
@@ -52,9 +55,11 @@ describe('Partner cards', () => {
     expect(within(booksSection()).queryByRole('heading', { name: 'Publisher Book', level: 3 })).toBeNull()
     // A new book starts with this partner as its creator.
     fireEvent.click(within(booksSection()).getByRole('button', { name: 'Add a book' }))
-    const creator = within(booksSection()).getByLabelText('Creator') as HTMLSelectElement
+    const add = screen.getByRole('dialog', { name: 'Add a book' })
+    const creator = within(add).getByLabelText('Creator') as HTMLSelectElement
     expect(creator.value).toBe(shop.creatorId)
-    fireEvent.click(screen.getByRole('button', { name: 'All partners' }))
+    fireEvent.click(within(add).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to All partners' }))
     expect(await screen.findByRole('button', { name: 'Open Publisher Co' })).toBeTruthy()
   })
 
@@ -98,7 +103,7 @@ describe('Partner cards', () => {
 })
 
 describe('Partner page shortcuts open the screen on that partner', () => {
-  const focus = (task: 'receive' | 'payment' | 'statement') => useAppStore.setState({ partnerFocus: { partnerId: shop.creatorId, name: 'Creator One', task } })
+  const focus = (task: 'receive' | 'payment' | 'statement') => useAppStore.setState({ partnerFocus: { partnerId: shop.creatorId, name: 'Creator One', task }, ...(task === 'receive' ? { inventoryTab: 'receive' as const } : {}) })
 
   it('Receive books opens Inventory searching for the partner', async () => {
     focus('receive')

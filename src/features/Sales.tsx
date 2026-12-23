@@ -212,7 +212,7 @@ export default function Sales() {
   function resume(parked: ParkedBill) {
     setError(''); setMessage('')
     const fair = data.fairOptions.find((item) => item.id === parked.fairId && item.status === 'active')
-    if (!fair) return setError('This parked bill’s fair is closed, so it can’t be saved. Discard it, or set the fair back to Active in Partners → Fairs.')
+    if (!fair) return setError('This parked bill’s fair is closed, so it can’t be saved. Discard it, or set the fair back to Active in Settings → Fairs.')
     const books = fair.billBooks?.length ? fair.billBooks : ['A']
     if (!books.includes(parked.billBookCode)) return setError(`Bill book ${parked.billBookCode} no longer exists at ${fair.name}, so this bill can’t be saved under its number. Discard it, or add the bill book back.`)
     if (draft.editingBillId) return setError('Finish or cancel the bill you are editing first.')
