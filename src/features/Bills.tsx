@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { repository } from '../db/localRepository'
 import { SalesService, type BillDetail } from '../services/transactions'
 import { filterBills } from '../domain/billSearch'
@@ -68,24 +68,50 @@ export default function Bills() {
   const load = useCallback(() => Promise.all([
     repository.getAll('Fair') as Promise<Fair[]>,
     repository.getAll('SalesBill') as Promise<Bill[]>,
+    repository.getAll('SalesLine') as Promise<Extract<EntityEnvelope, { type: 'SalesLine' }>[]>,
+    repository.getAll('Book') as Promise<Extract<EntityEnvelope, { type: 'Book' }>[]>,
+    repository.getAll('Partner') as Promise<Extract<EntityEnvelope, { type: 'Partner' }>[]>,
   ]), [])
-  const refresh = async () => {
-    const [nextFairs, nextBills] = await load()
+  const [catalog, setCatalog] = useState<{ lines: Extract<EntityEnvelope, { type: 'SalesLine' }>[]; books: Extract<EntityEnvelope, { type: 'Book' }>[]; partners: Extract<EntityEnvelope, { type: 'Partner' }>[] }>({ lines: [], books: [], partners: [] })
+  const apply = useCallback(([nextFairs, nextBills, lines, books, partners]: Awaited<ReturnType<typeof load>>) => {
     setFairs(nextFairs)
     setBills(nextBills)
-  }
+    setCatalog({ lines, books, partners })
+  }, [])
+  const refresh = async () => apply(await load())
   useEffect(() => {
     let cancelled = false
-    void load().then(([nextFairs, nextBills]) => {
-      if (cancelled) return
-      setFairs(nextFairs)
-      setBills(nextBills)
-    })
+    void load().then((loaded) => { if (!cancelled) apply(loaded) })
     return () => { cancelled = true }
-  }, [load])
+  }, [load, apply])
+  const [creatorId, setCreatorId] = useState('')
+  const [bookId, setBookId] = useState('')
+  const linesByBill = useMemo(() => {
+    const map = new Map<string, Extract<EntityEnvelope, { type: 'SalesLine' }>[]>()
+    for (const line of catalog.lines) map.set(line.billId, [...(map.get(line.billId) ?? []), line])
+    return map
+  }, [catalog.lines])
+  // Creators who have books (publishers included, as they create books too); books narrow to the chosen creator.
+  const creatorChoices = useMemo(() => sortByName(catalog.partners.filter((partner) => catalog.books.some((book) => book.creatorPartnerId === partner.id)), (partner) => partner.name), [catalog])
+  const bookChoices = useMemo(() => sortByName(catalog.books.filter((book) => !creatorId || book.creatorPartnerId === creatorId), (book) => book.title), [catalog.books, creatorId])
+  function chooseCreator(next: string) {
+    setCreatorId(next)
+    if (next && bookId && catalog.books.find((book) => book.id === bookId)?.creatorPartnerId !== next) setBookId('')
+  }
 
   const fairName = (id: string) => fairs.find((fair) => fair.id === id)?.name ?? 'Unknown fair'
-  const results = filterBills(bills, { fairId: fairId || undefined, date: date || undefined, number, flagged: flaggedOnly, shortOnly })
+  const results = filterBills(bills, { fairId: fairId || undefined, date: date || undefined, number, flagged: flaggedOnly, shortOnly, creatorId: creatorId || undefined, bookId: bookId || undefined }, linesByBill)
+  // With a creator or book chosen: how many copies of theirs (or of that book) the shown bills sold, and for how much.
+  const matchSummary = (() => {
+    if (!creatorId && !bookId) return ''
+    const matching = results.filter((bill) => bill.status === 'posted').flatMap((bill) => (linesByBill.get(bill.id) ?? [])
+      .filter((line) => (!creatorId || line.creatorPartnerId === creatorId) && (!bookId || line.bookId === bookId)))
+    const copies = matching.reduce((sum, line) => sum + line.quantity, 0)
+    const amount = matching.reduce((sum, line) => sum + line.netSellingAmountPaise, 0)
+    const what = bookId ? catalog.books.find((book) => book.id === bookId)?.title ?? 'this book' : `${catalog.partners.find((partner) => partner.id === creatorId)?.name ?? 'this creator'}’s books`
+    const count = results.length
+    return `${count} ${count === 1 ? 'bill' : 'bills'} · ${copies} ${copies === 1 ? 'copy' : 'copies'} of ${what} · ${money(amount)}`
+  })()
   const shortCount = bills.filter((bill) => (bill.shortPaidPaise ?? 0) > 0 && bill.status === 'posted').length
   const flaggedCount = bills.filter((bill) => bill.review).length
 
@@ -245,7 +271,10 @@ export default function Bills() {
         <Field label="Fair"><select value={fairId} onChange={(event) => setFairId(event.target.value)}><option value="">All fairs</option>{sortByName(fairs, (fair) => fair.name).map((fair) => <option key={fair.id} value={fair.id}>{fair.name}</option>)}</select></Field>
         <Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
         <Field label="Bill number"><input inputMode="numeric" value={number} onChange={(event) => setNumber(event.target.value)} /></Field>
+        <Field label="Creator"><select value={creatorId} onChange={(event) => chooseCreator(event.target.value)}><option value="">All creators</option>{creatorChoices.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}</select></Field>
+        <Field label="Book"><select value={bookId} onChange={(event) => setBookId(event.target.value)}><option value="">All books</option>{bookChoices.map((book) => <option key={book.id} value={book.id}>{book.title}</option>)}</select></Field>
       </div>
+      {matchSummary && <p className="text-sm font-medium tabular-nums">{matchSummary}</p>}
       <CardFooter className="justify-start">
         <Button variant={flaggedOnly ? 'default' : 'outline'} aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((current) => !current)}><Flag aria-hidden />Flagged only ({flaggedCount})</Button>
         {(shortCount > 0 || shortOnly) && <Button variant={shortOnly ? 'default' : 'outline'} aria-pressed={shortOnly} onClick={() => setShortOnly((current) => !current)}>Paid short only ({shortCount})</Button>}
@@ -353,7 +382,7 @@ export default function Bills() {
           <Button disabled={shownSelected.length === 0} onClick={() => setChangingPayment(true)}>Change payment ({shownSelected.length})</Button>
         </div>}
       </CardHeader>
-      {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table>
+      {results.length === 0 ? <p className="text-sm text-muted-foreground">No bills match.</p> : <Table aria-label="Bills">
         <TableHeader><TableRow>{selecting && <TableHead><span className="sr-only">Select</span></TableHead>}<TableHead>Bill</TableHead><TableHead>Fair</TableHead><TableHead>Date</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
         <TableBody>{results.slice(0, SHOWN).map((bill) => <TableRow className="bill-row cursor-pointer" key={bill.id} aria-selected={selecting ? selected.has(bill.id) : undefined}
           onClick={(event) => { if ((event.target as HTMLElement).closest('button, input')) return; if (selecting) toggleSelected(bill.id); else void openDetail(bill.id) }}>
