@@ -63,7 +63,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
       // hand on the bill stays.
       const price = supplyPriceAtDate(supply, onDate)
       const customPrice = line.customPrice ?? line.saleUnitPaise !== price.salePricePaise
-      return [{ supply, quantity: line.quantity, mrpUnitPaise: price.mrpPaise, saleUnitPaise: customPrice ? line.saleUnitPaise : price.salePricePaise, bundleShareBps: line.bundleShareBps, customPrice }]
+      return [{ supply, quantity: line.quantity, mrpUnitPaise: price.mrpPaise, saleUnitPaise: customPrice ? line.saleUnitPaise : price.salePricePaise, bundleShareBps: line.bundleShareBps, customPrice, ...(line.noDiscount ? { noDiscount: true } : {}) }]
     }),
     keptPacks: saved.packs.flatMap((entry): DraftPack[] => {
       const pack = comboPacks.find((item) => item.id === entry.packId)
@@ -119,9 +119,18 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const subtotal = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
   const discountNumber = Number(discount)
   const discountValid = discount.trim() === '' || (Number.isFinite(discountNumber) && discountNumber >= 0 && (!discountPercent || discountNumber <= 100))
-  const discountPaise = !discountValid || discount.trim() === '' ? 0 : discountPercent ? Math.round(subtotal * discountNumber / 100) : Math.round(discountNumber * 100)
+  // Books marked "no discount" keep their price; the discount (and a %) works on the others. With a typed combo price
+  // the books share one price, so all of them take part.
+  const keptOut = combo !== '' ? 0 : lines.reduce((sum, line) => sum + (line.noDiscount ? line.quantity * line.saleUnitPaise : 0), 0)
+  const discountable = subtotal - keptOut
+  const discountPaise = !discountValid || discount.trim() === '' ? 0 : discountPercent ? Math.round(discountable * discountNumber / 100) : Math.round(discountNumber * 100)
   const discountProblem = !discountValid ? (discountPercent ? 'Enter a percentage from 0 to 100.' : 'Enter the discount in rupees.')
-    : discountPaise > subtotal ? 'The discount can’t be more than the bill total.' : ''
+    : discountPaise > subtotal ? 'The discount can’t be more than the bill total.'
+    : discountPaise > discountable ? 'The discount can’t be more than the books it applies to.' : ''
+  /** Shows or hides the discount on one book. */
+  const toggleNoDiscount = useCallback((supplyId: string) => {
+    setLines((current) => current.map((line) => line.supply.id === supplyId ? { ...line, noDiscount: !line.noDiscount } : line))
+  }, [])
   const net = subtotal - (discountProblem ? 0 : discountPaise)
   const bundleShareTotalBps = lines.reduce((sum, line) => sum + line.bundleShareBps, 0)
   const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0) + packBooks
@@ -393,6 +402,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         saleUnitPaise: line.saleUnitPaise ?? supply.salePricePaise ?? Math.floor(supply.mrpPaise * 0.9),
         bundleShareBps: line.bundleShareBpsSnapshot ?? 0,
         customPrice: line.saleUnitPaise !== undefined && line.saleUnitPaise !== supplyPriceAtDate(supply, bill.businessDate).salePricePaise,
+        ...(line.noBillDiscount ? { noDiscount: true } : {}),
       }] : []
     })
     const originals: Record<string, number> = {}
@@ -438,7 +448,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
     ...(discount.trim() ? { discount, discountPercent } : {}),
     ...(paidShort ? { paidShort, received } : {}),
-    lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice) })),
+    lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice), ...(line.noDiscount ? { noDiscount: true } : {}) })),
     packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity, ...(entry.pricePaise !== undefined ? { pricePaise: entry.pricePaise } : {}) })),
   }), [combo, customComboAllocation, discount, discountPercent, paymentMode, cash, online, onlineReference, cashReceived, paidShort, received, lines, packs])
 
@@ -457,7 +467,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
     setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem, packMrp,
     cashReceived, setCashReceived, paidShort, setPaidShort, received, setReceived, shortPaise, shortProblem, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
-    discount, setDiscount, discountPercent, setDiscountPercent, discountPaise, discountProblem, subtotal,
+    discount, setDiscount, discountPercent, setDiscountPercent, discountPaise, discountProblem, subtotal, keptOut, toggleNoDiscount,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addCopies, repeatBill, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
   }

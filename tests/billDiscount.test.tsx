@@ -182,3 +182,58 @@ describe('Use MRP on the bill', () => {
     await waitFor(async () => expect((await billNo('12'))?.netSalePaise).toBe(22000))
   })
 })
+
+describe('No discount on a book', () => {
+  it('a book marked no discount keeps its full price; the others take the whole discount', async () => {
+    await new SalesService(repository).saveSale({
+      fairId: shop.fairAId, billBookCode: 'A', billNumber: '60', businessDate: '2026-12-19', paymentMode: 'cash', billDiscountPaise: 3000,
+      lines: [
+        { bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, noBillDiscount: true },
+        { bookSupplyId: shop.publisherSupplyId, quantity: 1, mrpUnitPaise: 30000, saleUnitPaise: 27000 },
+      ],
+    })
+    const bill = await billNo('60')
+    expect(bill.netSalePaise).toBe(19800 + 27000 - 3000)
+    const lines = await linesOf(bill.id)
+    const test = lines.find((line) => line.bookSupplyId === shop.supplyId)!
+    expect(test).toMatchObject({ netSellingAmountPaise: 19800, noBillDiscount: true })
+    expect(lines.find((line) => line.bookSupplyId === shop.publisherSupplyId)!.netSellingAmountPaise).toBe(24000)
+  })
+
+  it('refuses a discount bigger than the books it applies to', async () => {
+    await expect(new SalesService(repository).saveSale({
+      fairId: shop.fairAId, billBookCode: 'A', billNumber: '61', businessDate: '2026-12-19', paymentMode: 'cash', billDiscountPaise: 20000,
+      lines: [
+        { bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, noBillDiscount: true },
+        { bookSupplyId: shop.publisherSupplyId, quantity: 1, mrpUnitPaise: 30000, saleUnitPaise: 10000 },
+      ],
+    })).rejects.toThrow('The discount can’t be more than the books it applies to')
+  })
+
+  it('at the till: a % discount leaves that book out, and an edited bill keeps the choice', async () => {
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Publisher Book to the bill' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    expect(within(bill).queryByRole('button', { name: 'No discount on Test Book' })).toBeNull()
+    fireEvent.change(within(bill).getByLabelText('Discount on total'), { target: { value: '10' } })
+    fireEvent.click(within(bill).getByRole('button', { name: '%' }))
+    fireEvent.click(within(bill).getByRole('button', { name: 'No discount on Test Book' }))
+    // 10% of Publisher Book's ₹270 only.
+    expect(await within(bill).findByText('− ₹27.00')).toBeTruthy()
+    expect(within(bill).getByText('₹441.00')).toBeTruthy()
+    expect(within(bill).getByText(/not discounted/)).toBeTruthy()
+    fireEvent.click(within(bill).getByRole('button', { name: 'Save bill · ₹441.00' }))
+    await waitFor(async () => expect((await billNo('12'))?.netSalePaise).toBe(44100))
+    const saved = await billNo('12')
+    expect((await linesOf(saved.id)).find((line) => line.bookSupplyId === shop.supplyId)?.netSellingAmountPaise).toBe(19800)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 12' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Bill A · 12' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit bill' }))
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    const again = screen.getByRole('region', { name: 'Bill' })
+    expect(within(again).getByRole('button', { name: 'No discount on Test Book' }).getAttribute('aria-pressed')).toBe('true')
+  })
+})

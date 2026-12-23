@@ -113,6 +113,7 @@ export default function Sales() {
           mrpUnitPaise: line.mrpUnitPaise,
           saleUnitPaise: line.saleUnitPaise,
           bundleShareBps: combo !== '' && customComboAllocation ? line.bundleShareBps : undefined,
+          noBillDiscount: combo === '' && line.noDiscount ? true : undefined,
           bookId: line.supply.bookId,
           creatorPartnerId: data.booksById.get(line.supply.bookId)?.creatorPartnerId ?? '',
           settlementPartnerId: line.supply.settlementPartnerId,
