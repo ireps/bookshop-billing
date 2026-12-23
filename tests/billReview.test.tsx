@@ -114,7 +114,7 @@ describe('Flag a bill for review (screens)', () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Flag or mark pending' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.change(within(dialog).getByLabelText(/What needs checking/), { target: { value: 'Customer paid ₹50 short' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Flag bill' }))
     expect(await screen.findByText(/^Flagged for review · \d{4}/)).toBeTruthy()
@@ -126,7 +126,7 @@ describe('Flag a bill for review (screens)', () => {
     expect(screen.queryByRole('button', { name: 'Details for bill A · 22' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }))
-    const done = await screen.findByRole('dialog')
+    const done = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.change(within(done).getByLabelText(/What was done/), { target: { value: 'Collected it' } })
     fireEvent.click(within(done).getByRole('button', { name: 'Mark reviewed' }))
     await waitFor(async () => expect((await billNumbered('11')).review).toBeUndefined())
@@ -138,7 +138,7 @@ describe('Flag a bill for review (screens)', () => {
     render(<Sales />)
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for bill A · 11' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Flag for review' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.change(within(dialog).getByLabelText(/What needs checking/), { target: { value: 'Ask Kamesh about this price' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Flag bill' }))
     await waitFor(async () => expect((await billNumbered('11')).review?.note).toBe('Ask Kamesh about this price'))
@@ -185,7 +185,7 @@ describe('Pending bills (customer coming back)', () => {
     render(<Sales />)
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for bill A · 11' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Mark as pending' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.change(within(dialog).getByLabelText(/What’s left to do/), { target: { value: 'Collecting 2 more books' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mark pending' }))
     await waitFor(async () => expect((await billNumbered('11')).review).toMatchObject({ kind: 'pending', note: 'Collecting 2 more books' }))
@@ -199,7 +199,7 @@ describe('Pending bills (customer coming back)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
     expect(await screen.findByText(/^Pending, customer coming back · \d{4}/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }))
-    const done = await screen.findByRole('dialog')
+    const done = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.click(within(done).getByRole('button', { name: 'Mark complete' }))
     await waitFor(async () => expect((await billNumbered('11')).review).toBeUndefined())
   })
@@ -209,7 +209,7 @@ describe('Pending bills (customer coming back)', () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.click(within(dialog).getByRole('radio', { name: /Pending, customer coming back/ }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mark pending' }))
     await waitFor(async () => expect((await billNumbered('11')).review?.kind).toBe('pending'))

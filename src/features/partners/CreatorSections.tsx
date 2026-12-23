@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Wallet } from 'lucide-react'
-import BarChart from '../../components/BarChart'
 import PinLock from '../../components/PinLock'
 import { Button } from '../../components/ui/button'
 import { StatusBadge } from '../../components/ui/badge'
@@ -12,15 +11,14 @@ import { partnerStatementCsv } from '../../services/reports'
 import { SettingsService } from '../../services/settings'
 import { BookLink as Link } from '../../components/EntityLinks'
 import { ReportActions } from '../finance/reportParts'
-import { shortDate } from '../finance/reportFiles'
 import { StockBadge, Tiles } from './reportSections'
 import { balanceText, money } from './reportFormat'
 
 const num = 'text-right tabular-nums'
 const sum = <T,>(list: T[], pick: (item: T) => number) => list.reduce((total, item) => total + pick(item), 0)
 
-export function CreatorSummary({ report, scope, showMoney, hasPin, onShowMoney }: {
-  report: CreatorReport; scope: string; showMoney: boolean; hasPin: boolean; onShowMoney: () => void; onOpenPartner: (partnerId: string) => void
+export function CreatorSummary({ report, scope, showMoney, hasPin, onShowMoney, onShowDays }: {
+  report: CreatorReport; scope: string; showMoney: boolean; hasPin: boolean; onShowMoney: () => void; onShowDays: () => void
 }) {
   const { summary } = report
   const throughOthers = report.books.filter((book) => book.paidToOthers.length > 0)
@@ -36,21 +34,17 @@ export function CreatorSummary({ report, scope, showMoney, hasPin, onShowMoney }
     {throughOthers.length > 0 && <p className="text-sm text-muted-foreground">
       {throughOthers.map((book) => `${book.title} is also sold through ${book.paidToOthers.join(' and ')}`).join('. ')}. Those copies count here; their earnings are on {throughOthers.length === 1 && throughOthers[0].paidToOthers.length === 1 ? 'that partner’s' : 'those partners’'} page.
     </p>}
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
-        <CardHeader><CardTitle>Sales by day</CardTitle></CardHeader>
-        <CardContent>{report.days.length === 0 ? <p className="text-sm text-muted-foreground">No sales in this period.</p>
-          : <BarChart label="Net sales by day" format={money} bars={report.days.map((day) => ({ key: day.date, label: shortDate(day.date), value: day.netSalePaise }))} />}</CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Best sellers</CardTitle></CardHeader>
-        <CardContent>{best.length === 0 ? <p className="text-sm text-muted-foreground">Nothing sold in this period.</p>
-          : <ul className="grid gap-1">{best.map((book) => <li key={book.bookId} className="flex items-center justify-between gap-3">
-            <Link bookId={book.bookId} title={book.title} className="min-h-11 font-medium" />
-            <span className="text-sm tabular-nums text-muted-foreground">{book.sold} sold · {book.left} left</span>
-          </li>)}</ul>}</CardContent>
-      </Card>
-    </div>
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>Best sellers</CardTitle>
+        <Button variant="outline" size="sm" onClick={onShowDays}>Sales by day</Button>
+      </CardHeader>
+      <CardContent>{best.length === 0 ? <p className="text-sm text-muted-foreground">Nothing sold in this period.</p>
+        : <ul className="grid gap-1">{best.map((book) => <li key={book.bookId} className="flex items-center justify-between gap-3">
+          <Link bookId={book.bookId} title={book.title} className="min-h-11 font-medium" />
+          <span className="text-sm tabular-nums text-muted-foreground">{book.sold} sold · {book.left} left</span>
+        </li>)}</ul>}</CardContent>
+    </Card>
   </div>
 }
 

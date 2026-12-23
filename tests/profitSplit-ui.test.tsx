@@ -31,6 +31,7 @@ describe('OnlyCartoons members', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
     fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
     const details = await screen.findByRole('region', { name: 'Details' })
+    fireEvent.click(within(details).getByRole('button', { name: 'Edit details' }))
     fireEvent.click(within(details).getByLabelText('OnlyCartoons member (shares the profit equally)'))
     fireEvent.click(within(details).getByRole('button', { name: 'Save details' }))
     expect(await screen.findByText('Creator One updated.')).toBeTruthy()

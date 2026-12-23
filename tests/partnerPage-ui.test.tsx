@@ -33,6 +33,7 @@ async function openPartner(name: string) {
   fireEvent.click(await screen.findByRole('button', { name: `Open ${name}` }))
   const heading = await screen.findByRole('heading', { name, level: 2 })
   fireEvent.click(within(screen.getByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
+  fireEvent.click(within(await screen.findByRole('region', { name: 'Details' })).getByRole('button', { name: 'Edit details' }))
   return heading
 }
 
@@ -54,9 +55,11 @@ describe('Partner cards', () => {
     expect(within(booksSection()).queryByRole('heading', { name: 'Publisher Book', level: 3 })).toBeNull()
     // A new book starts with this partner as its creator.
     fireEvent.click(within(booksSection()).getByRole('button', { name: 'Add a book' }))
-    const creator = within(booksSection()).getByLabelText('Creator') as HTMLSelectElement
+    const add = screen.getByRole('dialog', { name: 'Add a book' })
+    const creator = within(add).getByLabelText('Creator') as HTMLSelectElement
     expect(creator.value).toBe(shop.creatorId)
-    fireEvent.click(screen.getByRole('button', { name: 'All partners' }))
+    fireEvent.click(within(add).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to All partners' }))
     expect(await screen.findByRole('button', { name: 'Open Publisher Co' })).toBeTruthy()
   })
 

@@ -1,7 +1,10 @@
 import { shareLabel } from '../../domain/shareBasis'
 import { BookLink } from '../../components/EntityLinks'
 import { useEffect, useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
+import { Dialog } from '../../components/Dialog'
+import { supplyPriceAtDate } from '../../domain/pricing'
+import { money } from './reportFormat'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -13,7 +16,7 @@ import { bookFormSchema } from '../../forms/schemas'
 import Field, { FormGrid } from '../../components/Field'
 import RowMenu from '../../components/RowMenu'
 import { Button } from '../../components/ui/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../components/ui/card'
+import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { Badge, StatusBadge } from '../../components/ui/badge'
 import DeleteButton from '../../components/DeleteButton'
 import EditHistory from './EditHistory'
@@ -57,6 +60,9 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
   const [priceFieldErrors, setPriceFieldErrors] = useState<Record<string, string>>({})
   const [onlyUnpriced, setOnlyUnpriced] = useState(false)
   const [addingPriceFor, setAddingPriceFor] = useState('')
+  // A book's price lines open on a tap, so a long list stays one line per book.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const toggle = (id: string) => setExpanded((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   // A price line opened from the Creator catalogue starts open once the supplies have loaded.
   const [editingSupplyId, setEditingSupplyId] = useState(initialEditId)
   const [editedDraft, setEditedDraft] = useState<SupplyDraft>()
@@ -87,12 +93,10 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
     reset({ title: book.title, creatorPartnerId: book.creatorPartnerId, isbn: book.isbn, edition: book.edition, active: String(book.active) as 'true' | 'false', tileColor: book.tileColor ?? '' })
     setCorrectionReason(''); setReasonError(''); setPriceFieldErrors({})
     setError('')
-    // The form may be below the list (on a partner's page): bring it into view.
-    requestAnimationFrame(() => document.getElementById('book-form')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }))
   }
 
   function cancelBookEdit() {
-    setEditingBookId(''); setCorrectionReason(''); setReasonError('')
+    setEditingBookId(''); setCorrectionReason(''); setReasonError(''); setShowAdd(false)
     reset(blankBook)
   }
 
@@ -116,6 +120,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
             // The book exists now: clear the form so saving again does not add it twice.
             reset({ ...EMPTY_BOOK, creatorPartnerId: values.creatorPartnerId })
             setPrice({ ...emptyPrice(), settlementPartnerId: price.settlementPartnerId })
+            setShowAdd(false)
             setError(`${book.title} was saved, but its price was not: ${caught instanceof Error ? caught.message : 'unknown error'}. Add the price from the book’s entry below.`)
             await refresh()
             return
@@ -125,17 +130,20 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
       // The creator and supplier stay selected after saving, ready for the next book.
       reset({ ...EMPTY_BOOK, creatorPartnerId: values.creatorPartnerId })
       setPrice({ ...emptyPrice(), settlementPartnerId: price.settlementPartnerId })
-      setEditingBookId(''); setCorrectionReason('')
+      setEditingBookId(''); setCorrectionReason(''); setShowAdd(false)
       setMessage(existing ? 'Book updated.' : checked?.values ? 'Book and price saved.' : 'Book saved. It has no price yet, so it can’t be sold.')
       await refresh()
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Book could not be saved') }
   }
 
   const bookCount = `${books.length} ${books.length === 1 ? 'book' : 'books'}`
-  const addCard = <div id="book-form" className="grid scroll-mt-4">
-    <Card>
-      <CardHeader><CardTitle>{editingBookId ? 'Edit book' : 'Add book'}</CardTitle></CardHeader>
-      <CardContent className="grid gap-5">
+  const editingTitle = books.find((book) => book.id === editingBookId)?.title ?? 'book'
+  const addCard = <Dialog title={editingBookId ? `Edit ${editingTitle}` : 'Add a book'} onClose={cancelBookEdit} className="max-w-2xl"
+    footer={<>
+      <Button variant="outline" onClick={cancelBookEdit}>Cancel</Button>
+      <Button onClick={() => void handleSubmit(saveBook)()}>{editingBookId ? 'Save changes' : 'Save book'}</Button>
+    </>}>
+      <div id="book-form" className="grid gap-5">
         <FormGrid>
           <Field label="Title" error={errors.title?.message}><input {...register('title')} /></Field>
           <Field label="Creator" error={errors.creatorPartnerId?.message}><select {...register('creatorPartnerId')}><option value="">Select creator</option>{sortByName(partners, (partner) => partner.name).map((partner) => <option value={partner.id} key={partner.id}>{partner.name}</option>)}</select></Field>
@@ -166,47 +174,53 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
             return supplier ? <p className="text-sm text-muted-foreground">OnlyCartoons share: {shareLabel(supplier)}, set on {supplier.name} in Partners.</p> : null
           })()}
         </div>}
-      </CardContent>
-      <CardFooter>
-        {editingBookId && <Button variant="outline" onClick={cancelBookEdit}>Cancel edit</Button>}
-        <Button onClick={() => void handleSubmit(saveBook)()}>{editingBookId ? 'Save changes' : 'Save book'}</Button>
-      </CardFooter>
-    </Card>
-  </div>
+      </div>
+  </Dialog>
   const listCard = <>
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <div className="grid gap-1">
           <CardTitle>Books</CardTitle>
           <CardDescription>{bookCount} · {unpriced.length} without a price</CardDescription>
         </div>
+        <Button onClick={() => { cancelBookEdit(); setShowAdd(true) }}><Plus aria-hidden />Add a book</Button>
       </CardHeader>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Show books">
         <Button size="sm" variant={onlyUnpriced ? 'outline' : 'default'} aria-pressed={!onlyUnpriced} onClick={() => setOnlyUnpriced(false)}>All books</Button>
         <Button size="sm" variant={onlyUnpriced ? 'default' : 'outline'} aria-pressed={onlyUnpriced} onClick={() => setOnlyUnpriced(true)}>Without a price ({unpriced.length})</Button>
       </div>
       {books.length === 0 && <p className="text-sm text-muted-foreground">No books added.</p>}
-      <div className="grid gap-3">{visibleBooks.map((book) => {
+      <div className="grid">{visibleBooks.map((book) => {
         const lines = linesOf(book)
-        return <div className="book-entry grid gap-3 border-t pt-4 first:border-t-0 first:pt-0" key={book.id}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="grid gap-0.5">
+        const open = expanded.has(book.id) || addingPriceFor === book.id || lines.some((supply) => supply.id === editingSupplyId)
+        // The price on today's date: one line shows it, several say how many.
+        const current = lines.find((supply) => supply.active) ?? lines[0]
+        const today = current ? supplyPriceAtDate(current, todayLocal()) : undefined
+        const priceText = !today ? '' : `MRP ${money(today.mrpPaise)} · sells for ${money(today.salePricePaise)}${lines.length > 1 ? ` · ${lines.length} price lines` : ''}`
+        return <div className="book-entry grid gap-3 border-t py-3 first:border-t-0 first:pt-0" key={book.id}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="grid min-w-0 gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-semibold"><BookLink bookId={book.id} title={book.title} /></h3>
                 {lines.length === 0 && <Badge variant="warning">No price yet</Badge>}
                 {!book.active && <StatusBadge status="inactive" />}
               </div>
-              <p className="text-sm text-muted-foreground">{creatorName(book) || 'Unknown creator'}{book.edition ? ` · ${book.edition}` : ''}{book.isbn ? ` · ISBN ${book.isbn}` : ''}</p>
-              <EditHistory audits={audits} entityType="Book" entityId={book.id} />
+              <p className="text-sm text-muted-foreground">{partnerId ? '' : `${creatorName(book) || 'Unknown creator'}${priceText ? ' · ' : ''}`}{priceText}{book.edition ? ` · ${book.edition}` : ''}</p>
             </div>
             <div className="flex items-center gap-2">
-              {addingPriceFor !== book.id && <Button size="sm" variant={lines.length ? 'outline' : 'default'} aria-label={`Add price for ${book.title}`} onClick={() => { setAddingPriceFor(book.id); setError('') }}>Add price</Button>}
+              {lines.length === 0
+                ? addingPriceFor !== book.id && <Button size="sm" aria-label={`Add price for ${book.title}`} onClick={() => { setAddingPriceFor(book.id); setError('') }}>Add price</Button>
+                : <Button size="sm" variant="outline" aria-expanded={open} aria-label={`Prices for ${book.title}`} onClick={() => { if (open) { setAddingPriceFor(''); if (lines.some((supply) => supply.id === editingSupplyId)) { setEditingSupplyId(''); setEditedDraft(undefined) } } toggle(book.id) }}>
+                  Prices<ChevronDown aria-hidden className={open ? 'rotate-180 transition-transform' : 'transition-transform'} /></Button>}
               <Button size="sm" variant="outline" aria-label={`Edit ${book.title}`} onClick={() => editBook(book)}>Edit</Button>
               <RowMenu label={book.title}>
                 <DeleteButton as="menu" type="Book" id={book.id} name={book.title} onError={setError} onDone={(done) => { if (editingBookId === book.id) cancelBookEdit(); setMessage(done); void refresh() }} />
               </RowMenu>
             </div>
           </div>
+          {open && <div className="grid gap-3 border-l-2 pl-3">
+          {book.isbn && <p className="text-sm text-muted-foreground">ISBN {book.isbn}</p>}
+          <EditHistory audits={audits} entityType="Book" entityId={book.id} />
           {lines.map((supply) => <PriceLine key={supply.id} supply={supply} book={book} books={books} partners={partners} supplies={supplies} audits={audits}
             editing={editingSupplyId === supply.id} draft={editingSupplyId === supply.id ? supplyDraft : undefined}
             onEdit={() => { setEditingSupplyId(supply.id); setEditedDraft(draftFor(supply)); setError('') }}
@@ -214,20 +228,18 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
             onDraft={(patch) => setEditedDraft((draft) => ({ ...(draft ?? supplyDraft!), ...patch }))}
             onMerged={(mergedId) => { if (editingSupplyId === mergedId) { setEditingSupplyId(''); setEditedDraft(undefined) } }}
             refresh={refresh} setMessage={setMessage} setError={setError} />)}
-          {addingPriceFor === book.id && <AddPriceForm book={book} partners={partners} supplies={supplies} onDone={() => setAddingPriceFor('')}
-            refresh={refresh} setMessage={setMessage} setError={setError} />}
+          {addingPriceFor === book.id ? <AddPriceForm book={book} partners={partners} supplies={supplies} onDone={() => setAddingPriceFor('')}
+            refresh={refresh} setMessage={setMessage} setError={setError} />
+            : lines.length > 0 && <div><Button size="sm" variant="outline" aria-label={`Add price for ${book.title}`} onClick={() => { setAddingPriceFor(book.id); setError('') }}><Plus aria-hidden />Add price</Button></div>}
+          </div>}
         </div>
       })}</div>
       {books.length > 0 && visibleBooks.length === 0 && <p className="text-sm text-muted-foreground">{onlyUnpriced && unpriced.length === 0 ? 'Every book has a price.' : 'No books match this filter.'}</p>}
     </Card>
   </>
-  // On a partner's page their books come first; the form to add one opens from a button (or when a book is edited).
-  if (partnerId) return <>
-    {listCard}
-    {showAdd || editingBookId ? addCard : <div><Button variant="outline" className="h-12" onClick={() => setShowAdd(true)}><Plus aria-hidden />Add a book</Button></div>}
-  </>
+  // The form to add or edit a book opens over the list.
   return <>
-    {addCard}
     {listCard}
+    {(showAdd || editingBookId) && addCard}
   </>
 }

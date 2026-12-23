@@ -16,6 +16,7 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
+  sessionStorage.clear()
   window.location.hash = '#/partners'
   useAppStore.getState().setDestination('partners')
   shop = await seedShop()
@@ -28,7 +29,7 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 100))
 })
 
-const section = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Partner page sections' })).getByRole('button', { name }))
+const section = (name: string, group = 'Partner page sections') => fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }))
 
 async function openCreator() {
   render(<PartnersAndBooks />)
@@ -113,10 +114,12 @@ describe('Creator page', () => {
     useAppStore.getState().openBook(shop.bookId)
     render(<PartnersAndBooks />)
     await screen.findByRole('heading', { name: 'Test Book', level: 2 })
+    section('Bills', 'Book page sections')
     fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 40' }))
     const dialog = await screen.findByRole('dialog', { name: 'Bill A · 40' })
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Open Test Book' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    section('Bills', 'Book page sections')
     fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 40' }))
     fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Bill A · 40' })).findByRole('button', { name: 'Open Publisher Book' }))
     expect(await screen.findByRole('heading', { name: 'Publisher Book', level: 2 })).toBeTruthy()
@@ -127,7 +130,7 @@ describe('Creator page', () => {
     render(<PartnersAndBooks />)
     expect(await screen.findByText('This partner was not found. They may have been deleted.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Open Creator One' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'All partners' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to All partners' }))
     expect(await screen.findByRole('button', { name: 'Open Creator One' })).toBeTruthy()
   })
   it('a closed fair on a book page is not marked Sold out', async () => {

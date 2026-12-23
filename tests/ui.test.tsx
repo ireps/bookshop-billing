@@ -10,6 +10,8 @@ import App from '../src/App'
 import Sales from '../src/features/Sales'
 import Finance from '../src/features/Finance'
 
+const openPrices = (entry: HTMLElement) => { const toggle = within(entry).queryByRole('button', { name: /^Prices for / }); if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle) }
+
 let fairAId: string
 
 beforeEach(async () => {
@@ -115,7 +117,7 @@ describe('Partners prices', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
     const entry = (await screen.findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
-    fireEvent.click(within(entry).getByRole('button', { name: 'Add price for Test Book' }))
+    openPrices(entry); fireEvent.click(within(entry).getByRole('button', { name: 'Add price for Test Book' }))
     const partnerSelect = within(entry).getByLabelText('Supplier (who is paid)') as HTMLSelectElement
     const publisherOption = [...partnerSelect.options].find((option) => option.text === 'Publisher Co')!
     fireEvent.change(partnerSelect, { target: { value: publisherOption.value } })

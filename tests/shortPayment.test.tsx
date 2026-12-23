@@ -249,7 +249,7 @@ describe('Bills: short payments', () => {
     render(<Bills />)
     fireEvent.click(await screen.findByRole('button', { name: 'Details for bill A · 11' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Record short payment' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = (await screen.findAllByRole('dialog')).at(-1)!
     fireEvent.change(within(dialog).getByLabelText('Amount short (₹)'), { target: { value: '20' } })
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Miscounted' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record short payment' }))

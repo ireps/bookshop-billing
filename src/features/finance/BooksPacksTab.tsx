@@ -1,4 +1,5 @@
-import { useState } from 'react'
+
+import { useCameBack, useSessionState } from '../../lib/useSessionState'
 import { BookLink, PartnerLink } from '../../components/EntityLinks'
 import BarChart from '../../components/BarChart'
 import SearchBox from '../../components/SearchBox'
@@ -10,7 +11,7 @@ import { money } from './shared'
 import { ReportActions } from './reportParts'
 
 export default function BooksPacksTab({ report, scope, onMessage }: { report: FinanceRecords['report']; scope: string; onMessage: (text: string) => void }) {
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useSessionState('finance.bookSearch', '', useCameBack())
   const term = search.trim().toLowerCase()
   const books = report.books.filter((row) => !term || `${row.title} ${row.supplierName}`.toLowerCase().includes(term))
   const total = (pick: (row: BookShareRow) => number) => books.reduce((sum, row) => sum + pick(row), 0)

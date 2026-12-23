@@ -9,6 +9,8 @@ import type { EntityEnvelope } from '../src/types/domain'
 import App from '../src/App'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 
+const openPrices = (entry: HTMLElement) => { const toggle = within(entry).queryByRole('button', { name: /^Prices for / }); if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle) }
+
 type Rec<K extends EntityEnvelope['type']> = Extract<EntityEnvelope, { type: K }>
 let shop: SeededShop
 
@@ -30,9 +32,11 @@ async function openBooks() {
   window.location.hash = '#/partners'
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Books & prices' }))
-  return screen.findByRole('heading', { name: 'Add book' })
+  return screen.findByRole('button', { name: 'Add a book' })
 }
-const addForm = () => screen.getByRole('heading', { name: 'Add book' }).closest('section')!
+// The form to add a book opens over the list from Add a book.
+const addForm = () => screen.queryByRole('dialog', { name: 'Add a book' }) as HTMLElement | null
+  ?? (fireEvent.click(screen.getByRole('button', { name: 'Add a book' })), screen.getByRole('dialog', { name: 'Add a book' }))
 const bookEntry = async (title: string) => (await screen.findByRole('heading', { name: title, level: 3 })).closest('.book-entry') as HTMLElement
 const pick = async (scope: HTMLElement, label: string, text: string) => {
   const select = within(scope).getByLabelText(label) as HTMLSelectElement
@@ -70,7 +74,7 @@ describe('Books & prices', () => {
     expect(supply.settlementPartnerId).toBe(shop.creatorId)
     expect(supply.mrpPaise).toBe(20000)
     const entry = await bookEntry('Moon Comics')
-    expect(within(entry).getByText(/MRP ₹200\.00 · Sale ₹180\.00/)).toBeTruthy()
+    expect(within(entry).getByText(/MRP ₹200\.00 · sells for ₹180\.00/)).toBeTruthy()
     expect(within(entry).queryByText('No price yet')).toBeNull()
   })
 
@@ -129,6 +133,7 @@ describe('Books & prices', () => {
     await new BookService(repository).createSupply({ bookId: shop.bookId, settlementPartnerId: shop.creatorId, mrpPaise: 25000, effectiveDate: '2027-01-01', active: true })
     await openBooks()
     const entry = await bookEntry('Test Book')
+    openPrices(entry)
     expect(within(entry).getByText('From 2026-01-01: MRP ₹220.00 · Sale ₹198.00')).toBeTruthy()
     expect(within(entry).getByText('From 2027-01-01: MRP ₹250.00 · Sale ₹225.00')).toBeTruthy()
   })
@@ -140,6 +145,7 @@ describe('Books & prices', () => {
     }
     await repository.put(duplicate, duplicate.id)
     await openBooks()
+    openPrices(await bookEntry('Test Book'))
     const merge = await screen.findAllByRole('button', { name: 'Merge the other Test Book · Creator One line into this one' })
     fireEvent.click(merge[0])
     expect(await screen.findByText('Price lines merged.')).toBeTruthy()
@@ -153,7 +159,7 @@ describe('Books & prices', () => {
     fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
     const books = await screen.findByRole('region', { name: 'Books and prices' })
     const entry = (await within(books).findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
-    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    openPrices(entry); fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
     expect((await within(entry).findByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')
   })
 
@@ -161,7 +167,7 @@ describe('Books & prices', () => {
     await new BookService(repository).createBook({ title: 'Moon Comics', creatorPartnerId: shop.creatorId, isbn: '', edition: '', active: true })
     await openBooks()
     const entry = await bookEntry('Test Book')
-    fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
+    openPrices(entry); fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
     await pick(entry, 'Book', 'Moon Comics')
     fireEvent.change(within(entry).getByLabelText('Reason for correction'), { target: { value: 'Entered on the wrong book' } })
     fireEvent.click(within(entry).getByRole('button', { name: 'Save price' }))
@@ -177,6 +183,7 @@ describe('Books & prices', () => {
     await repository.put(duplicate, duplicate.id)
     await openBooks()
     const entry = await bookEntry('Test Book')
+    openPrices(entry)
     const lines = within(entry).getAllByRole('button', { name: 'Edit price' })
     fireEvent.click(lines[1])
     expect(within(entry).getByLabelText('Reason for correction')).toBeTruthy()
@@ -205,7 +212,9 @@ describe('Books & prices', () => {
       fireEvent.change(within(form).getByLabelText('MRP in rupees per copy'), { target: { value: '200' } })
       fireEvent.click(within(form).getByRole('button', { name: 'Save book' }))
       expect(await screen.findByText('Moon Comics was saved, but its price was not: Disk full. Add the price from the book’s entry below.')).toBeTruthy()
-      expect((within(form).getByLabelText('Title') as HTMLInputElement).value).toBe('')
+      // The form closes; opened again, it is empty.
+      expect(screen.queryByRole('dialog', { name: 'Add a book' })).toBeNull()
+      expect((within(addForm()).getByLabelText('Title') as HTMLInputElement).value).toBe('')
     } finally { service.createSupply = original }
   })
 })

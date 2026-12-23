@@ -94,6 +94,7 @@ describe('OnlyCartoons share on MRP or on the sale price', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
     fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
     const details = await screen.findByRole('region', { name: 'Details' })
+    fireEvent.click(within(details).getByRole('button', { name: 'Edit details' }))
     const basis = within(details).getByLabelText('OnlyCartoons share is taken on') as HTMLSelectElement
     expect(basis.value).toBe('mrp')
     fireEvent.change(basis, { target: { value: 'sale' } })
@@ -105,6 +106,6 @@ describe('OnlyCartoons share on MRP or on the sale price', () => {
       const partner = (await new PartnerService(repository).list()).find((item) => item.id === shop.creatorId)!
       expect(partner.shareBasis).toBe('sale')
     })
-    expect(await screen.findByText(/50% of sale price/)).toBeTruthy()
+    expect((await screen.findAllByText(/50% of sale price/)).length).toBeGreaterThan(0)
   })
 })

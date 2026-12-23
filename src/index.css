@@ -96,3 +96,6 @@
 [data-section="partners"] { --section: var(--color-violet-500); }
 [data-section="finance"] { --section: var(--color-emerald-500); }
 [data-section="settings"] { --section: var(--color-slate-500); }
+
+/* The search boxes have their own Clear button: hide the browser's, so only one × shows. */
+input[type='search']::-webkit-search-cancel-button { appearance: none; display: none; }

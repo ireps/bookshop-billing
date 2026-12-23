@@ -1,4 +1,5 @@
-import { useState } from 'react'
+
+import { useCameBack, useSessionState } from '../../lib/useSessionState'
 import { PartnerLink } from '../../components/EntityLinks'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import BarChart from '../../components/BarChart'
@@ -18,7 +19,7 @@ function Owed({ paise }: { paise: number }) {
 }
 
 export default function PartnerSharesTab({ report, scope, onMessage }: { report: FinanceRecords['report']; scope: string; onMessage: (text: string) => void }) {
-  const [letter, setLetter] = useState('')
+  const [letter, setLetter] = useSessionState('finance.partnerLetter', '', useCameBack())
   const rows = report.partners.filter((row) => matchesAlphabetFilter(row.name, letter))
   const total = (pick: (row: PartnerShareRow) => number) => rows.reduce((sum, row) => sum + pick(row), 0)
   const selling = report.partners.filter((row) => row.netSalePaise > 0)

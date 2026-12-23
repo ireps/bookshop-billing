@@ -17,15 +17,40 @@ function navigateTo(route: Route) {
 }
 
 /** A route with no page fields clears an open partner or book page. */
-const full = (route: Route): Route & { partnerId: string | undefined; bookId: string | undefined } => ({ partnerId: undefined, bookId: undefined, ...route })
+const full = (route: Route): Route & { partnerId: string | undefined; bookId: string | undefined; section: string | undefined } =>
+  ({ partnerId: undefined, bookId: undefined, section: undefined, ...route })
+
+/** Where you were before a link opened a partner's or book's page: Back returns there, to the same scroll position. */
+export interface TrailStep { hash: string; scrollY: number }
+
+const scrollY = () => (typeof window === 'undefined' ? 0 : window.scrollY || 0)
+const scrollToTop = () => { if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 }) }
+/** Screens fill in after their data loads, so keep trying for a moment until the page is long enough. */
+function restoreScroll(top: number) {
+  if (typeof window === 'undefined' || !window.scrollTo) return
+  let tries = 0
+  const step = () => {
+    window.scrollTo({ top })
+    if (Math.abs((window.scrollY || 0) - top) > 2 && tries++ < 30) setTimeout(step, 50)
+  }
+  setTimeout(step, 0)
+}
 
 interface AppState {
   destination: Destination
-  /** The partner or book whose own page is open under Partners. */
+  /** The partner or book whose own page is open under Partners, and its open section. */
   partnerId?: string
   bookId?: string
-  openPartner: (partnerId: string) => void
-  openBook: (bookId: string) => void
+  section?: string
+  openPartner: (partnerId: string, section?: string) => void
+  openBook: (bookId: string, section?: string) => void
+  /** Changes the open page's section without adding a step to go back through. */
+  setSection: (section: string) => void
+  /** The places links were followed from, newest last. Cleared when the menu is used. */
+  trail: TrailStep[]
+  /** True right after Back: a screen may then reopen what it had open (a bill, a filter). */
+  cameBack: boolean
+  goBack: () => void
   setDestination: (destination: Destination) => void
   inventoryTab: InventoryTab
   openInventory: (tab: InventoryTab) => void
@@ -55,29 +80,52 @@ interface AppState {
 
 export interface PartnerFocus { partnerId: string; name: string; task: 'receive' | 'count' | 'payment' | 'statement' }
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => {
+  const here = () => { const state = get(); return routeToHash({ destination: state.destination, inventoryTab: state.inventoryTab, partnerId: state.partnerId, bookId: state.bookId, section: state.section }) }
+  /** Opens a page from a link: remembers where the link was, so Back returns there. */
+  const follow = (route: Route) => {
+    const from = here()
+    const step = from !== routeToHash(route) ? [{ hash: from, scrollY: scrollY() }] : []
+    set({ ...full(route), trail: [...get().trail, ...step].slice(-20), cameBack: false })
+    navigateTo(route)
+    scrollToTop()
+  }
+  /** The menu and task buttons start afresh: nothing to go back to. */
+  const jump = (route: Route, extra: Partial<AppState> = {}) => {
+    set({ ...full(route), trail: [], cameBack: false, ...extra })
+    navigateTo(route)
+  }
+  return {
   ...full(hashToRoute(currentHash())),
-  setDestination: (destination) => {
-    const route: Route = { destination, inventoryTab: 'stock' }
-    set(full(route))
-    navigateTo(route)
+  trail: [],
+  cameBack: false,
+  setDestination: (destination) => jump({ destination, inventoryTab: 'stock' }),
+  openPartner: (partnerId, section) => follow({ destination: 'partners', inventoryTab: 'stock', partnerId, ...(section ? { section } : {}) }),
+  openBook: (bookId, section) => follow({ destination: 'partners', inventoryTab: 'stock', bookId, ...(section ? { section } : {}) }),
+  setSection: (section) => {
+    set({ section })
+    if (typeof window !== 'undefined') window.history.replaceState(window.history.state, '', here())
   },
-  openPartner: (partnerId) => {
-    const route: Route = { destination: 'partners', inventoryTab: 'stock', partnerId }
-    set(full(route))
-    navigateTo(route)
+  goBack: () => {
+    const trail = get().trail
+    const last = trail.at(-1)
+    if (!last) return
+    set({ ...full(hashToRoute(last.hash)), trail: trail.slice(0, -1), cameBack: true })
+    if (typeof window !== 'undefined' && window.location.hash !== last.hash) window.location.hash = last.hash
+    restoreScroll(last.scrollY)
   },
-  openBook: (bookId) => {
-    const route: Route = { destination: 'partners', inventoryTab: 'stock', bookId }
-    set(full(route))
-    navigateTo(route)
+  openInventory: (inventoryTab) => jump({ destination: 'inventory', inventoryTab }),
+  applyHash: (hash) => {
+    if (hash === here() || (hash === '' && here() === '#/')) return
+    const trail = get().trail
+    // The back gesture to where a link was followed from works like the Back button.
+    if (trail.at(-1)?.hash === hash) {
+      set({ ...full(hashToRoute(hash)), trail: trail.slice(0, -1), cameBack: true })
+      restoreScroll(trail.at(-1)!.scrollY)
+      return
+    }
+    set({ ...full(hashToRoute(hash)), cameBack: false })
   },
-  openInventory: (inventoryTab) => {
-    const route: Route = { destination: 'inventory', inventoryTab }
-    set(full(route))
-    navigateTo(route)
-  },
-  applyHash: (hash) => set(full(hashToRoute(hash))),
   storageProtection: 'checking',
   setStorageProtection: (storageProtection) => set({ storageProtection }),
   lastBackupAt: getLastBackupAt(),
@@ -89,26 +137,15 @@ export const useAppStore = create<AppState>((set) => ({
   shopName: DEFAULT_SETTINGS.shopName,
   setShopName: (shopName) => set({ shopName }),
   partnerFocus: null,
-  openForPartner: (focus) => {
-    const route: Route = focus.task === 'receive' || focus.task === 'count'
-      ? { destination: 'inventory', inventoryTab: focus.task }
-      : { destination: 'finance', inventoryTab: 'receive' }
-    set({ ...full(route), partnerFocus: focus })
-    navigateTo(route)
-  },
+  openForPartner: (focus) => jump(focus.task === 'receive' || focus.task === 'count'
+    ? { destination: 'inventory', inventoryTab: focus.task }
+    : { destination: 'finance', inventoryTab: 'receive' }, { partnerFocus: focus }),
   clearPartnerFocus: () => set({ partnerFocus: null }),
   billsFlaggedOnly: false,
-  openFlaggedBills: () => {
-    const route: Route = { destination: 'bills', inventoryTab: 'receive' }
-    set({ ...full(route), billsFlaggedOnly: true })
-    navigateTo(route)
-  },
+  openFlaggedBills: () => jump({ destination: 'bills', inventoryTab: 'receive' }, { billsFlaggedOnly: true }),
   clearBillsFlaggedOnly: () => set({ billsFlaggedOnly: false }),
   billToEdit: null,
-  openBillForEdit: (billId) => {
-    const route: Route = { destination: 'sales', inventoryTab: 'receive' }
-    set({ ...full(route), billToEdit: billId })
-    navigateTo(route)
-  },
+  openBillForEdit: (billId) => jump({ destination: 'sales', inventoryTab: 'receive' }, { billToEdit: billId }),
   clearBillToEdit: () => set({ billToEdit: null }),
-}))
+  }
+})

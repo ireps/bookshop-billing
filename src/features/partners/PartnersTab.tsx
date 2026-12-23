@@ -5,10 +5,10 @@ import { FinancialService } from '../../services/finance'
 import { sortByName } from '../../domain/alphabetFilter'
 import { TILE_COLORS, artistColors } from '../../domain/tileColors'
 import { Button } from '../../components/ui/button'
-import { ArrowLeft } from 'lucide-react'
 import { Badge, StatusBadge } from '../../components/ui/badge'
 import { cn } from '../../lib/utils'
 import AddPartnerForm from './AddPartnerForm'
+import { BackButton } from '../../components/EntityLinks'
 import PartnerPage from './PartnerPage'
 import type { Partner, TabProps } from './usePartnersData'
 
@@ -45,7 +45,7 @@ export default function PartnersTab(props: TabProps & {
     onBack={() => setOpenId('')} onDeleted={() => setOpenId('')} />
   // An old address (a deleted partner, or the back gesture after deleting one).
   if (openId) return data.loaded ? <div className="grid gap-3">
-    <div><Button variant="ghost" className="-ml-3" onClick={() => setOpenId('')}><ArrowLeft aria-hidden />All partners</Button></div>
+    <BackButton fallbackLabel="All partners" onFallback={() => setOpenId('')} names={{ partner: (id) => partners.find((item) => item.id === id)?.name, book: (id) => data.books.find((item) => item.id === id)?.title }} />
     <p className="text-sm text-muted-foreground">This partner was not found. They may have been deleted.</p>
   </div> : null
 

@@ -1,4 +1,5 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, type ReactNode } from 'react'
+import { useCameBack, useSessionState } from '../../lib/useSessionState'
 import { BookLink } from '../../components/EntityLinks'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import SearchBox from '../../components/SearchBox'
@@ -50,8 +51,10 @@ function DaysTable({ label, days, showOther }: { label: string; days: StockDay[]
  * Tapping a book shows it day by day; the whole fair is also listed day by day.
  */
 export default function StockTab({ fairId, fairField, books, supplies, partners, movements, priceLabel }: Props) {
-  const [search, setSearch] = useState('')
-  const [open, setOpen] = useState('')
+  // Back from a book's page finds the search and the open book as they were.
+  const restore = useCameBack()
+  const [search, setSearch] = useSessionState('stock.search', '', restore)
+  const [open, setOpen] = useSessionState('stock.open', '', restore)
   const ledger = useMemo(() => stockLedger(movements, fairId), [movements, fairId])
   const bookById = useMemo(() => new Map(books.map((book) => [book.id, book])), [books])
   const partnerName = useMemo(() => new Map(partners.map((partner) => [partner.id, partner.name])), [partners])

@@ -16,12 +16,16 @@ const sum = <T,>(list: T[], pick: (item: T) => number) => list.reduce((total, it
 
 /** A row of headline numbers. */
 export function Tiles({ items, label }: { items: [string, ReactNode, string?][]; label: string }) {
-  return <dl aria-label={label} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-    {items.map(([title, value, note]) => <div key={title} className="grid gap-0.5 rounded-lg border bg-card p-3">
+  // One panel with thin dividers rather than a box per figure.
+  return <dl aria-label={label} className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
+    {items.map(([title, value, note]) => <div key={title} className="grid content-start gap-0.5 bg-card p-3">
       <dt className="text-xs text-muted-foreground">{title}</dt>
       <dd className="text-lg font-semibold tabular-nums">{value}</dd>
       {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </div>)}
+    {/* Empty cells fill the last row, so no grey gap shows: two across on a phone, four on wider screens. */}
+    {Array.from({ length: (4 - (items.length % 4)) % 4 }, (_, index) => <div key={`fill-${index}`} aria-hidden
+      className={index < (items.length % 2) ? 'bg-card' : 'hidden bg-card sm:block'} />)}
   </dl>
 }
 
