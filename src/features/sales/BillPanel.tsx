@@ -55,7 +55,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     : !draft.billNumber ? 'Enter the bill number.'
     : lines.some((line) => draft.linePriceProblem(line)) || packs.some((entry) => draft.packPriceProblem(entry)) ? 'Fix the price marked in red.'
     : !Number.isSafeInteger(net) || net < 0 ? 'The total is not a valid amount.'
-    : combo !== '' && net > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
+    : combo !== '' && draft.subtotal > regularTotal + packsTotal ? 'The combo price can’t be more than the books’ total.'
+    : draft.discountProblem ? draft.discountProblem
     : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
     : draft.shortProblem ? draft.shortProblem
     : paymentMode === 'split' && !draft.paidShort && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
@@ -191,6 +192,23 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     </div>
 
     {!empty && <div className="grid gap-3 border-t bg-card p-4 shadow-[0_-4px_8px_-6px_rgb(0_0_0/0.15)]">
+      <div className="grid gap-1">
+        <div className="flex items-center gap-2">
+          <label className="grid flex-1 gap-1 text-sm font-medium">
+            <span>Discount on total</span>
+            <Input type="number" min="0" step={draft.discountPercent ? '1' : '0.01'} inputMode="decimal" placeholder="None" className="h-11"
+              value={draft.discount} onChange={(event) => draft.setDiscount(event.target.value)} aria-invalid={Boolean(draft.discountProblem) || undefined} />
+          </label>
+          <div className="inline-flex gap-1 self-end rounded-lg bg-muted p-1" role="group" aria-label="Discount in">
+            {([[false, '₹'], [true, '%']] as const).map(([percent, text]) => <button key={text} type="button" aria-pressed={draft.discountPercent === percent}
+              className={cn('h-9 w-11 cursor-pointer rounded-md text-sm font-medium text-muted-foreground', draft.discountPercent === percent && 'bg-card text-foreground shadow-xs')}
+              onClick={() => draft.setDiscountPercent(percent)}>{text}</button>)}
+          </div>
+        </div>
+        {!draft.discountProblem && draft.discountPaise > 0 && <div className="flex justify-between text-sm tabular-nums text-muted-foreground">
+            <span>Books {money(draft.subtotal)}</span><span className="text-success">− {money(draft.discountPaise)}</span>
+          </div>}
+      </div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="grid"><strong className="text-base font-semibold">Customer pays</strong>
           <small className="text-xs text-muted-foreground tabular-nums">MRP {money(gross)}{gross > net && <> · <span className="text-success">saves {money(gross - net)}</span></>}</small></span>

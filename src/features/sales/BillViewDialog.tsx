@@ -33,6 +33,7 @@ export default function BillViewDialog({ bill, onEdit, onClose, editBlocked }: {
         <span>{item.title} × {item.line.quantity}{item.line.comboPackName ? <span className="text-muted-foreground"> · {item.line.comboPackName}</span> : null}{item.returnedQuantity ? <span className="text-muted-foreground"> · {item.returnedQuantity} returned</span> : null}</span>
         <span className="tabular-nums">{money(item.line.netSellingAmountPaise)}</span>
       </li>)}</ul>
+      {(bill.billDiscountPaise ?? 0) > 0 && <div className="flex justify-between border-t pt-2 text-muted-foreground"><span>Discount on total</span><span className="tabular-nums text-success">− {money(bill.billDiscountPaise!)}</span></div>}
       <div className="flex justify-between border-t pt-2 font-medium"><span>Total</span><span className="tabular-nums">{money(bill.netSalePaise)}</span></div>
       {short > 0 && <p className="text-warning">Paid {money(short)} short · store loss</p>}
       <p>{detail.payments.length === 0 ? 'No payment (zero total).' : detail.payments.map((payment) => `${isCash(payment.paymentMode) ? 'Cash' : 'Online'} ${money(payment.amountPaise)}`).join(' · ')}</p>

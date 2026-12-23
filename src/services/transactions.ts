@@ -269,6 +269,8 @@ export interface SaleLineInput {
 export interface SaleInput {
   fairId: string; billBookCode: string; billNumber: string; businessDate: string;
   lines: SaleLineInput[]; comboPricePaise?: number;
+  /** Taken off the whole bill and spread over every book by its amount; each book's share rules then apply. */
+  billDiscountPaise?: number;
   /** Combo packs on the bill; each adds one copy of every book in the pack per pack sold. */
   /** pricePaise sells one pack at another price on this bill (the saved pack keeps its price). */
   packs?: { comboPackId: string; quantity: number; pricePaise?: number }[]; paymentMode: 'cash' | 'online' | 'split';
@@ -454,7 +456,11 @@ export class SalesService {
     const grossMrpPaise = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0) + packMrpPaise
     const isCombo = input.comboPricePaise !== undefined
     const regularSalePaise = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-    const netSalePaise = (isCombo ? input.comboPricePaise! : regularSalePaise) + packSalePaise
+    const subtotalPaise = (isCombo ? input.comboPricePaise! : regularSalePaise) + packSalePaise
+    const billDiscountPaise = input.billDiscountPaise ?? 0
+    if (!Number.isSafeInteger(billDiscountPaise) || billDiscountPaise < 0) throw new Error('Enter the discount in rupees')
+    if (billDiscountPaise > subtotalPaise) throw new Error('The discount can’t be more than the bill total')
+    const netSalePaise = subtotalPaise - billDiscountPaise
     if (!Number.isSafeInteger(grossMrpPaise) || !Number.isSafeInteger(regularSalePaise) || !Number.isSafeInteger(netSalePaise) || netSalePaise < 0 || netSalePaise > grossMrpPaise) {
       throw new Error('Invalid selling amount')
     }
@@ -471,9 +477,15 @@ export class SalesService {
         hasCustomBundleShares
           ? lines.map((line) => line.bundleShareBps!)
           : lines.map((line) => line.quantity * line.mrpUnitPaise),
-        netSalePaise,
+        input.comboPricePaise!,
       )
       : lines.map((line) => line.quantity * line.saleUnitPaise)
+    if (billDiscountPaise > 0) {
+      // Each book (pack books too) gives up its part of the discount, in proportion to what it sells for.
+      const spread = largestRemainderAllocation([...allocations, ...packLines.map((line) => line.netPaise)], netSalePaise)
+      allocations.splice(0, allocations.length, ...spread.slice(0, lines.length))
+      packLines.forEach((line, index) => { line.netPaise = spread[lines.length + index] })
+    }
     const shortPaidPaise = input.shortPaidPaise ?? 0
     if (!Number.isSafeInteger(shortPaidPaise) || shortPaidPaise < 0 || shortPaidPaise > netSalePaise) throw new Error('The short amount must be between zero and the bill total')
     const received = netSalePaise - shortPaidPaise
@@ -494,6 +506,7 @@ export class SalesService {
     }
     if (previousBill?.review) bill.review = previousBill.review
     if (shortPaidPaise > 0) bill.shortPaidPaise = shortPaidPaise
+    if (billDiscountPaise > 0) bill.billDiscountPaise = billDiscountPaise
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
     lines.forEach((line, index) => {

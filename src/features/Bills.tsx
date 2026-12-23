@@ -288,6 +288,7 @@ export default function Bills() {
       </Table>
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
         <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.grossMrpPaise)}</dd>
+        {(detail.bill.billDiscountPaise ?? 0) > 0 && <><dt className="text-muted-foreground">Discount on total</dt><dd className="text-right font-medium text-success tabular-nums">− {money(detail.bill.billDiscountPaise!)}</dd></>}
         <dt className="text-muted-foreground">{detail.bill.shortPaidPaise ? 'Bill total' : 'Customer paid'}</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
         {(detail.bill.shortPaidPaise ?? 0) > 0 && <><dt className="text-warning">Paid {money(detail.bill.shortPaidPaise!)} short · store loss</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise - detail.bill.shortPaidPaise!)} received</dd></>}
       </dl>
