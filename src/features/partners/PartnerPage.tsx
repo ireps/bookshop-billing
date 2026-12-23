@@ -1,9 +1,9 @@
 import { shareLabel } from '../../domain/shareBasis'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
-import { ArrowLeft, BookPlus, ClipboardList, FileText, Wallet } from 'lucide-react'
+import { ArrowLeft, BookPlus, ClipboardList, Wallet } from 'lucide-react'
 import { repository } from '../../db/localRepository'
 import { PartnerService } from '../../services/masterData'
 import { partnerFormSchema, percentToBps } from '../../forms/schemas'
@@ -17,12 +17,17 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../comp
 import { cn } from '../../lib/utils'
 import BooksTab from './BooksTab'
 import EditHistory from './EditHistory'
+import Tabs from '../../components/Tabs'
+import { defaultFair } from '../../domain/currentFair'
+import { SettingsService } from '../../services/settings'
+import { CreatorReportService, type CreatorReport } from '../../services/creatorReport'
+import { CreatorBooks, CreatorMoney, CreatorSummary } from './CreatorSections'
+import { SalesDays, ScopedBills } from './reportSections'
 import type { Partner, TabProps } from './usePartnersData'
 
 type Input = z.input<typeof partnerFormSchema>
 type Output = z.output<typeof partnerFormSchema>
 
-const money = (paise: number) => `₹${(Math.abs(paise) / 100).toFixed(2)}`
 const formValues = (partner: Partner): Input => ({
   name: partner.name, partnerType: partner.partnerType, share: String(partner.defaultStoreShareBps / 100),
   contact: partner.contact, notes: partner.notes, active: String(partner.active) as 'true' | 'false', member: partner.member ?? false, shareBasis: partner.shareBasis ?? 'mrp',
@@ -36,10 +41,17 @@ interface Props extends TabProps {
   onDeleted: () => void
 }
 
-/** One partner on one page: their details, their books with prices, and shortcuts to the work done for them. */
+type Section = 'summary' | 'books' | 'days' | 'bills' | 'money' | 'details'
+const SECTIONS: [Section, string][] = [['summary', 'Summary'], ['books', 'Books'], ['days', 'Sales by day'], ['bills', 'Bills'], ['money', 'Money'], ['details', 'Details & prices']]
+
+/**
+ * Everything about one partner on one page: their books with copies and money, sales day by day, the bills with their
+ * books, what they are owed, and their details and prices. A period picker shows one fair or all fairs.
+ */
 export default function PartnerPage(props: Props) {
   const { partner, balancePaise, colorClass, onBack, onDeleted, data, refresh, setMessage, setError } = props
   const openForPartner = useAppStore((state) => state.openForPartner)
+  const openPartner = useAppStore((state) => state.openPartner)
   const { register, handleSubmit, reset, control, formState: { errors, isDirty } } = useForm<Input, unknown, Output>({
     resolver: zodResolver(partnerFormSchema),
     defaultValues: formValues(partner),
@@ -52,10 +64,31 @@ export default function PartnerPage(props: Props) {
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
 
-  const supplies = data.supplies.filter((supply) => supply.settlementPartnerId === partner.id)
-  const copies = supplies.reduce((sum, supply) => sum + Math.max(0, data.stock[supply.id] ?? 0), 0)
-  const bookCount = data.books.filter((book) => book.creatorPartnerId === partner.id || supplies.some((supply) => supply.bookId === book.id)).length
   const open = (task: PartnerFocus['task']) => openForPartner({ partnerId: partner.id, name: partner.name, task })
+  // A partner with no books yet (just added) opens where their details and books are entered.
+  const [section, setSection] = useState<Section>(() => data.books.some((book) => book.creatorPartnerId === partner.id) || data.supplies.some((supply) => supply.settlementPartnerId === partner.id) ? 'summary' : 'details')
+  const [period, setPeriod] = useState(() => defaultFair(data.fairs) || 'all')
+  const fairId = period === 'all' ? undefined : period
+  const [report, setReport] = useState<CreatorReport>()
+  useEffect(() => {
+    let cancelled = false
+    void new CreatorReportService(repository).build(partner.id, fairId)
+      .then((loaded) => { if (!cancelled) setReport(loaded) })
+      .catch((caught) => { if (!cancelled) setError(caught instanceof Error ? caught.message : 'The partner’s figures could not be worked out') })
+    return () => { cancelled = true }
+  }, [partner.id, fairId, data, balancePaise, setError])
+  // Money is behind the Finance PIN when one is set.
+  const [hasPin, setHasPin] = useState<boolean>()
+  const [unlocked, setUnlocked] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void new SettingsService(repository).hasPin().then((value) => { if (!cancelled) setHasPin(value) })
+    return () => { cancelled = true }
+  }, [])
+  const showMoney = hasPin === false || unlocked
+  const [bookFilter, setBookFilter] = useState('')
+  const fairs = [...data.fairs].sort((left, right) => right.startDate.localeCompare(left.startDate) || left.name.localeCompare(right.name))
+  const scope = fairId ? data.fairs.find((fair) => fair.id === fairId)?.name ?? 'This fair' : 'All fairs'
 
   async function save(values: Output) {
     setError(''); setMessage(''); setReasonError('')
@@ -70,7 +103,7 @@ export default function PartnerPage(props: Props) {
   }
 
   const tasks: [PartnerFocus['task'], string, typeof BookPlus][] = [
-    ['receive', 'Receive books', BookPlus], ['count', 'Count stock', ClipboardList], ['payment', 'Record payment', Wallet], ['statement', 'Statement', FileText],
+    ['receive', 'Receive books', BookPlus], ['count', 'Count stock', ClipboardList], ['payment', 'Record payment', Wallet],
   ]
 
   return <div className="grid gap-5">
@@ -93,17 +126,32 @@ export default function PartnerPage(props: Props) {
       </RowMenu>
     </div>
 
-    <dl className="grid grid-cols-3 gap-3">
-      {[['Books', String(bookCount)], ['Copies in stock', String(copies)],
-        ['Balance', balancePaise === 0 ? 'Settled' : balancePaise > 0 ? `Owed ${money(balancePaise)}` : `Owes ${money(balancePaise)}`]].map(([label, value]) =>
-        <div key={label} className="grid gap-0.5 rounded-lg border bg-card p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}
-    </dl>
-
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={`Work for ${partner.name}`}>
+    <div className="grid grid-cols-3 gap-2" role="group" aria-label={`Work for ${partner.name}`}>
       {tasks.map(([task, label, Icon]) => <Button key={task} variant="outline" className="h-12" onClick={() => open(task)}><Icon aria-hidden />{label}</Button>)}
     </div>
 
-    <section aria-label="Details">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <Tabs label="Partner page sections" tabs={SECTIONS} value={section} onChange={setSection} />
+      {section !== 'details' && <Field label="Period" className="w-56">
+        <select value={period} onChange={(event) => setPeriod(event.target.value)}>
+          {fairs.map((fair) => <option key={fair.id} value={fair.id}>{fair.name}{fair.status === 'closed' ? ' (closed)' : ''}</option>)}
+          <option value="all">All fairs</option>
+        </select>
+      </Field>}
+    </div>
+
+    {section !== 'details' && !report && <p className="text-sm text-muted-foreground">Working out the figures…</p>}
+    {section === 'summary' && report && <CreatorSummary report={report} scope={scope} showMoney={showMoney} hasPin={Boolean(hasPin)} onShowMoney={() => setSection('money')} onOpenPartner={openPartner} />}
+    {section === 'books' && report && <CreatorBooks report={report} showMoney={showMoney} onMessage={setMessage} />}
+    {section === 'days' && report && <SalesDays days={report.days} showMoney={showMoney} name={partner.name} onMessage={setMessage} />}
+    {section === 'bills' && report && <ScopedBills name={partner.name} onMessage={setMessage}
+      bills={bookFilter ? report.bills.filter((bill) => bill.bookIds.includes(bookFilter)) : report.bills}
+      filter={report.books.length > 1 ? <Field label="Book" className="max-w-sm"><select value={bookFilter} onChange={(event) => setBookFilter(event.target.value)}>
+        <option value="">All their books</option>{report.books.map((book) => <option key={book.bookId} value={book.bookId}>{book.title}</option>)}
+      </select></Field> : undefined} />}
+    {section === 'money' && report && <CreatorMoney report={report} scope={scope} locked={!showMoney} onUnlock={() => setUnlocked(true)} onRecordPayment={() => open('payment')} onMessage={setMessage} />}
+
+    {section === 'details' && <section aria-label="Details">
       <Card>
         <CardHeader><CardTitle>Details</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
@@ -130,10 +178,10 @@ export default function PartnerPage(props: Props) {
           <Button onClick={() => void handleSubmit(save)()}>Save details</Button>
         </CardFooter>
       </Card>
-    </section>
+    </section>}
 
-    <section aria-label="Books" className="grid gap-4">
+    {section === 'details' && <section aria-label="Books and prices" className="grid gap-4">
       <BooksTab {...props} partnerId={partner.id} />
-    </section>
+    </section>}
   </div>
 }

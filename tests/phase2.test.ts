@@ -41,6 +41,14 @@ describe('hash routes', () => {
     expect(routeToHash({ destination: 'inventory', inventoryTab: 'receive' })).toBe('#/inventory/receive')
     expect(routeToHash({ destination: 'inventory', inventoryTab: 'count' })).toBe('#/inventory/count')
   })
+
+  it('gives each partner and book page its own address', () => {
+    expect(hashToRoute('#/partners/p-1')).toEqual({ destination: 'partners', inventoryTab: 'stock', partnerId: 'p-1' })
+    expect(hashToRoute('#/partners/book/b-1')).toEqual({ destination: 'partners', inventoryTab: 'stock', bookId: 'b-1' })
+    expect(routeToHash({ destination: 'partners', inventoryTab: 'stock', partnerId: 'p-1' })).toBe('#/partners/p-1')
+    expect(routeToHash({ destination: 'partners', inventoryTab: 'stock', bookId: 'b-1' })).toBe('#/partners/book/b-1')
+    expect(routeToHash({ destination: 'sales', inventoryTab: 'stock', partnerId: 'p-1' })).toBe('#/sales')
+  })
 })
 
 describe('cash tendered', () => {

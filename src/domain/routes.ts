@@ -1,6 +1,7 @@
 export type Destination = 'home' | 'sales' | 'bills' | 'inventory' | 'partners' | 'finance' | 'settings'
 export type InventoryTab = 'stock' | 'receive' | 'count' | 'postings'
-export interface Route { destination: Destination; inventoryTab: InventoryTab }
+/** partnerId / bookId: a partner's or a book's own page under Partners. */
+export interface Route { destination: Destination; inventoryTab: InventoryTab; partnerId?: string; bookId?: string }
 
 const destinations: Destination[] = ['home', 'sales', 'bills', 'inventory', 'partners', 'finance', 'settings']
 const inventoryTabs: InventoryTab[] = ['stock', 'receive', 'count', 'postings']
@@ -10,11 +11,18 @@ export function hashToRoute(hash: string): Route {
   const [first = '', second = ''] = hash.replace(/^#\/?/, '').split('/')
   const destination = destinations.includes(first as Destination) ? first as Destination : 'home'
   const inventoryTab = destination === 'inventory' && inventoryTabs.includes(second as InventoryTab) ? second as InventoryTab : 'stock'
+  if (destination === 'partners' && second) {
+    const third = hash.replace(/^#\/?/, '').split('/')[2] ?? ''
+    if (second === 'book') return third ? { destination, inventoryTab, bookId: decodeURIComponent(third) } : { destination, inventoryTab }
+    return { destination, inventoryTab, partnerId: decodeURIComponent(second) }
+  }
   return { destination, inventoryTab }
 }
 
 export function routeToHash(route: Route): string {
   if (route.destination === 'home') return '#/'
   if (route.destination === 'inventory') return `#/inventory/${route.inventoryTab}`
+  if (route.destination === 'partners' && route.bookId) return `#/partners/book/${encodeURIComponent(route.bookId)}`
+  if (route.destination === 'partners' && route.partnerId) return `#/partners/${encodeURIComponent(route.partnerId)}`
   return `#/${route.destination}`
 }

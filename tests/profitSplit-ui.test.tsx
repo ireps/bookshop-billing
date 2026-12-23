@@ -29,6 +29,7 @@ describe('OnlyCartoons members', () => {
   it('marks a partner as a member from the partner form', async () => {
     render(<PartnersAndBooks />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
     const details = await screen.findByRole('region', { name: 'Details' })
     fireEvent.click(within(details).getByLabelText('OnlyCartoons member (shares the profit equally)'))
     fireEvent.click(within(details).getByRole('button', { name: 'Save details' }))

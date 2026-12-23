@@ -92,6 +92,7 @@ describe('OnlyCartoons share on MRP or on the sale price', () => {
   it('is set on the partner’s page, with a reason because it changes money', async () => {
     render(<PartnersAndBooks />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
     const details = await screen.findByRole('region', { name: 'Details' })
     const basis = within(details).getByLabelText('OnlyCartoons share is taken on') as HTMLSelectElement
     expect(basis.value).toBe('mrp')

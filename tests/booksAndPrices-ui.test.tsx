@@ -150,7 +150,8 @@ describe('Books & prices', () => {
     window.location.hash = '#/partners'
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open Creator One' }))
-    const books = await screen.findByRole('region', { name: 'Books' })
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
+    const books = await screen.findByRole('region', { name: 'Books and prices' })
     const entry = (await within(books).findByRole('heading', { name: 'Test Book', level: 3 })).closest('.book-entry') as HTMLElement
     fireEvent.click(within(entry).getByRole('button', { name: 'Edit price' }))
     expect((await within(entry).findByLabelText('MRP (₹)') as HTMLInputElement).value).toBe('220.00')

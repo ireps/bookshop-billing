@@ -15,7 +15,7 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
-  useAppStore.setState({ destination: 'partners' })
+  useAppStore.getState().setDestination('partners')
   shop = await seedShop()
 })
 
@@ -26,12 +26,14 @@ afterEach(async () => {
 
 const partner = async (name: string) => (await repository.getAll('Partner') as Rec<'Partner'>[]).find((item) => item.name === name)!
 const details = () => screen.getByRole('region', { name: 'Details' })
-const booksSection = () => screen.getByRole('region', { name: 'Books' })
+const booksSection = () => screen.getByRole('region', { name: 'Books and prices' })
 
 async function openPartner(name: string) {
   render(<PartnersAndBooks />)
   fireEvent.click(await screen.findByRole('button', { name: `Open ${name}` }))
-  return screen.findByRole('heading', { name, level: 2 })
+  const heading = await screen.findByRole('heading', { name, level: 2 })
+  fireEvent.click(within(screen.getByRole('group', { name: 'Partner page sections' })).getByRole('button', { name: 'Details & prices' }))
+  return heading
 }
 
 describe('Partner cards', () => {
@@ -98,7 +100,7 @@ describe('Partner cards', () => {
 })
 
 describe('Partner page shortcuts open the screen on that partner', () => {
-  const focus = (task: 'receive' | 'payment' | 'statement') => useAppStore.setState({ partnerFocus: { partnerId: shop.creatorId, name: 'Creator One', task } })
+  const focus = (task: 'receive' | 'payment' | 'statement') => useAppStore.setState({ partnerFocus: { partnerId: shop.creatorId, name: 'Creator One', task }, ...(task === 'receive' ? { inventoryTab: 'receive' as const } : {}) })
 
   it('Receive books opens Inventory searching for the partner', async () => {
     focus('receive')

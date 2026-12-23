@@ -114,7 +114,8 @@ describe('Partner and book forms', () => {
       expect(partners.find((partner) => partner.name === 'Zed Artist')?.active).toBe(true)
     })
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Books & prices', exact: true }).at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'All partners' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Books & prices', exact: true }))
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Zed Book' } })
     const creator = screen.getByLabelText('Creator') as HTMLSelectElement
     fireEvent.change(creator, { target: { value: shop.creatorId } })

@@ -16,8 +16,16 @@ function navigateTo(route: Route) {
   if (window.location.hash !== hash) window.location.hash = hash
 }
 
+/** A route with no page fields clears an open partner or book page. */
+const full = (route: Route): Route & { partnerId: string | undefined; bookId: string | undefined } => ({ partnerId: undefined, bookId: undefined, ...route })
+
 interface AppState {
   destination: Destination
+  /** The partner or book whose own page is open under Partners. */
+  partnerId?: string
+  bookId?: string
+  openPartner: (partnerId: string) => void
+  openBook: (bookId: string) => void
   setDestination: (destination: Destination) => void
   inventoryTab: InventoryTab
   openInventory: (tab: InventoryTab) => void
@@ -48,18 +56,28 @@ interface AppState {
 export interface PartnerFocus { partnerId: string; name: string; task: 'receive' | 'count' | 'payment' | 'statement' }
 
 export const useAppStore = create<AppState>((set) => ({
-  ...hashToRoute(currentHash()),
+  ...full(hashToRoute(currentHash())),
   setDestination: (destination) => {
     const route: Route = { destination, inventoryTab: 'stock' }
-    set(route)
+    set(full(route))
+    navigateTo(route)
+  },
+  openPartner: (partnerId) => {
+    const route: Route = { destination: 'partners', inventoryTab: 'stock', partnerId }
+    set(full(route))
+    navigateTo(route)
+  },
+  openBook: (bookId) => {
+    const route: Route = { destination: 'partners', inventoryTab: 'stock', bookId }
+    set(full(route))
     navigateTo(route)
   },
   openInventory: (inventoryTab) => {
     const route: Route = { destination: 'inventory', inventoryTab }
-    set(route)
+    set(full(route))
     navigateTo(route)
   },
-  applyHash: (hash) => set(hashToRoute(hash)),
+  applyHash: (hash) => set(full(hashToRoute(hash))),
   storageProtection: 'checking',
   setStorageProtection: (storageProtection) => set({ storageProtection }),
   lastBackupAt: getLastBackupAt(),
@@ -75,21 +93,21 @@ export const useAppStore = create<AppState>((set) => ({
     const route: Route = focus.task === 'receive' || focus.task === 'count'
       ? { destination: 'inventory', inventoryTab: focus.task }
       : { destination: 'finance', inventoryTab: 'receive' }
-    set({ ...route, partnerFocus: focus })
+    set({ ...full(route), partnerFocus: focus })
     navigateTo(route)
   },
   clearPartnerFocus: () => set({ partnerFocus: null }),
   billsFlaggedOnly: false,
   openFlaggedBills: () => {
     const route: Route = { destination: 'bills', inventoryTab: 'receive' }
-    set({ ...route, billsFlaggedOnly: true })
+    set({ ...full(route), billsFlaggedOnly: true })
     navigateTo(route)
   },
   clearBillsFlaggedOnly: () => set({ billsFlaggedOnly: false }),
   billToEdit: null,
   openBillForEdit: (billId) => {
     const route: Route = { destination: 'sales', inventoryTab: 'receive' }
-    set({ ...route, billToEdit: billId })
+    set({ ...full(route), billToEdit: billId })
     navigateTo(route)
   },
   clearBillToEdit: () => set({ billToEdit: null }),
