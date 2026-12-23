@@ -318,8 +318,9 @@ export default function Bills() {
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm sm:ml-auto sm:w-72">
         <dt className="text-muted-foreground">Total MRP</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.grossMrpPaise)}</dd>
         {(detail.bill.billDiscountPaise ?? 0) > 0 && <><dt className="text-muted-foreground">Discount on total</dt><dd className="text-right font-medium text-success tabular-nums">− {money(detail.bill.billDiscountPaise!)}</dd></>}
-        <dt className="text-muted-foreground">{detail.bill.shortPaidPaise ? 'Bill total' : 'Customer paid'}</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
+        <dt className="text-muted-foreground">{detail.bill.shortPaidPaise || detail.bill.overPaidPaise ? 'Bill total' : 'Customer paid'}</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise)}</dd>
         {(detail.bill.shortPaidPaise ?? 0) > 0 && <><dt className="text-warning">Paid {money(detail.bill.shortPaidPaise!)} short · store loss</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise - detail.bill.shortPaidPaise!)} received</dd></>}
+        {(detail.bill.overPaidPaise ?? 0) > 0 && <><dt className="text-success">Paid {money(detail.bill.overPaidPaise!)} extra · store gain</dt><dd className="text-right font-medium tabular-nums">{money(detail.bill.netSalePaise + detail.bill.overPaidPaise!)} received</dd></>}
       </dl>
       <div className="grid gap-1">
         <h3 className="text-sm font-medium">Payments</h3>
@@ -364,7 +365,7 @@ export default function Bills() {
           onDone={(done) => { setMessage(done); setDetail(undefined); void refresh() }} />
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => openBillForEdit(detail.bill.id)}>Edit bill</Button>}
         {!detail.bill.review && <Button variant="outline" onClick={() => setReviewDialog('flag')}><Flag aria-hidden />Flag or mark pending</Button>}
-        {canChange && !returning && detail.payments.length > 0 && <Button variant="outline" onClick={() => setRecordingShort(true)}>Record short payment</Button>}
+        {canChange && !returning && detail.payments.length > 0 && !detail.bill.overPaidPaise && <Button variant="outline" onClick={() => setRecordingShort(true)}>Record short payment</Button>}
         {canChange && !returning && detail.returns.length === 0 && <Button variant="outline" onClick={() => setVoiding(true)}>Void bill</Button>}
         {canChange && !returning && returnable.length > 0 && <Button onClick={() => setReturning(true)}>Return books</Button>}
       </CardFooter>
@@ -391,7 +392,7 @@ export default function Bills() {
           <TableCell>{fairName(bill.fairId)}</TableCell>
           <TableCell>{bill.businessDate}</TableCell>
           <TableCell className="text-right tabular-nums">{money(bill.netSalePaise)}</TableCell>
-          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <ReviewBadge review={bill.review} />}{(bill.shortPaidPaise ?? 0) > 0 && <span className="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">Short {money(bill.shortPaidPaise!)}</span>}</span></TableCell>
+          <TableCell><span className="flex flex-wrap gap-1"><StatusBadge status={bill.status} />{bill.review && <ReviewBadge review={bill.review} />}{(bill.shortPaidPaise ?? 0) > 0 && <span className="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">Short {money(bill.shortPaidPaise!)}</span>}{(bill.overPaidPaise ?? 0) > 0 && <span className="rounded-md bg-success/15 px-2 py-0.5 text-xs font-medium text-success">Extra {money(bill.overPaidPaise!)}</span>}</span></TableCell>
           <TableCell className="text-right"><Button size="sm" variant="outline" aria-label={`Details for bill ${billLabel(bill)}`} onClick={() => void openDetail(bill.id)}>Details</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table>}

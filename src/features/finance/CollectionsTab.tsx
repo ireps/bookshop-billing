@@ -18,7 +18,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
   const c = report.collections
   const days = report.days
   // Columns that are empty for every day are left out, so the table fits the iPad.
-  const anyRefunds = days.some((day) => day.refundsPaise), anyShort = days.some((day) => day.shortPaise)
+  const anyRefunds = days.some((day) => day.refundsPaise), anyShort = days.some((day) => day.shortPaise), anyExtra = days.some((day) => day.extraPaise)
   const anyPartners = days.some((day) => day.partnersInPaise || day.partnersOutPaise)
   // Cash and online results on their own lines, so the column stays narrow.
   const checkText = (day: CollectionDay) => {
@@ -67,7 +67,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
         <TableHeader><TableRow>
           <TableHead>Day</TableHead><TableHead className="text-right">Bills</TableHead><TableHead className="text-right">Sales</TableHead>
           <TableHead className="text-right">Cash</TableHead><TableHead className="text-right">Online</TableHead>{anyRefunds && <TableHead className="text-right">Refunds</TableHead>}
-          {anyShort && <TableHead className="text-right">Short</TableHead>}<TableHead className="text-right">Expenses</TableHead>{anyPartners && <TableHead className="text-right">Partners in / out</TableHead>}
+          {anyShort && <TableHead className="text-right">Short</TableHead>}{anyExtra && <TableHead className="text-right">Extra</TableHead>}<TableHead className="text-right">Expenses</TableHead>{anyPartners && <TableHead className="text-right">Partners in / out</TableHead>}
           <TableHead>Cash check</TableHead>
         </TableRow></TableHeader>
         <TableBody>{days.map((day) => <TableRow key={day.date}>
@@ -77,7 +77,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
           <TableCell className="text-right tabular-nums whitespace-nowrap"><WithSoFar paise={day.cashPaise} soFar={day.cashToDatePaise} /></TableCell>
           <TableCell className="text-right tabular-nums whitespace-nowrap"><WithSoFar paise={day.onlinePaise} soFar={day.onlineToDatePaise} /></TableCell>
           {anyRefunds && <TableCell className="text-right tabular-nums">{day.refundsPaise ? money(day.refundsPaise) : '–'}</TableCell>}
-          {anyShort && <TableCell className="text-right tabular-nums">{day.shortPaise ? money(day.shortPaise) : '–'}</TableCell>}
+          {anyShort && <TableCell className="text-right tabular-nums">{day.shortPaise ? money(day.shortPaise) : '–'}</TableCell>}{anyExtra && <TableCell className="text-right tabular-nums">{day.extraPaise ? money(day.extraPaise) : '–'}</TableCell>}
           <TableCell className="text-right tabular-nums">{day.expensesPaise ? money(day.expensesPaise) : '–'}</TableCell>
           {anyPartners && <TableCell className="text-right tabular-nums whitespace-nowrap">{day.partnersInPaise || day.partnersOutPaise ? `${money(day.partnersInPaise)} / ${money(day.partnersOutPaise)}` : '–'}</TableCell>}
           <TableCell className={cn('tabular-nums whitespace-nowrap', !day.cashCheck && 'text-muted-foreground', ((day.cashCheck?.cashDifferencePaise ?? 0) < 0 || (day.cashCheck?.onlineDifferencePaise ?? 0) < 0) && 'text-rose-700')}>{checkText(day)}</TableCell>
@@ -89,7 +89,7 @@ export default function CollectionsTab({ report, scope, onMessage }: { report: F
           <TableCell className="text-right tabular-nums">{money(c.cashPaise)}</TableCell>
           <TableCell className="text-right tabular-nums">{money(c.onlinePaise)}</TableCell>
           {anyRefunds && <TableCell className="text-right tabular-nums">{money(c.refundsCashPaise + c.refundsOnlinePaise)}</TableCell>}
-          {anyShort && <TableCell className="text-right tabular-nums">{money(sumOf(days, (day) => day.shortPaise))}</TableCell>}
+          {anyShort && <TableCell className="text-right tabular-nums">{money(sumOf(days, (day) => day.shortPaise))}</TableCell>}{anyExtra && <TableCell className="text-right tabular-nums">{money(sumOf(days, (day) => day.extraPaise))}</TableCell>}
           <TableCell className="text-right tabular-nums">{money(c.expensesCashPaise + c.expensesOnlinePaise)}</TableCell>
           {anyPartners && <TableCell className="text-right tabular-nums whitespace-nowrap">{money(c.partnersInCashPaise + c.partnersInOnlinePaise)} / {money(c.partnersOutCashPaise + c.partnersOutOnlinePaise)}</TableCell>}
           <TableCell className="tabular-nums whitespace-nowrap">{c.checkedDays ? `Cash ${difference(c.cashDifferencePaise).toLowerCase()}` : ''}</TableCell>

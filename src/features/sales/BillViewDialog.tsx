@@ -36,6 +36,7 @@ export default function BillViewDialog({ bill, onEdit, onClose, editBlocked }: {
       {(bill.billDiscountPaise ?? 0) > 0 && <div className="flex justify-between border-t pt-2 text-muted-foreground"><span>Discount on total</span><span className="tabular-nums text-success">− {money(bill.billDiscountPaise!)}</span></div>}
       <div className="flex justify-between border-t pt-2 font-medium"><span>Total</span><span className="tabular-nums">{money(bill.netSalePaise)}</span></div>
       {short > 0 && <p className="text-warning">Paid {money(short)} short · store loss</p>}
+      {(bill.overPaidPaise ?? 0) > 0 && <p className="text-success">Paid {money(bill.overPaidPaise!)} extra · store gain</p>}
       <p>{detail.payments.length === 0 ? 'No payment (zero total).' : detail.payments.map((payment) => `${isCash(payment.paymentMode) ? 'Cash' : 'Online'} ${money(payment.amountPaise)}`).join(' · ')}</p>
       {detail.audits.length > 1 && <ul className="grid gap-0.5 text-muted-foreground">{detail.audits.filter((audit) => audit.operation !== 'posted').map((audit) => <li key={audit.id}>{audit.createdAt.slice(0, 10)} · {audit.reason || audit.operation}</li>)}</ul>}
       {bill.status === 'posted' && !detail.fairOpen && <p className="text-muted-foreground">{detail.fairName} is closed, so this bill can’t be edited.</p>}

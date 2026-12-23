@@ -36,6 +36,7 @@ export default function OverviewTab({ report, split, allFairs, scope, onMessage 
         { label: 'Returns refunded', paise: s.refundsPaise, sign: '−' },
         { label: 'Net sales', paise: s.netSalePaise, sign: '=' },
         { label: 'Paid short (store loss)', paise: s.shortPaidPaise, sign: '−' },
+        ...(s.overPaidPaise > 0 ? [{ label: 'Paid extra (store gain)', paise: s.overPaidPaise, sign: '+' as const }] : []),
         { label: 'Collected', paise: s.collectedPaise, sign: '=' },
       ]} />
       <Statement title="Shares: who gets what" label="Share steps" steps={[
@@ -44,6 +45,7 @@ export default function OverviewTab({ report, split, allFairs, scope, onMessage 
         { label: 'OnlyCartoons share', paise: s.storeSharePaise, sign: '=' },
         { label: 'Business expenses', paise: s.expensesPaise, sign: '−' },
         { label: 'Paid short (store loss)', paise: s.shortPaidPaise, sign: '−' },
+        ...(s.overPaidPaise > 0 ? [{ label: 'Paid extra (store gain)', paise: s.overPaidPaise, sign: '+' as const }] : []),
         { label: 'Operating result', paise: s.resultPaise, sign: '=' },
       ]} />
     </div>

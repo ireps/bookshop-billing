@@ -59,7 +59,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     : draft.discountProblem ? draft.discountProblem
     : combo !== '' && customComboAllocation && bundleShareTotalBps !== 10_000 ? 'The book percentages must add up to 100%.'
     : draft.shortProblem ? draft.shortProblem
-    : paymentMode === 'split' && !draft.paidShort && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
+    : draft.extraProblem ? draft.extraProblem
+    : paymentMode === 'split' && !draft.paidShort && !draft.paidMore && cashPaise + onlinePaise !== net ? `Cash and online must add up to ${money(net)}.`
     : editingBillId && !correctionReason.trim() ? 'Give a reason for the correction.'
     : ''
 
@@ -67,7 +68,7 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
   function chooseMode(mode: typeof modes[number][0]) {
     draft.setPaymentMode(mode)
     // Split starts with everything in cash; typing either amount moves the rest to the other.
-    if (mode === 'split' && cash === '' && online === '' && !draft.paidShort) draft.changeSplitCash(rupees(net))
+    if (mode === 'split' && cash === '' && online === '' && !draft.paidShort && !draft.paidMore) draft.changeSplitCash(rupees(net))
   }
 
   /** The customer paid less than the total: the difference is recorded on the bill as the store's loss. */
@@ -76,6 +77,16 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     draft.setPaidShort(next)
     if (!next) { draft.setReceived(''); if (paymentMode === 'split') draft.setOnline((Math.max(0, net - cashPaise) / 100).toFixed(2)) }
     else if (paymentMode === 'cash' && cashReceived.trim() !== '' && tenderedPaise < net) draft.setReceived(cashReceived)
+    else draft.setReceived('')
+  }
+
+  /** The customer paid more than the total (and wants no change): the extra is recorded as the store's gain. */
+  function togglePaidMore() {
+    const next = !draft.paidMore
+    draft.setPaidMore(next)
+    if (!next) { draft.setReceived(''); if (paymentMode === 'split') draft.setOnline((Math.max(0, net - cashPaise) / 100).toFixed(2)) }
+    else if (paymentMode === 'cash' && cashReceived.trim() !== '' && tenderedPaise > net) draft.setReceived(cashReceived)
+    else draft.setReceived('')
   }
 
   // The lines scroll; the total, payment and Save below them always stay in view.
@@ -223,10 +234,14 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
       <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="group" aria-label="Payment">
         {modes.map(([mode, text]) => <button key={mode} type="button" aria-pressed={paymentMode === mode} className={cn('h-11 cursor-pointer rounded-md px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground', paymentMode === mode && 'bg-card text-foreground shadow-xs')} onClick={() => chooseMode(mode)}>{text}</button>)}
       </div>
-      <Button variant="outline" aria-pressed={draft.paidShort} className={cn('self-start', draft.paidShort && 'border-warning bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning')} onClick={togglePaidShort}>{draft.paidShort && <Check aria-hidden />}Customer paid less</Button>
-      {draft.paidShort && paymentMode !== 'split' && <Field label="Amount received (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={draft.received} onChange={(event) => draft.setReceived(event.target.value)} /></Field>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" aria-pressed={draft.paidShort} className={cn(draft.paidShort && 'border-warning bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning')} onClick={togglePaidShort}>{draft.paidShort && <Check aria-hidden />}Customer paid less</Button>
+        <Button variant="outline" aria-pressed={draft.paidMore} className={cn(draft.paidMore && 'border-success bg-success/10 text-success hover:bg-success/15 hover:text-success')} onClick={togglePaidMore}>{draft.paidMore && <Check aria-hidden />}Customer paid more</Button>
+      </div>
+      {(draft.paidShort || draft.paidMore) && paymentMode !== 'split' && <Field label="Amount received (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={draft.received} onChange={(event) => draft.setReceived(event.target.value)} /></Field>}
       {draft.paidShort && draft.shortPaise > 0 && draft.shortPaise <= net && <strong className="text-sm text-warning tabular-nums">{money(draft.shortPaise)} short · store loss</strong>}
-      {paymentMode === 'cash' && !draft.paidShort && <div className="grid gap-1">
+      {draft.paidMore && draft.extraPaise > 0 && <strong className="text-sm text-success tabular-nums">{money(draft.extraPaise)} extra · store gain</strong>}
+      {paymentMode === 'cash' && !draft.paidShort && !draft.paidMore && <div className="grid gap-1">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Quick cash">
           <Button variant={cashReceived === rupees(net) ? 'default' : 'outline'} onClick={() => draft.setCashReceived(rupees(net))}>Exact</Button>
           {quickCashAmounts(net).map((amount) => <Button key={amount} variant={cashReceived === rupees(amount) ? 'default' : 'outline'} className="tabular-nums" onClick={() => draft.setCashReceived(rupees(amount))}>₹{amount / 100}</Button>)}

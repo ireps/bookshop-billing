@@ -22,6 +22,8 @@ export interface ParkedDraft {
   cashReceived: string
   /** The customer paid less than the total; received is what they paid (cash or online mode). */
   paidShort?: boolean
+  /** The customer paid more than the total; received is what they paid (cash or online mode). */
+  paidMore?: boolean
   received?: string
 }
 
@@ -35,7 +37,7 @@ export type EntityEnvelope =
   | { type: 'Settings'; id: 'app'; key: string; value: unknown; updatedAt: string }
   | { type: 'InventoryReceipt'; id: string; fairId: string; partnerId: string; receiptReference: string; businessDate: string; notes: string; status: 'posted' | 'void'; updatedAt: string }
   | { type: 'InventoryMovement'; id: string; fairId: string; bookSupplyId: string; movementType: 'receipt' | 'sale' | 'return' | 'damage' | 'adjustment' | 'carry-forward'; quantityDelta: number; sourceType: string; sourceId: string; businessDate: string; reason: string; updatedAt: string }
-  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; review?: BillReview; /** Paise the customer did not pay; the store bears it. */ shortPaidPaise?: number; /** A discount taken off the whole bill, already spread into the lines. */ billDiscountPaise?: number; updatedAt: string }
+  | { type: 'SalesBill'; id: string; fairId: string; billBookCode: string; billNumber: string; businessDate: string; enteredAt: string; grossMrpPaise: number; discountPaise: number; netSalePaise: number; bundleAllocationType?: 'mrp' | 'custom'; status: 'posted' | 'void'; review?: BillReview; /** Paise the customer did not pay; the store bears it. */ shortPaidPaise?: number; /** Paise the customer paid above the total (kept by the store as extra profit). */ overPaidPaise?: number; /** A discount taken off the whole bill, already spread into the lines. */ billDiscountPaise?: number; updatedAt: string }
   | { type: 'SalesLine'; id: string; billId: string; bookSupplyId: string; bookId: string; creatorPartnerId: string; settlementPartnerId: string; quantity: number; mrpUnitPaise: number; saleUnitPaise?: number; grossAmountPaise: number; discountPaise: number; netSellingAmountPaise: number; bundleShareBpsSnapshot?: number; /** Set when the line is one book of a combo pack: the pack, its price per pack and this book's % of it, as sold. */ comboPackId?: string; comboPackName?: string; comboPackPricePaise?: number; comboPackShareBps?: number; storeShareBpsSnapshot: number; /** 'sale' when the share was taken on the sale price; missing means MRP. */ shareBasisSnapshot?: 'sale'; /** The fixed amount per copy the supplier got, when the book had one. */ fixedPartnerUnitPaise?: number; storeShareEntitlementPaise: number; partnerEarningsPaise: number; discountShortfallPaise: number; /** This line's part of a discount on the whole bill (already taken off its net). */ billDiscountPartPaise?: number; /** Left out of the discount on the whole bill. */ noBillDiscount?: boolean; updatedAt: string }
   | { type: 'SalesReturn'; id: string; billId: string; fairId: string; businessDate: string; refundMode: 'cash' | 'online'; refundPaise: number; reason: string; lines: SalesReturnLine[]; updatedAt: string }
   | { type: 'Payment'; id: string; billId: string; paymentMode: 'cash' | 'online' | 'split-cash' | 'split-online'; amountPaise: number; reference: string; updatedAt: string }
