@@ -147,8 +147,13 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     + packs.reduce((sum, { pack, quantity }) => sum + (pack.items.some((item) => item.bookSupplyId === supplyId) ? quantity : 0), 0),
   [lines, packs])
 
+  /** A discount left from a cart emptied by hand doesn't carry over to the next customer. */
+  const startingAfresh = lines.length === 0 && packs.length === 0 && !editingBillId && !parkedBillId
+  const dropStaleDiscount = useCallback(() => { if (startingAfresh) { setDiscount(''); setDiscountPercent(false) } }, [startingAfresh])
+
   const addLine = useCallback((supply: BookSupply) => {
     if (usedInCart(supply.id) >= limitFor(supply.id)) return
+    dropStaleDiscount()
     const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
@@ -156,7 +161,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
         : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
-  }, [usedInCart, limitFor, date])
+  }, [usedInCart, limitFor, date, dropStaleDiscount])
 
   /** A combo price is one price for two or more books; with fewer left it is dropped, as its field is no longer shown. */
   const dropComboIfAlone = useCallback((linesLeft: number) => {
@@ -178,6 +183,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     const room = Math.max(0, limitFor(supply.id) - usedInCart(supply.id))
     const adding = Math.min(room, Math.max(0, Math.floor(count)))
     if (adding === 0) return
+    dropStaleDiscount()
     const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
@@ -185,7 +191,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + adding } : line)
         : [...current, { supply, quantity: adding, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
-  }, [usedInCart, limitFor, date])
+  }, [usedInCart, limitFor, date, dropStaleDiscount])
 
   /** Starts an empty bill with the same books and packs as a saved bill, at today's prices and as far as stock allows. */
   const repeatBill = useCallback(async (bill: SalesBill) => {
@@ -220,12 +226,13 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   const addPack = useCallback((pack: ComboPack) => {
     if (packAtLimit(pack)) return
+    dropStaleDiscount()
     // The service refuses a typed combo price together with packs, so the typed price goes.
     setCombo(''); setCustomComboAllocation(false)
     setPacks((current) => current.some((entry) => entry.pack.id === pack.id)
       ? current.map((entry) => entry.pack.id === pack.id ? { ...entry, quantity: entry.quantity + 1 } : entry)
       : [...current, { pack, quantity: 1 }])
-  }, [packAtLimit])
+  }, [packAtLimit, dropStaleDiscount])
 
   const changePackQuantity = useCallback((packId: string, delta: number) => {
     const entry = packs.find((item) => item.pack.id === packId)

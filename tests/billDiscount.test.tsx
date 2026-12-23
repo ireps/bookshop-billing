@@ -119,3 +119,49 @@ describe('Discount on the whole bill (bill view)', () => {
     expect(within(dialog).getByText('− ₹18.00')).toBeTruthy()
   })
 })
+
+describe('Discount on the whole bill: review fixes', () => {
+  it('editing a discounted combo-pack bill keeps the pack split by book price', async () => {
+    const { ComboPackService } = await import('../src/services/comboPacks')
+    const pack = await new ComboPackService(repository).create({ name: 'Duo', pricePaise: 40000, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, pricePaise: 10000, storeShareBps: 3000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, pricePaise: 30000, storeShareBps: 3000 },
+    ] })
+    const sales = new SalesService(repository)
+    await sales.saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '50', businessDate: '2026-12-19', paymentMode: 'cash', billDiscountPaise: 40000, lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }] })
+    const first = await billNo('50')
+    await sales.saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '50', businessDate: '2026-12-19', paymentMode: 'cash', lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }], editingBillId: first.id, correctionReason: 'No discount after all' })
+    const net = Object.fromEntries((await linesOf(first.id)).map((line) => [line.bookSupplyId, line.netSellingAmountPaise]))
+    expect(net[shop.supplyId]).toBe(10000)
+    expect(net[shop.publisherSupplyId]).toBe(30000)
+  })
+
+  it('a discount does not carry over once every book is removed by hand', async () => {
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    fireEvent.change(await within(bill).findByLabelText('Discount on total'), { target: { value: '20' } })
+    fireEvent.click(within(bill).getByRole('button', { name: 'Remove Test Book from the bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
+    await waitFor(() => expect((within(bill).getByLabelText('Discount on total') as HTMLInputElement).value).toBe(''))
+  })
+})
+
+describe('Discount on the whole bill: re-saving', () => {
+  it('re-saving a discounted pack bill unchanged keeps every amount', async () => {
+    const { ComboPackService } = await import('../src/services/comboPacks')
+    const pack = await new ComboPackService(repository).create({ name: 'Trio', pricePaise: 30100, active: true, items: [
+      { bookSupplyId: shop.supplyId, packShareBps: 0, pricePaise: 10033, storeShareBps: 3000 },
+      { bookSupplyId: shop.publisherSupplyId, packShareBps: 0, pricePaise: 20067, storeShareBps: 3000 },
+    ] })
+    const sales = new SalesService(repository)
+    const input = { fairId: shop.fairAId, billBookCode: 'A', billNumber: '51', businessDate: '2026-12-19', paymentMode: 'cash' as const, billDiscountPaise: 27777, lines: [], packs: [{ comboPackId: pack.id, quantity: 1 }] }
+    await sales.saveSale(input)
+    const first = await billNo('51')
+    const before = (await linesOf(first.id)).map((line) => [line.bookSupplyId, line.netSellingAmountPaise, line.partnerEarningsPaise]).sort()
+    for (let i = 0; i < 3; i++) await sales.saveSale({ ...input, editingBillId: first.id, correctionReason: 'Same' })
+    const after = (await linesOf(first.id)).map((line) => [line.bookSupplyId, line.netSellingAmountPaise, line.partnerEarningsPaise]).sort()
+    expect(after).toEqual(before)
+  })
+})

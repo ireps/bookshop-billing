@@ -341,7 +341,7 @@ export class SalesService {
       let terms: { name: string; pricePaise: number; items: { bookSupplyId: string; packShareBps: number; storeShareBps: number; weight?: number; fixed?: number; keepFixed?: boolean }[] }
       if (sold.length > 0) {
         terms = { name: sold[0].comboPackName ?? pack?.name ?? 'Combo pack', pricePaise: sold[0].comboPackPricePaise ?? 0,
-          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot, weight: line.netSellingAmountPaise, fixed: line.fixedPartnerUnitPaise, keepFixed: true })) }
+          items: sold.map((line) => ({ bookSupplyId: line.bookSupplyId, packShareBps: line.comboPackShareBps ?? 0, storeShareBps: line.storeShareBpsSnapshot, weight: line.netSellingAmountPaise + (line.billDiscountPartPaise ?? 0), fixed: line.fixedPartnerUnitPaise, keepFixed: true })) }
       } else {
         if (!pack) throw new Error('Combo pack not found')
         if (!pack.active) throw new Error(`${pack.name} is inactive. Make it active in Partners → Combo packs to sell it.`)
@@ -480,9 +480,12 @@ export class SalesService {
         input.comboPricePaise!,
       )
       : lines.map((line) => line.quantity * line.saleUnitPaise)
+    // Each book (pack books too) gives up its part of a discount on the whole bill, in proportion to what it sells for.
+    const discountParts = new Array<number>(lines.length + packLines.length).fill(0)
     if (billDiscountPaise > 0) {
-      // Each book (pack books too) gives up its part of the discount, in proportion to what it sells for.
-      const spread = largestRemainderAllocation([...allocations, ...packLines.map((line) => line.netPaise)], netSalePaise)
+      const before = [...allocations, ...packLines.map((line) => line.netPaise)]
+      const spread = largestRemainderAllocation(before, netSalePaise)
+      spread.forEach((value, index) => { discountParts[index] = before[index] - value })
       allocations.splice(0, allocations.length, ...spread.slice(0, lines.length))
       packLines.forEach((line, index) => { line.netPaise = spread[lines.length + index] })
     }
@@ -526,6 +529,7 @@ export class SalesService {
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement,
         partnerEarningsPaise: partnerEarnings, discountShortfallPaise: calculation.discountShortfallPaise, updatedAt: now,
       }
+      if (discountParts[index]) salesLine.billDiscountPartPaise = discountParts[index]
       if (line.fixedUnitPaise !== undefined) salesLine.fixedPartnerUnitPaise = line.fixedUnitPaise
       else if (line.shareBasis === 'sale') salesLine.shareBasisSnapshot = 'sale'
       payloads.push({ payload: salesLine, id: lineId })
@@ -543,7 +547,8 @@ export class SalesService {
         } as Extract<EntityEnvelope, { type: 'PartnerLedgerEntry' }>)
       }
     })
-    for (const line of packLines) {
+    packLines.forEach((line, packIndex) => {
+      const discountPart = discountParts[lines.length + packIndex]
       const lineGross = line.quantity * line.mrpUnitPaise
       // OnlyCartoons takes its % of this book's part of the pack price; the supplier gets the rest.
       const fixedPartner = line.fixedUnitPaise !== undefined ? line.fixedUnitPaise * line.quantity : undefined
@@ -558,6 +563,7 @@ export class SalesService {
         storeShareBpsSnapshot: line.storeShareBps, storeShareEntitlementPaise: entitlement, partnerEarningsPaise: partnerEarnings,
         discountShortfallPaise: 0, updatedAt: now,
         ...(line.fixedUnitPaise !== undefined ? { fixedPartnerUnitPaise: line.fixedUnitPaise } : {}),
+        ...(discountPart ? { billDiscountPartPaise: discountPart } : {}),
       } satisfies Extract<EntityEnvelope, { type: 'SalesLine' }>, id: lineId })
       payloads.push({ payload: {
         type: 'InventoryMovement', id: crypto.randomUUID(), fairId: input.fairId, bookSupplyId: line.bookSupplyId,
@@ -571,7 +577,7 @@ export class SalesService {
           businessDate: input.businessDate, updatedAt: now,
         })
       }
-    }
+    })
     for (const ledger of ledgerPayloads) payloads.push({ payload: ledger, id: ledger.id })
     if (cashPaise > 0) payloads.push({ payload: { type: 'Payment', id: crypto.randomUUID(), billId, paymentMode: 'cash', amountPaise: cashPaise, reference: '', updatedAt: now } as Extract<EntityEnvelope, { type: 'Payment' }>, id: undefined })
     if (onlinePaise > 0) payloads.push({ payload: { type: 'Payment', id: crypto.randomUUID(), billId, paymentMode: 'online', amountPaise: onlinePaise, reference: input.onlineReference ?? '', updatedAt: now } as Extract<EntityEnvelope, { type: 'Payment' }>, id: undefined })
