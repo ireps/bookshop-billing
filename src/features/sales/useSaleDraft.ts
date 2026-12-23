@@ -36,6 +36,8 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const [packs, setPacks] = useState<DraftPack[]>([])
   const [combo, setCombo] = useState('')
   const [customComboAllocation, setCustomComboAllocation] = useState(false)
+  const [discount, setDiscount] = useState('')
+  const [discountPercent, setDiscountPercent] = useState(false)
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash')
   const [cash, setCash] = useState('')
   const [online, setOnline] = useState('')
@@ -86,6 +88,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
       if (openFairIdsRef.current.has(saved.fairId)) setFairChoice(saved.fairId)
       setBillBookChoice(saved.billBook); setDate(saved.date)
       setLines(keptLines); setPacks(keptPacks); setCombo(saved.combo); setCustomComboAllocation(saved.customComboAllocation)
+      setDiscount(saved.discount ?? ''); setDiscountPercent(Boolean(saved.discountPercent))
       setPaymentMode(saved.paymentMode); setCash(saved.cash); setOnline(saved.online); setOnlineReference(saved.onlineReference); setCashReceived(saved.cashReceived)
       setPaidShort(Boolean(saved.paidShort)); setReceived(saved.received ?? '')
       if (stillParked && saved.parkedBillId && saved.billNumber) { setParkedBillId(saved.parkedBillId); setBillNumber(saved.billNumber) }
@@ -112,7 +115,14 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   const packsTotal = packs.reduce((sum, entry) => sum + packUnitPrice(entry) * entry.quantity, 0)
   const gross = lines.reduce((sum, line) => sum + line.quantity * line.mrpUnitPaise, 0) + packsMrp
   const regularTotal = lines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-  const net = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
+  /** The books' total before any discount on the whole bill. */
+  const subtotal = (combo !== '' ? Math.round(Number(combo) * 100) : regularTotal) + packsTotal
+  const discountNumber = Number(discount)
+  const discountValid = discount.trim() === '' || (Number.isFinite(discountNumber) && discountNumber >= 0 && (!discountPercent || discountNumber <= 100))
+  const discountPaise = !discountValid || discount.trim() === '' ? 0 : discountPercent ? Math.round(subtotal * discountNumber / 100) : Math.round(discountNumber * 100)
+  const discountProblem = !discountValid ? (discountPercent ? 'Enter a percentage from 0 to 100.' : 'Enter the discount in rupees.')
+    : discountPaise > subtotal ? 'The discount can’t be more than the bill total.' : ''
+  const net = subtotal - (discountProblem ? 0 : discountPaise)
   const bundleShareTotalBps = lines.reduce((sum, line) => sum + line.bundleShareBps, 0)
   const receiptCount = lines.reduce((sum, line) => sum + line.quantity, 0) + packBooks
   const toPaise = (text: string) => Math.round(Number(text || 0) * 100)
@@ -137,8 +147,13 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     + packs.reduce((sum, { pack, quantity }) => sum + (pack.items.some((item) => item.bookSupplyId === supplyId) ? quantity : 0), 0),
   [lines, packs])
 
+  /** A discount left from a cart emptied by hand doesn't carry over to the next customer. */
+  const startingAfresh = lines.length === 0 && packs.length === 0 && !editingBillId && !parkedBillId
+  const dropStaleDiscount = useCallback(() => { if (startingAfresh) { setDiscount(''); setDiscountPercent(false) } }, [startingAfresh])
+
   const addLine = useCallback((supply: BookSupply) => {
     if (usedInCart(supply.id) >= limitFor(supply.id)) return
+    dropStaleDiscount()
     const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
@@ -146,7 +161,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + 1 } : line)
         : [...current, { supply, quantity: 1, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
-  }, [usedInCart, limitFor, date])
+  }, [usedInCart, limitFor, date, dropStaleDiscount])
 
   /** A combo price is one price for two or more books; with fewer left it is dropped, as its field is no longer shown. */
   const dropComboIfAlone = useCallback((linesLeft: number) => {
@@ -168,6 +183,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     const room = Math.max(0, limitFor(supply.id) - usedInCart(supply.id))
     const adding = Math.min(room, Math.max(0, Math.floor(count)))
     if (adding === 0) return
+    dropStaleDiscount()
     const price = supplyPriceAtDate(supply, date)
     setLines((current) => {
       const existing = current.find((line) => line.supply.id === supply.id)
@@ -175,7 +191,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
         ? current.map((line) => line.supply.id === supply.id ? { ...line, quantity: line.quantity + adding } : line)
         : [...current, { supply, quantity: adding, mrpUnitPaise: price.mrpPaise, saleUnitPaise: price.salePricePaise, bundleShareBps: 0 }]
     })
-  }, [usedInCart, limitFor, date])
+  }, [usedInCart, limitFor, date, dropStaleDiscount])
 
   /** Starts an empty bill with the same books and packs as a saved bill, at today's prices and as far as stock allows. */
   const repeatBill = useCallback(async (bill: SalesBill) => {
@@ -210,12 +226,13 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
 
   const addPack = useCallback((pack: ComboPack) => {
     if (packAtLimit(pack)) return
+    dropStaleDiscount()
     // The service refuses a typed combo price together with packs, so the typed price goes.
     setCombo(''); setCustomComboAllocation(false)
     setPacks((current) => current.some((entry) => entry.pack.id === pack.id)
       ? current.map((entry) => entry.pack.id === pack.id ? { ...entry, quantity: entry.quantity + 1 } : entry)
       : [...current, { pack, quantity: 1 }])
-  }, [packAtLimit])
+  }, [packAtLimit, dropStaleDiscount])
 
   const changePackQuantity = useCallback((packId: string, delta: number) => {
     const entry = packs.find((item) => item.pack.id === packId)
@@ -343,7 +360,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (beforeEdit) {
       setFairChoice(beforeEdit.fairId); setBillBookChoice(beforeEdit.billBook); setDate(beforeEdit.date); setBeforeEdit(undefined)
     }
-    setRestored(false); setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setCash(''); setOnline(''); setOnlineReference('')
+    setRestored(false); setLines([]); setPacks([]); setCombo(''); setCustomComboAllocation(false); setDiscount(''); setDiscountPercent(false); setCash(''); setOnline(''); setOnlineReference('')
     setEditingBillId(undefined); setParkedBillId(undefined); setCorrectionReason(''); setOriginalQuantities({}); setCashReceived('')
     setPaidShort(false); setReceived('')
   }, [beforeEdit, setFairChoice])
@@ -385,8 +402,10 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     setFairChoice(bill.fairId); setBillBookChoice(bill.billBookCode); setBillNumber(bill.billNumber); setDate(bill.businessDate)
     setLines(nextLines); setPacks(nextPacks)
     const regular = nextLines.reduce((sum, line) => sum + line.quantity * line.saleUnitPaise, 0)
-    const typedCombo = nextPacks.length === 0 && !(regular === bill.netSalePaise && !bill.bundleAllocationType)
-    setCombo(typedCombo ? (bill.netSalePaise / 100).toFixed(2) : '')
+    const beforeDiscount = bill.netSalePaise + (bill.billDiscountPaise ?? 0)
+    const typedCombo = nextPacks.length === 0 && !(regular === beforeDiscount && !bill.bundleAllocationType)
+    setCombo(typedCombo ? (beforeDiscount / 100).toFixed(2) : '')
+    setDiscount(bill.billDiscountPaise ? (bill.billDiscountPaise / 100).toFixed(2) : ''); setDiscountPercent(false)
     setCustomComboAllocation(typedCombo && bill.bundleAllocationType === 'custom')
     setPaymentMode(paymentCash && paymentOnline ? 'split' : paymentOnline ? 'online' : 'cash')
     setCash(paymentCash ? (paymentCash / 100).toFixed(2) : '')
@@ -406,6 +425,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     if (!beforeEdit) setBeforeEdit({ fairId, billBook, date })
     setFairChoice(parked.fairId); setBillBookChoice(parked.billBookCode); setBillNumber(parked.billNumber); setDate(parked.businessDate)
     setLines(keptLines); setPacks(keptPacks); setCombo(parked.draft.combo); setCustomComboAllocation(parked.draft.customComboAllocation)
+    setDiscount(parked.draft.discount ?? ''); setDiscountPercent(Boolean(parked.draft.discountPercent))
     setPaymentMode(parked.draft.paymentMode); setCash(parked.draft.cash); setOnline(parked.draft.online)
     setOnlineReference(parked.draft.onlineReference); setCashReceived(parked.draft.cashReceived)
     setPaidShort(Boolean(parked.draft.paidShort)); setReceived(parked.draft.received ?? '')
@@ -416,10 +436,11 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
   /** What is in the bill now, as stored for a parked bill. */
   const toParkedDraft = useCallback((): ParkedDraft => ({
     combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived,
+    ...(discount.trim() ? { discount, discountPercent } : {}),
     ...(paidShort ? { paidShort, received } : {}),
     lines: lines.map((line) => ({ supplyId: line.supply.id, quantity: line.quantity, mrpUnitPaise: line.mrpUnitPaise, saleUnitPaise: line.saleUnitPaise, bundleShareBps: line.bundleShareBps, customPrice: Boolean(line.customPrice) })),
     packs: packs.map((entry) => ({ packId: entry.pack.id, quantity: entry.quantity, ...(entry.pricePaise !== undefined ? { pricePaise: entry.pricePaise } : {}) })),
-  }), [combo, customComboAllocation, paymentMode, cash, online, onlineReference, cashReceived, paidShort, received, lines, packs])
+  }), [combo, customComboAllocation, discount, discountPercent, paymentMode, cash, online, onlineReference, cashReceived, paidShort, received, lines, packs])
 
   // Keep the new bill in the browser on every change; forget it once the cart is empty (saved, cleared or reset).
   useEffect(() => {
@@ -434,8 +455,9 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
-    setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem,
+    setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem, packMrp,
     cashReceived, setCashReceived, paidShort, setPaidShort, received, setReceived, shortPaise, shortProblem, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
+    discount, setDiscount, discountPercent, setDiscountPercent, discountPaise, discountProblem, subtotal,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,
     limitFor, packAtLimit, addLine, addCopies, repeatBill, addPack, changePackQuantity, changeQuantity, removeLine, reset, editBill,
   }

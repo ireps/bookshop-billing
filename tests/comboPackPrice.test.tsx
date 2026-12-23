@@ -86,3 +86,15 @@ describe('Combo pack price on a bill (till)', () => {
     await waitFor(() => expect((within(bill).getByLabelText('Price of Duo (₹ each)') as HTMLInputElement).value).toBe('350.00'))
   })
 })
+
+describe('Use MRP for a combo pack on the bill', () => {
+  it('sets the pack to its books’ total MRP', async () => {
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Duo combo pack' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    fireEvent.click(within(bill).getByRole('button', { name: 'Use MRP for Duo' }))
+    expect((within(bill).getByLabelText('Price of Duo (₹ each)') as HTMLInputElement).value).toBe('520.00')
+    expect(within(bill).queryByRole('button', { name: 'Use MRP for Duo' })).toBeNull()
+  })
+})
