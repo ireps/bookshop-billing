@@ -126,7 +126,7 @@ export default function PartnerPage(props: Props) {
       </RowMenu>
     </div>
 
-    <div className="grid grid-cols-3 gap-2" role="group" aria-label={`Work for ${partner.name}`}>
+    <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label={`Work for ${partner.name}`}>
       {tasks.map(([task, label, Icon]) => <Button key={task} variant="outline" className="h-12" onClick={() => open(task)}><Icon aria-hidden />{label}</Button>)}
     </div>
 

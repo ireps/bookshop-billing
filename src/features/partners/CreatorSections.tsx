@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Wallet } from 'lucide-react'
 import BarChart from '../../components/BarChart'
 import PinLock from '../../components/PinLock'
@@ -88,11 +89,14 @@ export function CreatorBooks({ report, showMoney, onMessage }: { report: Creator
 export function CreatorMoney({ report, scope, locked, onUnlock, onRecordPayment, onMessage }: {
   report: CreatorReport; scope: string; locked: boolean; onUnlock: () => void; onRecordPayment: () => void; onMessage: (text: string) => void
 }) {
+  const [limit, setLimit] = useState(100)
   if (locked) {
     const settings = new SettingsService(repository)
     return <PinLock verify={(pin) => settings.verifyPin(pin)} onUnlock={onUnlock} onReset={(confirmation) => settings.resetPin(confirmation)} />
   }
   const { money: figures } = report
+  // Newest entries first on screen is not how a statement reads, so the running balance stays in date order; long ones show the latest entries.
+  const hidden = Math.max(0, figures.statement.length - limit)
   return <div className="grid gap-4">
     <p className="text-sm text-muted-foreground">{scope}</p>
     <Tiles label="Money figures" items={[
@@ -109,9 +113,13 @@ export function CreatorMoney({ report, scope, locked, onUnlock, onRecordPayment,
         </ReportActions>
       </CardHeader>
       <CardContent>
+        {hidden > 0 && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span>{hidden} earlier {hidden === 1 ? 'entry' : 'entries'} not shown. Download CSV has them all.</span>
+          <Button variant="outline" onClick={() => setLimit((value) => value + 100)}>Show {Math.min(100, hidden)} earlier</Button>
+        </div>}
         {figures.statement.length === 0 ? <p className="text-sm text-muted-foreground">Nothing owed or paid in this period.</p> : <Table aria-label="Statement">
           <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>What</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Balance</TableHead></TableRow></TableHeader>
-          <TableBody>{figures.statement.map((row, index) => <TableRow key={`${row.date}-${index}`}>
+          <TableBody>{figures.statement.slice(hidden).map((row, index) => <TableRow key={`${row.date}-${hidden + index}`}>
             <TableCell className="whitespace-nowrap">{row.date}<div className="text-xs text-muted-foreground">{row.fairName}</div></TableCell>
             <TableCell>{row.description}</TableCell>
             <TableCell className={num}>{money(row.amountPaise)}</TableCell>

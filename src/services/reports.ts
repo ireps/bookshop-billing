@@ -135,16 +135,23 @@ export class ReportService {
       this.repository.getAll('PartnerSettlement') as Promise<Of<'PartnerSettlement'>[]>,
       this.repository.getAll('Expense') as Promise<Of<'Expense'>[]>,
     ])
+    // Looked up by id: a fair can have thousands of bills.
+    const billById = new Map(data.bills.map((bill) => [bill.id, bill]))
     const billLabel = (billId: string) => {
-      const bill = data.bills.find((item) => item.id === billId)
+      const bill = billById.get(billId)
       return bill ? `bill ${bill.billBookCode} · ${bill.billNumber}` : 'unknown bill'
     }
     const lineById = new Map(data.lines.map((line) => [line.id, line]))
+    const linesByBill = new Map<string, typeof data.lines>()
+    for (const line of data.lines) linesByBill.set(line.billId, [...(linesByBill.get(line.billId) ?? []), line])
+    const returnById = new Map(data.returns.map((item) => [item.id, item]))
+    const settlementById = new Map(settlements.map((item) => [item.id, item]))
+    const expenseById = new Map(expenses.map((item) => [item.id, item]))
     // A bill has one earnings entry per line; match each to an unused line of the same amount for the book title.
     const used = new Set<string>()
     const describe = (entry: Of<'PartnerLedgerEntry'>) => {
       if (entry.sourceType === 'SalesBill') {
-        const line = data.lines.find((item) => item.billId === entry.sourceId && item.settlementPartnerId === partnerId
+        const line = (linesByBill.get(entry.sourceId) ?? []).find((item) => item.settlementPartnerId === partnerId
           && item.partnerEarningsPaise === entry.signedAmountPaise && !used.has(item.id))
         if (!line) return `Sale (${billLabel(entry.sourceId)})`
         used.add(line.id)
@@ -152,7 +159,7 @@ export class ReportService {
       }
       if (entry.sourceType === 'SalesBillVoid') return `Void of ${billLabel(entry.sourceId)}`
       if (entry.sourceType === 'SalesReturn') {
-        const salesReturn = data.returns.find((item) => item.id === entry.sourceId)
+        const salesReturn = returnById.get(entry.sourceId)
         const returned = salesReturn?.lines.find((item) => item.partnerEarningsReversalPaise === -entry.signedAmountPaise
           && lineById.get(item.salesLineId)?.settlementPartnerId === partnerId && !used.has(`${entry.sourceId}:${item.salesLineId}`))
         if (!salesReturn || !returned) return 'Return'
@@ -160,13 +167,13 @@ export class ReportService {
         return `Return: ${data.supplyTitle(returned.bookSupplyId)} × ${returned.quantity} (${billLabel(salesReturn.billId)})`
       }
       if (entry.sourceType === 'PartnerSettlement') {
-        const settlement = settlements.find((item) => item.id === entry.sourceId)
+        const settlement = settlementById.get(entry.sourceId)
         if (!settlement) return entry.transactionType === 'settlement-received' ? 'Received from partner' : 'Paid to partner'
         const reference = settlement.reference ? `, ${settlement.reference}` : ''
         return `${settlement.direction === 'received-from-partner' ? 'Received from partner' : 'Paid to partner'} (${settlement.paymentMode}${reference})`
       }
       if (entry.sourceType === 'Expense') {
-        const expense = expenses.find((item) => item.id === entry.sourceId)
+        const expense = expenseById.get(entry.sourceId)
         return expense ? `Charge: ${expense.category}${expense.reason ? ` – ${expense.reason}` : ''}` : 'Charge'
       }
       return entry.transactionType

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import BarChart from '../../components/BarChart'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
+import { Button } from '../../components/ui/button'
 import { Badge, StatusBadge } from '../../components/ui/badge'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { useAppStore } from '../../stores/appStore'
@@ -54,10 +55,20 @@ export function SalesDays({ days, showMoney, name, onMessage }: { days: SalesDay
   </Card>
 }
 
+const PAGE = 100
+
+/** Shows a long list 100 rows at a time, so thousands of bills don't slow the iPad down. */
+export function ShowMore({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
+  if (shown >= total) return null
+  const next = Math.min(PAGE, total - shown)
+  return <div className="flex justify-center"><Button variant="outline" onClick={onMore}>Show {next} more ({total - shown} not shown)</Button></div>
+}
+
 /** The bills with these books on them (only these books' copies and amount). Tap one to see it; Edit opens it in Sales. */
 export function ScopedBills({ bills, name, onMessage, filter }: { bills: ScopedBill[]; name: string; onMessage: (text: string) => void; filter?: ReactNode }) {
   const openBillForEdit = useAppStore((state) => state.openBillForEdit)
   const [open, setOpen] = useState<ScopedBill>()
+  const [limit, setLimit] = useState(PAGE)
   return <Card>
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
       <CardTitle>{bills.length} {bills.length === 1 ? 'bill' : 'bills'}</CardTitle>
@@ -67,7 +78,7 @@ export function ScopedBills({ bills, name, onMessage, filter }: { bills: ScopedB
       {filter}
       {bills.length === 0 ? <p className="text-sm text-muted-foreground">No bills in this period.</p> : <Table aria-label="Bills with these books">
         <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Date</TableHead><TableHead>Books</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
-        <TableBody>{bills.map((bill) => <TableRow key={bill.billId}>
+        <TableBody>{bills.slice(0, limit).map((bill) => <TableRow key={bill.billId}>
           <TableCell className="font-medium"><button type="button" className="min-h-11 cursor-pointer text-left" aria-label={`Open bill ${bill.label}`} onClick={() => setOpen(bill)}>{bill.label}</button>
             <div className="flex flex-wrap gap-1 text-xs font-normal text-muted-foreground">{bill.fairName}{bill.status !== 'posted' && <StatusBadge status={bill.status} />}</div></TableCell>
           <TableCell className="whitespace-nowrap">{bill.date}</TableCell>
@@ -76,6 +87,7 @@ export function ScopedBills({ bills, name, onMessage, filter }: { bills: ScopedB
           <TableCell className={num}>{money(bill.amountPaise)}</TableCell>
         </TableRow>)}</TableBody>
       </Table>}
+      <ShowMore shown={limit} total={bills.length} onMore={() => setLimit((value) => value + PAGE)} />
     </CardContent>
     {open && <BillViewDialog bill={open.record} editBlocked={false} onClose={() => setOpen(undefined)} onEdit={() => { setOpen(undefined); openBillForEdit(open.billId) }} />}
   </Card>
