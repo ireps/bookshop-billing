@@ -455,7 +455,7 @@ export function useSaleDraft({ fairId, setFairChoice, billBooks, stock, supplies
     lines, packs, combo, setCombo, customComboAllocation, setCustomAllocation, setLineBundleShare,
     paymentMode, setPaymentMode, cash, online, setOnline, changeSplitCash, changeSplitOnline, onlineReference, setOnlineReference,
     setLinePrice, finishLinePrice, resetLinePrice, linePriceProblem, listPrice, usedInCart,
-    setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem,
+    setPackPrice, finishPackPrice, resetPackPrice, packPriceProblem, packMrp,
     cashReceived, setCashReceived, paidShort, setPaidShort, received, setReceived, shortPaise, shortProblem, editingBillId, parkedBillId, resumeParked, toParkedDraft, correctionReason, setCorrectionReason,
     discount, setDiscount, discountPercent, setDiscountPercent, discountPaise, discountProblem, subtotal,
     beforeEdit, gross, regularTotal, packsTotal, net, bundleShareTotalBps, receiptCount,

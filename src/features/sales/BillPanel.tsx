@@ -129,6 +129,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
               value={entry.priceText ?? rupees(unit)}
               onChange={(event) => draft.setPackPrice(pack.id, event.target.value)} onBlur={() => draft.finishPackPrice(pack.id)} />
           </span>
+          {unit !== draft.packMrp(entry) && <Button variant="outline" className="h-11" aria-label={`Use MRP for ${pack.name}`}
+            onClick={() => { draft.setPackPrice(pack.id, rupees(draft.packMrp(entry))); draft.finishPackPrice(pack.id) }}>MRP</Button>}
         </div>
         {entry.pricePaise !== undefined && !packProblem && <p className="flex items-center gap-2 text-xs text-muted-foreground">Pack price {money(pack.pricePaise)}<Button variant="outline" className="h-10" onClick={() => draft.resetPackPrice(pack.id)}>Use pack price</Button></p>}
         {packProblem && <p className="text-xs text-destructive">{packProblem}</p>}
@@ -157,6 +159,8 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
                 value={line.priceText ?? rupees(line.saleUnitPaise)}
                 onChange={(event) => draft.setLinePrice(line.supply.id, event.target.value)} onBlur={() => draft.finishLinePrice(line.supply.id)} />
             </span>
+            {line.saleUnitPaise !== line.mrpUnitPaise && <Button variant="outline" className="h-11" aria-label={`Use MRP for ${bookTitle}`}
+              onClick={() => { draft.setLinePrice(line.supply.id, rupees(line.mrpUnitPaise)); draft.finishLinePrice(line.supply.id) }}>MRP</Button>}
           </div>
           {line.customPrice && !problemText && <p className="flex items-center gap-2 text-xs text-muted-foreground">List price {money(listPrice)}<Button variant="outline" className="h-10" onClick={() => draft.resetLinePrice(line.supply.id)}>Use list price</Button></p>}
           {problemText && <p className="text-xs text-destructive">{problemText}</p>}
@@ -194,12 +198,12 @@ export default function BillPanel({ draft, booksById, suppliesById, fairId, savi
     {!empty && <div className="grid gap-3 border-t bg-card p-4 shadow-[0_-4px_8px_-6px_rgb(0_0_0/0.15)]">
       <div className="grid gap-1">
         <div className="flex items-center gap-2">
-          <label className="grid flex-1 gap-1 text-sm font-medium">
-            <span>Discount on total</span>
-            <Input type="number" min="0" step={draft.discountPercent ? '1' : '0.01'} inputMode="decimal" placeholder="None" className="h-11"
+          <label className="flex flex-1 items-center gap-2 text-sm font-medium">
+            <span className="shrink-0">Discount on total</span>
+            <Input type="number" min="0" step={draft.discountPercent ? '1' : '0.01'} inputMode="decimal" placeholder="None" className="h-11 min-w-0 flex-1"
               value={draft.discount} onChange={(event) => draft.setDiscount(event.target.value)} aria-invalid={Boolean(draft.discountProblem) || undefined} />
           </label>
-          <div className="inline-flex gap-1 self-end rounded-lg bg-muted p-1" role="group" aria-label="Discount in">
+          <div className="inline-flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Discount in">
             {([[false, '₹'], [true, '%']] as const).map(([percent, text]) => <button key={text} type="button" aria-pressed={draft.discountPercent === percent}
               className={cn('h-9 w-11 cursor-pointer rounded-md text-sm font-medium text-muted-foreground', draft.discountPercent === percent && 'bg-card text-foreground shadow-xs')}
               onClick={() => draft.setDiscountPercent(percent)}>{text}</button>)}

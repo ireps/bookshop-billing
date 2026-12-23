@@ -165,3 +165,20 @@ describe('Discount on the whole bill: re-saving', () => {
     expect(after).toEqual(before)
   })
 })
+
+describe('Use MRP on the bill', () => {
+  it('sets a book to its MRP in one tap and saves it at MRP', async () => {
+    render(<Sales />)
+    await waitFor(() => expect((screen.getByLabelText('Bill number') as HTMLInputElement).value).toBe('12'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Test Book to the bill' }))
+    const bill = screen.getByRole('region', { name: 'Bill' })
+    fireEvent.click(within(bill).getByRole('button', { name: 'Use MRP for Test Book' }))
+    expect((within(bill).getByLabelText('Price of Test Book (₹ each)') as HTMLInputElement).value).toBe('220.00')
+    expect(within(bill).queryByRole('button', { name: 'Use MRP for Test Book' })).toBeNull()
+    fireEvent.click(within(bill).getByRole('button', { name: 'Use list price' }))
+    expect((within(bill).getByLabelText('Price of Test Book (₹ each)') as HTMLInputElement).value).toBe('198.00')
+    fireEvent.click(within(bill).getByRole('button', { name: 'Use MRP for Test Book' }))
+    fireEvent.click(within(bill).getByRole('button', { name: 'Save bill · ₹220.00' }))
+    await waitFor(async () => expect((await billNo('12'))?.netSalePaise).toBe(22000))
+  })
+})
