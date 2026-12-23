@@ -18,6 +18,8 @@ export interface PartnersData {
   supplies: Supply[]
   audits: Audit[]
   stock: Record<string, number>
+  /** Set once the records have been read, so an empty list can be told apart from one still loading. */
+  loaded?: boolean
 }
 
 /** Shop defaults for new forms, as the text the inputs hold (percent). */
@@ -48,7 +50,7 @@ async function loadAll(): Promise<PartnersData> {
     repository.getAll('AuditLog') as Promise<Audit[]>,
     new InventoryService(repository).availableStock(),
   ])
-  return { fairs, partners, books: catalogue.books, supplies: catalogue.supplies, audits, stock }
+  return { fairs, partners, books: catalogue.books, supplies: catalogue.supplies, audits, stock, loaded: true }
 }
 
 /** Loads fairs, partners, books, supplies, edit history and stock, plus the shop's default discount and share. */

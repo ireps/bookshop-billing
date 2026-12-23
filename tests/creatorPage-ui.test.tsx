@@ -7,6 +7,7 @@ import { useAppStore } from '../src/stores/appStore'
 import PartnersAndBooks from '../src/features/partners/Partners'
 import { SettingsService } from '../src/services/settings'
 import { SettlementService } from '../src/services/finance'
+import { SalesService } from '../src/services/transactions'
 import { repository, seedShop, type SeededShop } from './uiSeed'
 
 let shop: SeededShop
@@ -105,5 +106,40 @@ describe('Creator page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save partner' }))
     await screen.findByRole('heading', { name: 'New Artist', level: 2 })
     expect(await screen.findByRole('region', { name: 'Books and prices' })).toBeTruthy()
+  })
+  it('tapping a book in a bill on a book page closes the bill and opens that book', async () => {
+    await new SalesService(repository).saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '40', businessDate: '2026-12-20', paymentMode: 'cash',
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800 }, { bookSupplyId: shop.publisherSupplyId, quantity: 1, mrpUnitPaise: 30000, saleUnitPaise: 27000 }] })
+    useAppStore.getState().openBook(shop.bookId)
+    render(<PartnersAndBooks />)
+    await screen.findByRole('heading', { name: 'Test Book', level: 2 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 40' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Bill A · 40' })
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Open Test Book' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 40' }))
+    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Bill A · 40' })).findByRole('button', { name: 'Open Publisher Book' }))
+    expect(await screen.findByRole('heading', { name: 'Publisher Book', level: 2 })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('an address for a partner that no longer exists says so, with a way back', async () => {
+    useAppStore.getState().openPartner('gone-partner')
+    render(<PartnersAndBooks />)
+    expect(await screen.findByText('This partner was not found. They may have been deleted.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open Creator One' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'All partners' }))
+    expect(await screen.findByRole('button', { name: 'Open Creator One' })).toBeTruthy()
+  })
+  it('a closed fair on a book page is not marked Sold out', async () => {
+    await new SalesService(repository).saveSale({ fairId: shop.fairBId, billBookCode: 'A', billNumber: '50', businessDate: '2026-12-20', paymentMode: 'cash',
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 4, mrpUnitPaise: 22000, saleUnitPaise: 19800 }] })
+    const fairB = (await repository.getAll('Fair') as { id: string }[]).find((fair) => fair.id === shop.fairBId)!
+    await repository.put({ ...fairB, status: 'closed' } as never)
+    useAppStore.getState().openBook(shop.bookId)
+    render(<PartnersAndBooks />)
+    const table = await screen.findByRole('table', { name: 'Stock by fair' })
+    const row = within(table).getByText('Fair B').closest('tr')!
+    expect(row.textContent).toContain('closed')
+    expect(within(row).queryByText('Sold out')).toBeNull()
   })
 })

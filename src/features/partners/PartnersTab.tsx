@@ -5,6 +5,7 @@ import { FinancialService } from '../../services/finance'
 import { sortByName } from '../../domain/alphabetFilter'
 import { TILE_COLORS, artistColors } from '../../domain/tileColors'
 import { Button } from '../../components/ui/button'
+import { ArrowLeft } from 'lucide-react'
 import { Badge, StatusBadge } from '../../components/ui/badge'
 import { cn } from '../../lib/utils'
 import AddPartnerForm from './AddPartnerForm'
@@ -42,6 +43,11 @@ export default function PartnersTab(props: TabProps & {
   // On a partner's page every one of their books shows, whatever the cards were filtered by.
   if (open) return <PartnerPage {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
     onBack={() => setOpenId('')} onDeleted={() => setOpenId('')} />
+  // An old address (a deleted partner, or the back gesture after deleting one).
+  if (openId) return data.loaded ? <div className="grid gap-3">
+    <div><Button variant="ghost" className="-ml-3" onClick={() => setOpenId('')}><ArrowLeft aria-hidden />All partners</Button></div>
+    <p className="text-sm text-muted-foreground">This partner was not found. They may have been deleted.</p>
+  </div> : null
 
   const visible = sortByName(partners, (partner) => partner.name).filter((partner) => shown(partner.name, ...summary(partner).titles))
   return <div className="grid gap-4">

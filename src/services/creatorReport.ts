@@ -142,10 +142,14 @@ export class CreatorReportService {
     const relevantSupply = (supply: Of<'BookSupply'>) => bookById.get(supply.bookId)?.creatorPartnerId === partnerId || supply.settlementPartnerId === partnerId
     const supplies = data.supplies.filter(relevantSupply)
     const supplyIds = new Set(supplies.map((supply) => supply.id))
-    const bookIds = new Set([...data.books.filter((book) => book.creatorPartnerId === partnerId).map((book) => book.id), ...supplies.map((supply) => supply.bookId)])
-    const counts = (line: Of<'SalesLine'>) => supplyIds.has(line.bookSupplyId) || line.creatorPartnerId === partnerId
+    // A sale counts when the book is theirs now (its creator, or a price line paying them), or when it was paid to them,
+    // so a book moved to another creator or supplier (usually a correction) shows its sales once, on the right page,
+    // and what was already paid to someone still shows next to their earnings.
+    const counts = (line: Of<'SalesLine'>) => supplyIds.has(line.bookSupplyId) || bookById.get(line.bookId)?.creatorPartnerId === partnerId || line.settlementPartnerId === partnerId
     const earns = (line: Of<'SalesLine'>) => line.settlementPartnerId === partnerId
     const { days, bills, posted, returnedLines } = this.sales(data, counts, earns, fairId)
+    const bookIds = new Set([...data.books.filter((book) => book.creatorPartnerId === partnerId).map((book) => book.id), ...supplies.map((supply) => supply.bookId),
+      ...posted.map((line) => line.bookId), ...returnedLines.map((item) => item.line.bookId)].filter((bookId) => bookById.has(bookId)))
     const stock = stockLedger(data.movements.filter((movement) => supplyIds.has(movement.bookSupplyId)), fairId).books
     const today = todayLocal()
 
@@ -156,8 +160,11 @@ export class CreatorReportService {
       const ownIds = new Set(own.map((supply) => supply.id))
       const priced = own.find((supply) => supply.active && supply.settlementPartnerId === partnerId) ?? own.find((supply) => supply.active) ?? own[0]
       const price = priced ? supplyPriceAtDate(priced, today) : undefined
-      const bookLines = posted.filter((line) => ownIds.has(line.bookSupplyId))
-      const bookReturns = returnedLines.filter((item) => ownIds.has(item.line.bookSupplyId))
+      // On a creator's page a book has all its counted sales; on a supplier's page, only the ones through their price lines
+      // or paid to them.
+      const mine = (line: Of<'SalesLine'>) => line.bookId === bookId && (role === 'creator' || ownIds.has(line.bookSupplyId) || earns(line))
+      const bookLines = posted.filter(mine)
+      const bookReturns = returnedLines.filter((item) => mine(item.line))
       const netSalePaise = sum(bookLines, (line) => line.netSellingAmountPaise) - sum(bookReturns, (item) => item.refundPaise)
       const earningsPaise = sum(bookLines.filter(earns), (line) => line.partnerEarningsPaise) - sum(bookReturns.filter((item) => earns(item.line)), (item) => item.reversalPaise)
       const allEarnings = sum(bookLines, (line) => line.partnerEarningsPaise) - sum(bookReturns, (item) => item.reversalPaise)

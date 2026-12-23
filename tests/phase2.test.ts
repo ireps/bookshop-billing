@@ -48,6 +48,9 @@ describe('hash routes', () => {
     expect(routeToHash({ destination: 'partners', inventoryTab: 'stock', partnerId: 'p-1' })).toBe('#/partners/p-1')
     expect(routeToHash({ destination: 'partners', inventoryTab: 'stock', bookId: 'b-1' })).toBe('#/partners/book/b-1')
     expect(routeToHash({ destination: 'sales', inventoryTab: 'stock', partnerId: 'p-1' })).toBe('#/sales')
+    // A damaged address opens the partner list instead of failing.
+    expect(hashToRoute('#/partners/%')).toEqual({ destination: 'partners', inventoryTab: 'stock' })
+    expect(hashToRoute('#/partners/book/%E0')).toEqual({ destination: 'partners', inventoryTab: 'stock' })
   })
 })
 

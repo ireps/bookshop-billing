@@ -84,4 +84,14 @@ describe('Fairs live in Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save fair' }))
     await waitFor(async () => expect((await repository.getAll('Fair') as { name: string }[]).some((fair) => fair.name === 'Winter Fair')).toBe(true))
   })
+  it('a new fair starts from the default discount just saved in Settings', async () => {
+    render(<Settings />)
+    const discount = await screen.findByLabelText('Default fair discount (%)') as HTMLInputElement
+    await waitFor(() => expect(discount.value).toBe('10'))
+    fireEvent.change(discount, { target: { value: '15' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await screen.findByText('Settings saved.')
+    const fairs = screen.getByRole('region', { name: 'Fairs' })
+    await waitFor(() => expect((within(fairs).getByLabelText('Default discount (%)') as HTMLInputElement).value).toBe('15'))
+  })
 })

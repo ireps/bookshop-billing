@@ -72,7 +72,7 @@ export default function BookPage({ bookId, refreshKey, setMessage, setError }: {
           <TableBody>{report.fairs.map((fair) => <TableRow key={fair.fairId}>
             <TableCell>{fair.fairName}{fair.status === 'closed' && <span className="text-xs text-muted-foreground"> · closed</span>}</TableCell>
             <TableCell className={num}>{fair.received}</TableCell><TableCell className={num}>{fair.sold}</TableCell>
-            <TableCell className={num}>{fair.left}<div><StockBadge left={fair.left} /></div></TableCell>
+            <TableCell className={num}>{fair.left}{fair.status !== 'closed' && <div><StockBadge left={fair.left} /></div>}</TableCell>
           </TableRow>)}</TableBody>
           <TableFooter><TableRow><TableCell>All fairs</TableCell><TableCell className={num}>{totals.received}</TableCell><TableCell className={num}>{totals.sold}</TableCell><TableCell className={num}>{totals.left}</TableCell></TableRow></TableFooter>
         </Table>}</CardContent>

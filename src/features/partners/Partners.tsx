@@ -48,7 +48,7 @@ function Partners() {
     </FilterBar>}
     <Toast message={message} error={error} onDismissMessage={dismissMessage} onDismissError={dismissError} />
     <div className="grid grid-cols-1 gap-6">
-      {openBookId && <BookPage bookId={openBookId} refreshKey={data} setMessage={setMessage} setError={setError} />}
+      {openBookId && <BookPage key={openBookId} bookId={openBookId} refreshKey={data} setMessage={setMessage} setError={setError} />}
       {!openBookId && (openPartnerId || tab === 'partners') && <PartnersTab {...tabProps} openId={openPartnerId}
         setOpenId={(id) => { if (id) openPartner(id); else setDestination('partners'); window.scrollTo({ top: 0 }) }} />}
       {!onPage && tab === 'books' && <BooksTab {...tabProps} />}

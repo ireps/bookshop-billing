@@ -100,3 +100,35 @@ describe('Creator report: all fairs and one book', () => {
     expect(book.days.at(-1)!.salesToDatePaise).toBe(99000)
   })
 })
+
+describe('Creator report after a book’s creator or supplier is changed', () => {
+  const put = async <T extends { type: string; id: string }>(type: T['type'], id: string, change: Partial<T>) => {
+    const record = (await repository.getAll(type as never) as T[]).find((item) => item.id === id)!
+    await repository.put({ ...record, ...change } as never)
+  }
+
+  it('a book moved to another creator: its sales go with it; the old creator keeps what was paid to them', async () => {
+    const other = (await new (await import('../src/services/masterData')).PartnerService(repository).create({ name: 'Creator Two', partnerType: 'creator', defaultStoreShareBps: 5000, active: true } as never)).id
+    await put('Book', shop.bookId, { creatorPartnerId: other })
+    const service = new CreatorReportService(repository)
+    const two = await service.build(other, shop.fairAId)
+    expect(two.books.map((row) => [row.title, row.role, row.sold, row.netSalePaise])).toEqual([['Test Book', 'creator', 4, 79200]])
+    // Creator One is still paid for their own price line of Test Book, so it shows there with those sales and earnings.
+    const one = await service.build(shop.creatorId, shop.fairAId)
+    const row = one.books.find((item) => item.title === 'Test Book')!
+    expect([row.role, row.netSalePaise, row.earningsPaise]).toEqual(['supplier', 59400, 26400])
+    expect(one.summary.netSalePaise).toBe(sum(one.books.map((item) => item.netSalePaise)))
+    expect(one.summary.netSalePaise).toBe(sum(one.days.map((day) => day.netSalePaise)))
+  })
+
+  it('a price line moved to another supplier: the old supplier still sees the sales they were paid for', async () => {
+    await put('BookSupply', viaPublisherId, { settlementPartnerId: shop.creatorId })
+    const publisher = await new CreatorReportService(repository).build(shop.publisherId, shop.fairAId)
+    const row = publisher.books.find((item) => item.title === 'Test Book')!
+    expect([row.netSalePaise, row.earningsPaise]).toEqual([19800, 13200])
+    expect(publisher.summary.netSalePaise).toBe(sum(publisher.days.map((day) => day.netSalePaise)))
+    expect(publisher.bills.map((bill) => bill.label)).toEqual(['A · 13'])
+  })
+})
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)

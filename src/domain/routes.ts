@@ -13,8 +13,11 @@ export function hashToRoute(hash: string): Route {
   const inventoryTab = destination === 'inventory' && inventoryTabs.includes(second as InventoryTab) ? second as InventoryTab : 'stock'
   if (destination === 'partners' && second) {
     const third = hash.replace(/^#\/?/, '').split('/')[2] ?? ''
-    if (second === 'book') return third ? { destination, inventoryTab, bookId: decodeURIComponent(third) } : { destination, inventoryTab }
-    return { destination, inventoryTab, partnerId: decodeURIComponent(second) }
+    // A damaged address (one that can't be decoded) opens the partner list instead of failing.
+    const decoded = (text: string) => { try { return decodeURIComponent(text) } catch { return '' } }
+    const id = decoded(second === 'book' ? third : second)
+    if (!id) return { destination, inventoryTab }
+    return second === 'book' ? { destination, inventoryTab, bookId: id } : { destination, inventoryTab, partnerId: id }
   }
   return { destination, inventoryTab }
 }

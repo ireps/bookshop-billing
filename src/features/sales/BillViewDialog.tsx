@@ -31,7 +31,7 @@ export default function BillViewDialog({ bill, onEdit, onClose, editBlocked }: {
     {error && <p className="text-sm text-destructive">{error}</p>}
     {detail && <div className="grid gap-3 text-sm">
       <ul className="grid gap-1">{detail.lines.map((item) => <li key={item.line.id} className="flex justify-between gap-3">
-        <span><BookLink bookId={item.line.bookId} title={item.title} /> × {item.line.quantity}{item.line.comboPackName ? <span className="text-muted-foreground"> · {item.line.comboPackName}</span> : null}{item.returnedQuantity ? <span className="text-muted-foreground"> · {item.returnedQuantity} returned</span> : null}</span>
+        <span><BookLink bookId={item.line.bookId} title={item.title} onOpen={onClose} /> × {item.line.quantity}{item.line.comboPackName ? <span className="text-muted-foreground"> · {item.line.comboPackName}</span> : null}{item.returnedQuantity ? <span className="text-muted-foreground"> · {item.returnedQuantity} returned</span> : null}</span>
         <span className="tabular-nums">{money(item.line.netSellingAmountPaise)}</span>
       </li>)}</ul>
       {(bill.billDiscountPaise ?? 0) > 0 && <div className="flex justify-between border-t pt-2 text-muted-foreground"><span>Discount on total</span><span className="tabular-nums text-success">− {money(bill.billDiscountPaise!)}</span></div>}

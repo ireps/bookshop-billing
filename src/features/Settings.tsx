@@ -103,7 +103,9 @@ export default function Settings() {
     </Card>
     {/* Fairs are set up here: a fair is about the whole shop, not one partner. */}
     <section aria-label="Fairs" className="grid gap-4">
-      <FairsTab {...fairsData} shown={() => true} setMessage={setMessage} setError={setError} />
+      {/* New fairs start from the discount saved above, including one just saved. */}
+      <FairsTab {...fairsData} defaults={settings ? { discount: String(settings.defaultDiscountBps / 100), share: String(settings.defaultStoreShareBps / 100) } : fairsData.defaults}
+        shown={() => true} setMessage={setMessage} setError={setError} />
     </section>
     <Card>
       <CardHeader><CardTitle>Finance PIN</CardTitle></CardHeader>
