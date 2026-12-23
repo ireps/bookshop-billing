@@ -98,6 +98,8 @@ export class FinancialService {
     const netSalePaise = billedPaise - refundsPaise
     // Money customers didn't pay; partners are still paid in full, so it's the store's loss.
     const shortPaidPaise = posted.reduce((sum, bill) => sum + (bill.shortPaidPaise ?? 0), 0)
+    // Money customers paid above the bill total: the store keeps it.
+    const overPaidPaise = posted.reduce((sum, bill) => sum + (bill.overPaidPaise ?? 0), 0)
     return {
       billCount: posted.length,
       refundsPaise,
@@ -108,7 +110,8 @@ export class FinancialService {
       discountShortfallPaise,
       overheadPaise,
       shortPaidPaise,
-      operatingResultPaise: netSalePaise - partnerEarningsPaise - overheadPaise - shortPaidPaise,
+      overPaidPaise,
+      operatingResultPaise: netSalePaise - partnerEarningsPaise - overheadPaise - shortPaidPaise + overPaidPaise,
     }
   }
 }

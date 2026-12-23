@@ -279,6 +279,8 @@ export interface SaleInput {
   cashPaise?: number; onlinePaise?: number; onlineReference?: string; editingBillId?: string; correctionReason?: string;
   /** Paise the customer paid less than the total (a store loss; partners are still paid in full). */
   shortPaidPaise?: number;
+  /** Paise the customer paid above the total (the store's gain; partners are paid as usual). */
+  overPaidPaise?: number;
   /** The parked bill this sale finishes; it is removed in the same transaction. */
   parkedBillId?: string;
 }
@@ -498,11 +500,15 @@ export class SalesService {
     }
     const shortPaidPaise = input.shortPaidPaise ?? 0
     if (!Number.isSafeInteger(shortPaidPaise) || shortPaidPaise < 0 || shortPaidPaise > netSalePaise) throw new Error('The short amount must be between zero and the bill total')
-    const received = netSalePaise - shortPaidPaise
+    const overPaidPaise = input.overPaidPaise ?? 0
+    if (!Number.isSafeInteger(overPaidPaise) || overPaidPaise < 0) throw new Error('The extra amount must be zero or more')
+    if (overPaidPaise > 0 && shortPaidPaise > 0) throw new Error('A bill can’t be paid both less and more')
+    const received = netSalePaise - shortPaidPaise + overPaidPaise
     const cashPaise = input.paymentMode === 'cash' ? received : input.paymentMode === 'split' ? input.cashPaise ?? 0 : 0
     const onlinePaise = input.paymentMode === 'online' ? received : input.paymentMode === 'split' ? input.onlinePaise ?? 0 : 0
-    if (cashPaise < 0 || onlinePaise < 0 || cashPaise + onlinePaise + shortPaidPaise !== netSalePaise) {
-      throw new Error(shortPaidPaise ? 'Payment amounts plus the short amount must add up to the bill total' : 'Payment amounts must add up exactly to the bill total')
+    if (cashPaise < 0 || onlinePaise < 0 || cashPaise + onlinePaise !== received) {
+      throw new Error(shortPaidPaise ? 'Payment amounts plus the short amount must add up to the bill total'
+        : overPaidPaise ? 'Payment amounts must add up to the bill total plus the extra' : 'Payment amounts must add up exactly to the bill total')
     }
 
     const now = new Date().toISOString()
@@ -516,6 +522,7 @@ export class SalesService {
     }
     if (previousBill?.review) bill.review = previousBill.review
     if (shortPaidPaise > 0) bill.shortPaidPaise = shortPaidPaise
+    if (overPaidPaise > 0) bill.overPaidPaise = overPaidPaise
     if (billDiscountPaise > 0) bill.billDiscountPaise = billDiscountPaise
     const payloads: Array<{ payload: EntityEnvelope; id?: string }> = [{ payload: bill, id: billId }]
     const ledgerPayloads: EntityEnvelope[] = []
@@ -841,6 +848,7 @@ export class SalesService {
       const original = bills.find((item) => item.id === billId)
       if (!original) throw new Error('Bill not found')
       if (original.status !== 'posted') throw new Error('This bill is void')
+      if ((original.overPaidPaise ?? 0) > 0) throw new Error('This bill was paid more than its total. Edit the bill to change what was received.')
       assertFairOpen(fairs, original.fairId)
       if (closings.some((item) => item.fairId === original.fairId && item.businessDate === original.businessDate)) {
         throw new Error(`The daily cash check for ${original.businessDate} already counts this bill’s cash. Delete that cash check (Finance → Cash check), record the short payment, then do the cash check again.`)
