@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BookLink, PartnerLink } from '../components/EntityLinks'
 import { repository } from '../db/localRepository'
 import { SalesService, type BillDetail } from '../services/transactions'
 import { filterBills } from '../domain/billSearch'
@@ -299,7 +300,9 @@ export default function Bills() {
         <TableHeader><TableRow><TableHead>Book</TableHead><TableHead>Supplied by</TableHead><TableHead className="text-right">Copies</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
         <TableBody>{(() => {
           const row = (item: BillDetail['lines'][number], indent = false) => <TableRow key={item.line.id}>
-            <TableCell className={indent ? 'pl-8' : undefined}>{item.title}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
+            <TableCell className={indent ? 'pl-8' : undefined}><BookLink bookId={item.line.bookId} title={item.title} className="min-h-11" />
+              {item.creatorId && item.creatorName && item.creatorId !== item.line.settlementPartnerId && <div className="text-xs text-muted-foreground">by <PartnerLink partnerId={item.creatorId} name={item.creatorName} /></div>}</TableCell>
+            <TableCell><PartnerLink partnerId={item.line.settlementPartnerId} name={item.supplierName} /></TableCell><TableCell className="text-right tabular-nums">{item.line.quantity}</TableCell><TableCell className="text-right tabular-nums">{item.returnedQuantity || ''}</TableCell><TableCell className="text-right tabular-nums">{money(item.line.netSellingAmountPaise)}</TableCell>
           </TableRow>
           const packIds = [...new Set(detail.lines.flatMap((item) => item.line.comboPackId ? [item.line.comboPackId] : []))]
           return [

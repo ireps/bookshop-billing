@@ -7,15 +7,14 @@ import Toast from '../../components/Toast'
 import { matchesSearch } from '../../domain/search'
 import { matchesAlphabetFilter } from '../../domain/alphabetFilter'
 import { usePartnersData, type TabProps } from './usePartnersData'
-import FairsTab from './FairsTab'
 import PartnersTab from './PartnersTab'
 import BooksTab from './BooksTab'
 import ComboPacksTab from './ComboPacksTab'
 import BookPage from './BookPage'
 import { useAppStore } from '../../stores/appStore'
 
-type Tab = 'partners' | 'books' | 'combos' | 'fair'
-const TABS: [Tab, string][] = [['partners', 'Partners'], ['books', 'Books & prices'], ['combos', 'Combo packs'], ['fair', 'Fairs']]
+type Tab = 'partners' | 'books' | 'combos'
+const TABS: [Tab, string][] = [['partners', 'Partners'], ['books', 'Books & prices'], ['combos', 'Combo packs']]
 
 function Partners() {
   const { data, defaults, refresh } = usePartnersData()
@@ -52,7 +51,6 @@ function Partners() {
       {openBookId && <BookPage bookId={openBookId} refreshKey={data} setMessage={setMessage} setError={setError} />}
       {!openBookId && (openPartnerId || tab === 'partners') && <PartnersTab {...tabProps} openId={openPartnerId}
         setOpenId={(id) => { if (id) openPartner(id); else setDestination('partners'); window.scrollTo({ top: 0 }) }} />}
-      {!onPage && tab === 'fair' && <FairsTab {...tabProps} />}
       {!onPage && tab === 'books' && <BooksTab {...tabProps} />}
       {!onPage && tab === 'combos' && <ComboPacksTab {...tabProps} />}
     </div>

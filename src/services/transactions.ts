@@ -240,7 +240,7 @@ export interface BillDetail {
   bill: Extract<EntityEnvelope, { type: 'SalesBill' }>
   fairName: string
   fairOpen: boolean
-  lines: Array<{ line: Extract<EntityEnvelope, { type: 'SalesLine' }>; title: string; supplierName: string; returnedQuantity: number }>
+  lines: Array<{ line: Extract<EntityEnvelope, { type: 'SalesLine' }>; title: string; supplierName: string; returnedQuantity: number; creatorId?: string; creatorName?: string }>
   payments: Extract<EntityEnvelope, { type: 'Payment' }>[]
   returns: SalesReturn[]
   audits: Extract<EntityEnvelope, { type: 'AuditLog' }>[]
@@ -293,7 +293,7 @@ const parkedLabel = (parked: { billBookCode: string; billNumber: string }) => `$
 function assertFairOpen(fairs: Extract<EntityEnvelope, { type: 'Fair' }>[], fairId: string) {
   const fair = fairs.find((item) => item.id === fairId)
   if (!fair) throw new Error('Fair not found')
-  if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Partners → Fairs.`)
+  if (fair.status === 'closed') throw new Error(`${fair.name} is closed. To change its sales, set it back to Active in Settings → Fairs.`)
 }
 
 type SalesBillRecord = Extract<EntityEnvelope, { type: 'SalesBill' }>
@@ -753,6 +753,8 @@ export class SalesService {
         line,
         title: books.find((book) => book.id === line.bookId)?.title ?? 'Unknown book',
         supplierName: partners.find((partner) => partner.id === line.settlementPartnerId)?.name ?? 'Unknown partner',
+        creatorId: books.find((book) => book.id === line.bookId)?.creatorPartnerId,
+        creatorName: partners.find((partner) => partner.id === books.find((book) => book.id === line.bookId)?.creatorPartnerId)?.name,
         returnedQuantity: returned[line.id] ?? 0,
       })),
       payments: payments.filter((payment) => payment.billId === billId),

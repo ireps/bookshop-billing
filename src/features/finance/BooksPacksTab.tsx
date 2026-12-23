@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { BookLink, PartnerLink } from '../../components/EntityLinks'
 import BarChart from '../../components/BarChart'
 import SearchBox from '../../components/SearchBox'
 import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
@@ -59,8 +60,8 @@ export default function BooksPacksTab({ report, scope, onMessage }: { report: Fi
               <TableHead className="text-right">Net sales</TableHead><TableHead className="text-right">OnlyCartoons share</TableHead><TableHead className="text-right">Partner earnings</TableHead>
             </TableRow></TableHeader>
             <TableBody>{books.map((row) => <TableRow key={row.bookSupplyId}>
-              <TableCell className="font-medium">{row.title}</TableCell>
-              <TableCell className="text-muted-foreground">{row.supplierName}</TableCell>
+              <TableCell className="font-medium">{row.bookId ? <BookLink bookId={row.bookId} title={row.title} className="min-h-11" /> : row.title}</TableCell>
+              <TableCell className="text-muted-foreground">{row.supplierId ? <PartnerLink partnerId={row.supplierId} name={row.supplierName} /> : row.supplierName}</TableCell>
               <TableCell className="text-right tabular-nums">{row.quantity}</TableCell>
               <TableCell className="text-right tabular-nums">{row.inPacks || '–'}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.netSalePaise)}</TableCell>

@@ -45,7 +45,7 @@ export interface PartnerShareRow {
 }
 
 export interface BookShareRow {
-  bookSupplyId: string; title: string; supplierName: string; quantity: number; inPacks: number
+  bookSupplyId: string; bookId?: string; supplierId?: string; title: string; supplierName: string; quantity: number; inPacks: number
   netSalePaise: number; storeSharePaise: number; partnerEarningsPaise: number
 }
 
@@ -217,7 +217,7 @@ export class FinanceReportService {
       if (!found) {
         const supply = supplyById.get(supplyId)
         found = {
-          bookSupplyId: supplyId, title: books.find((book) => book.id === supply?.bookId)?.title ?? 'Unknown book',
+          bookSupplyId: supplyId, bookId: supply?.bookId, supplierId: supply?.settlementPartnerId, title: books.find((book) => book.id === supply?.bookId)?.title ?? 'Unknown book',
           supplierName: partners.find((partner) => partner.id === supply?.settlementPartnerId)?.name ?? 'Unknown partner',
           quantity: 0, inPacks: 0, netSalePaise: 0, storeSharePaise: 0, partnerEarningsPaise: 0,
         }

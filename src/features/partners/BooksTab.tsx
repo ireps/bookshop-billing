@@ -1,4 +1,5 @@
 import { shareLabel } from '../../domain/shareBasis'
+import { BookLink } from '../../components/EntityLinks'
 import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -191,7 +192,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="grid gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold">{book.title}</h3>
+                <h3 className="font-semibold"><BookLink bookId={book.id} title={book.title} /></h3>
                 {lines.length === 0 && <Badge variant="warning">No price yet</Badge>}
                 {!book.active && <StatusBadge status="inactive" />}
               </div>

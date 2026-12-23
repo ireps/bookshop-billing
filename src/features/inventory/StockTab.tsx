@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { BookLink } from '../../components/EntityLinks'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import SearchBox from '../../components/SearchBox'
 import { Badge } from '../../components/ui/badge'
@@ -112,6 +113,9 @@ export default function StockTab({ fairId, fairField, books, supplies, partners,
               </TableRow>
               {expanded && <TableRow><TableCell colSpan={4} className="bg-muted/40">
                 <DaysTable label={`${row.title} day by day`} days={row.stock.days} showOther={row.stock.other !== 0} />
+                {row.supply && <div className="mt-2 flex justify-end"><BookLink bookId={row.supply.bookId} title={row.title} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary">
+                  All about {row.title}, every fair <ChevronRight aria-hidden className="size-4" />
+                </BookLink></div>}
               </TableCell></TableRow>}
             </Fragment>
           })}</TableBody>

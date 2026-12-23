@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PartnerLink } from '../../components/EntityLinks'
 import AlphabetFilter from '../../components/AlphabetFilter'
 import BarChart from '../../components/BarChart'
 import { FilterBar } from '../../components/SearchBox'
@@ -50,7 +51,7 @@ export default function PartnerSharesTab({ report, scope, onMessage }: { report:
               {anyCharges && <TableHead className="text-right">Charges</TableHead>}{anyPayments && <TableHead className="text-right">Paid / received</TableHead>}<TableHead className="text-right">Balance</TableHead>
             </TableRow></TableHeader>
             <TableBody>{rows.map((row) => <TableRow key={row.partnerId}>
-              <TableCell className="font-medium">{row.name}{row.member && <Badge variant="secondary" className="ml-2">Member</Badge>}</TableCell>
+              <TableCell className="font-medium"><PartnerLink partnerId={row.partnerId} name={row.name} className="min-h-11" />{row.member && <Badge variant="secondary" className="ml-2">Member</Badge>}</TableCell>
               <TableCell className="text-right tabular-nums">{row.copies}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.netSalePaise)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.storeSharePaise)}</TableCell>

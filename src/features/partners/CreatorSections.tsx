@@ -9,7 +9,7 @@ import { repository } from '../../db/localRepository'
 import { creatorBooksCsv, type CreatorReport } from '../../services/creatorReport'
 import { partnerStatementCsv } from '../../services/reports'
 import { SettingsService } from '../../services/settings'
-import { useAppStore } from '../../stores/appStore'
+import { BookLink as Link } from '../../components/EntityLinks'
 import { ReportActions } from '../finance/reportParts'
 import { shortDate } from '../finance/reportFiles'
 import { StockBadge, Tiles } from './reportSections'
@@ -17,12 +17,6 @@ import { balanceText, money } from './reportFormat'
 
 const num = 'text-right tabular-nums'
 const sum = <T,>(list: T[], pick: (item: T) => number) => list.reduce((total, item) => total + pick(item), 0)
-
-/** A book title that opens the book's page. */
-export function BookLink({ bookId, title }: { bookId: string; title: string }) {
-  const openBook = useAppStore((state) => state.openBook)
-  return <button type="button" aria-label={`Open ${title}`} className="min-h-11 cursor-pointer text-left font-medium underline-offset-4 hover:underline" onClick={() => openBook(bookId)}>{title}</button>
-}
 
 export function CreatorSummary({ report, scope, showMoney, hasPin, onShowMoney }: {
   report: CreatorReport; scope: string; showMoney: boolean; hasPin: boolean; onShowMoney: () => void; onOpenPartner: (partnerId: string) => void
@@ -51,7 +45,7 @@ export function CreatorSummary({ report, scope, showMoney, hasPin, onShowMoney }
         <CardHeader><CardTitle>Best sellers</CardTitle></CardHeader>
         <CardContent>{best.length === 0 ? <p className="text-sm text-muted-foreground">Nothing sold in this period.</p>
           : <ul className="grid gap-1">{best.map((book) => <li key={book.bookId} className="flex items-center justify-between gap-3">
-            <BookLink bookId={book.bookId} title={book.title} />
+            <Link bookId={book.bookId} title={book.title} className="min-h-11 font-medium" />
             <span className="text-sm tabular-nums text-muted-foreground">{book.sold} sold · {book.left} left</span>
           </li>)}</ul>}</CardContent>
       </Card>
@@ -71,7 +65,7 @@ export function CreatorBooks({ report, showMoney, onMessage }: { report: Creator
         <TableHeader><TableRow><TableHead>Book</TableHead><TableHead className="text-right">Received</TableHead><TableHead className="text-right">Sold</TableHead><TableHead className="text-right">Left</TableHead><TableHead className="text-right">Sales</TableHead>{showMoney && <TableHead className="text-right">Earnings</TableHead>}</TableRow></TableHeader>
         <TableBody>{rows.map((row) => <TableRow key={row.bookId}>
           <TableCell>
-            <BookLink bookId={row.bookId} title={row.title} />
+            <Link bookId={row.bookId} title={row.title} className="min-h-11 font-medium" />
             <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               {row.mrpPaise === undefined ? 'No price yet' : `MRP ${money(row.mrpPaise)}${row.salePricePaise !== undefined && row.salePricePaise !== row.mrpPaise ? ` · sells for ${money(row.salePricePaise)}` : ''}`}
               {row.role === 'supplier' && <span>· by {row.creatorName}</span>}
