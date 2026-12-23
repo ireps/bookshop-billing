@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SalesService } from '../src/services/transactions'
+import { Dialog } from '../src/components/Dialog'
 import { db } from '../src/db/database'
 import { useAppStore } from '../src/stores/appStore'
 import Bills from '../src/features/Bills'
@@ -84,5 +86,44 @@ describe('Back to Finance and Inventory', () => {
     render(<Inventory />)
     expect(await screen.findByRole('button', { name: 'Open Test Book' })).toBeTruthy()
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('Test')
+  })
+})
+
+describe('Review fixes', () => {
+  it('the Back button steps back through the browser history, so the back gesture does not return to the page just left', () => {
+    useAppStore.getState().setDestination('bills')
+    useAppStore.getState().openBook(shop.bookId)
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    const before = window.history.length
+    useAppStore.getState().goBack()
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(window.history.length).toBe(before)
+    expect(useAppStore.getState().destination).toBe('bills')
+    back.mockRestore()
+  })
+
+  it('a bill reopened by Back keeps its own refund mode', async () => {
+    await new SalesService(repository).saveSale({ fairId: shop.fairAId, billBookCode: 'A', billNumber: '50', businessDate: '2026-12-19', paymentMode: 'online',
+      lines: [{ bookSupplyId: shop.supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800 }] })
+    render(<Bills />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill A · 50' }))
+    const panel = await screen.findByRole('dialog', { name: 'Bill A · 50' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Open Test Book' }))
+    cleanup()
+    useAppStore.getState().goBack()
+    render(<Bills />)
+    const again = await screen.findByRole('dialog', { name: 'Bill A · 50' })
+    fireEvent.click(await within(again).findByRole('button', { name: 'Return books' }))
+    expect((within(again).getByLabelText('Refund paid by') as HTMLSelectElement).value).toBe('online')
+  })
+
+  it('Escape in a dialog opened from the bill panel closes only that dialog', () => {
+    let outerClosed = 0, innerClosed = 0
+    render(<Dialog side title="Outer" onClose={() => { outerClosed++ }}>
+      <Dialog title="Inner" onClose={() => { innerClosed++ }} footer={<button type="button">OK</button>} />
+    </Dialog>)
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Inner' }), { key: 'Escape' })
+    expect(innerClosed).toBe(1)
+    expect(outerClosed).toBe(0)
   })
 })

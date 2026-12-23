@@ -111,7 +111,9 @@ export const useAppStore = create<AppState>((set, get) => {
     const last = trail.at(-1)
     if (!last) return
     set({ ...full(hashToRoute(last.hash)), trail: trail.slice(0, -1), cameBack: true })
-    if (typeof window !== 'undefined' && window.location.hash !== last.hash) window.location.hash = last.hash
+    // Each link followed added one history entry: stepping back over it keeps the back gesture in step with this button.
+    // (The hashchange that follows matches the state already set, so it changes nothing.)
+    if (typeof window !== 'undefined' && window.location.hash !== last.hash) window.history.back()
     restoreScroll(last.scrollY)
   },
   openInventory: (inventoryTab) => jump({ destination: 'inventory', inventoryTab }),

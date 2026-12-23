@@ -34,6 +34,10 @@ const historyLabel: Record<string, string> = { posted: 'Saved', 'sales-bill-edit
 
 const sales = new SalesService(repository)
 
+/** A refund goes back the way the bill was paid: cash if any of it was cash. */
+const refundModeFor = (detail: BillDetail): 'cash' | 'online' =>
+  detail.payments.some((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash') ? 'cash' : 'online'
+
 export default function Bills() {
   const [fairs, setFairs] = useState<Fair[]>([])
   const [bills, setBills] = useState<Bill[]>([])
@@ -125,7 +129,7 @@ export default function Bills() {
   useEffect(() => {
     if (!reopenBillId) return
     let cancelled = false
-    void sales.billDetail(reopenBillId).then((next) => { if (!cancelled) setDetail(next) }).catch(() => { if (!cancelled) setOpenBillId('') })
+    void sales.billDetail(reopenBillId).then((next) => { if (!cancelled) { setDetail(next); setRefundMode(refundModeFor(next)) } }).catch(() => { if (!cancelled) setOpenBillId('') })
     return () => { cancelled = true }
   }, [reopenBillId, setOpenBillId])
 
@@ -144,7 +148,7 @@ export default function Bills() {
       setReturnQuantities({})
       setReturnReason('')
       setReturnDate(todayLocal())
-      setRefundMode(next.payments.some((payment) => payment.paymentMode === 'cash' || payment.paymentMode === 'split-cash') ? 'cash' : 'online')
+      setRefundMode(refundModeFor(next))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Bill could not be opened')
     }

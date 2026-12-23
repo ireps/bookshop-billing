@@ -36,7 +36,8 @@ export function Dialog({ title, description, children, footer, onClose, classNam
   return createPortal(<div className={cn('dialog-backdrop fixed inset-0 z-50 bg-black/40', side ? 'flex justify-end' : 'grid place-items-center p-4')}
     onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
     onKeyDown={(event) => {
-      if (event.key === 'Escape') { onClose(); return }
+      if (event.key === 'Escape') { event.stopPropagation(); onClose(); return }
+      if (event.key === 'Tab') event.stopPropagation()
       if (event.key !== 'Tab' || !panel.current) return
       // Keep Tab inside the dialog (aria-modal).
       const controls = [...panel.current.querySelectorAll<HTMLElement>('input, select, textarea, button, a[href]')].filter((element) => !element.hasAttribute('disabled'))

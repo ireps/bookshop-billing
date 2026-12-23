@@ -98,6 +98,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
   function cancelBookEdit() {
     setEditingBookId(''); setCorrectionReason(''); setReasonError(''); setShowAdd(false)
     reset(blankBook)
+    setPrice(emptyPrice()); setPriceFieldErrors({})
   }
 
   async function saveBook(values: BookFormOutput) {
@@ -183,7 +184,7 @@ export default function BooksTab({ data, refresh, shown, setMessage, setError, i
           <CardTitle>Books</CardTitle>
           <CardDescription>{bookCount} · {unpriced.length} without a price</CardDescription>
         </div>
-        <Button onClick={() => { cancelBookEdit(); setShowAdd(true) }}><Plus aria-hidden />Add a book</Button>
+        <Button onClick={() => setShowAdd(true)}><Plus aria-hidden />Add a book</Button>
       </CardHeader>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Show books">
         <Button size="sm" variant={onlyUnpriced ? 'outline' : 'default'} aria-pressed={!onlyUnpriced} onClick={() => setOnlyUnpriced(false)}>All books</Button>

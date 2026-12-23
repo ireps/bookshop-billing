@@ -41,7 +41,7 @@ export default function PartnersTab(props: TabProps & {
 
   const open = partners.find((partner) => partner.id === openId)
   // On a partner's page every one of their books shows, whatever the cards were filtered by.
-  if (open) return <PartnerPage {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
+  if (open) return <PartnerPage key={open.id} {...props} shown={() => true} partner={open} balancePaise={balances[open.id] ?? 0} colorClass={TILE_COLORS[colors.get(open.id) ?? 'teal'].swatch}
     onBack={() => setOpenId('')} onDeleted={() => setOpenId('')} />
   // An old address (a deleted partner, or the back gesture after deleting one).
   if (openId) return data.loaded ? <div className="grid gap-3">
