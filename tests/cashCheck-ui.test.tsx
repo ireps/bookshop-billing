@@ -21,7 +21,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  // Let reloads started by the last action finish before the next test deletes the database.
+  await new Promise((resolve) => setTimeout(resolve, 150))
 })
 
 const sell = (billNumber: string, extra: Record<string, unknown> = {}) => new SalesService(repository).saveSale({
@@ -131,6 +132,7 @@ describe('Daily cash check: review fixes', () => {
     fireEvent.click(within(check).getByRole('button', { name: 'Update cash check' }))
     expect(await screen.findByText(/Cash check updated/)).toBeTruthy()
     await waitFor(() => expect((within(check).getByLabelText('Reason for the change') as HTMLInputElement).value).toBe(''))
+    await waitFor(() => expect(within(check).queryByText(/Records changed since this check was saved/)).toBeNull())
   })
 
   it('deleting the open day’s check empties its boxes', async () => {
