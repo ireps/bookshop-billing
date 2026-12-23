@@ -4,7 +4,7 @@ import { InventoryService, SalesService } from '../src/services/transactions'
 
 export const repository = new LocalRepository()
 
-export interface SeededShop { fairAId: string; fairBId: string; creatorId: string; bookId: string; supplyId: string; publisherSupplyId: string; oldSupplyId: string }
+export interface SeededShop { fairAId: string; fairBId: string; creatorId: string; publisherId: string; bookId: string; publisherBookId: string; supplyId: string; publisherSupplyId: string; oldSupplyId: string }
 
 /** Two open fairs with stock, a creator, a publisher who is also a book's creator, an inactive book, and one bill in each fair (A·11 and A·22). */
 export async function seedShop(): Promise<SeededShop> {
@@ -28,5 +28,5 @@ export async function seedShop(): Promise<SeededShop> {
   const line = { bookSupplyId: supplyId, quantity: 1, mrpUnitPaise: 22000, saleUnitPaise: 19800, storeShareBps: 5000, bookId, creatorPartnerId: creatorId, settlementPartnerId: creatorId }
   await new SalesService(repository).saveSale({ fairId: fairAId, billBookCode: 'A', billNumber: '11', businessDate: '2026-12-19', lines: [line], paymentMode: 'cash' })
   await new SalesService(repository).saveSale({ fairId: fairBId, billBookCode: 'A', billNumber: '22', businessDate: '2026-12-19', lines: [line], paymentMode: 'cash' })
-  return { fairAId, fairBId, creatorId, bookId, supplyId, publisherSupplyId, oldSupplyId }
+  return { fairAId, fairBId, creatorId, publisherId, bookId, publisherBookId, supplyId, publisherSupplyId, oldSupplyId }
 }
